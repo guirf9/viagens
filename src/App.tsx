@@ -69,7 +69,7 @@ export function App() {
             </div>
           </a>
           <div style={{ fontSize: '0.82rem', color: '#516170', fontWeight: 600 }}>
-            3 Categorias · Transportes & Alojamentos
+            Opção Mais Barata · Transportes & Alojamentos
           </div>
         </div>
       </header>
@@ -77,7 +77,7 @@ export function App() {
       <section className="hero">
         <div className="hero-inner">
           <div className="hero-pill">Agente de Viagens com Inteligência Artificial</div>
-          <h1>Encontre a sua próxima viagem em três níveis de conforto.</h1>
+          <h1>Encontre a viagem mais barata possível.</h1>
           <p>
             Indique o ponto de partida, datas específicas ou flexíveis, o número de viajantes com as respetivas idades e se pretende ficar sempre no mesmo alojamento ou explorar várias cidades.
           </p>

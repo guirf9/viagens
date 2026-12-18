@@ -283,9 +283,12 @@ export const TripResults: React.FC<TripResultsProps> = ({
         </div>
       )}
 
-      {/* 3 Categories Grid */}
-      <div className="tiers-grid">
-        {plan.categories.map((cat) => {
+      {/* Single Cheapest Option */}
+      <div
+        className="tiers-grid"
+        style={{ gridTemplateColumns: 'minmax(0, 1fr)', maxWidth: '760px', margin: '0 auto' }}
+      >
+        {plan.categories.slice(0, 1).map((cat) => {
           const isSelected = selectedTier === cat.id;
           return (
             <article
@@ -443,13 +446,13 @@ export const TripResults: React.FC<TripResultsProps> = ({
 
               <button
                 type="button"
-                className={isSelected ? 'btn btn-primary' : 'btn btn-secondary'}
+                className="btn btn-primary"
                 onClick={() => handleSelectAndRedirect(cat)}
               >
                 <ExternalLink size={16} />
                 {bookedTier?.id === cat.id
-                  ? `Selecionada — Abrir reservas (${cat.name})`
-                  : `Escolher ${cat.name} e Reservar`}
+                  ? 'Selecionada — Abrir sites de reserva'
+                  : 'Reservar Opção Mais Barata'}
               </button>
             </article>
           );

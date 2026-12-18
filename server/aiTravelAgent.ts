@@ -869,67 +869,55 @@ function buildFallbackPlan(
 
   const categories: CategoryPlan[] = [
     buildTierPlan('economica', req, citiesPlan, ageStats),
-    buildTierPlan('regular', req, citiesPlan, ageStats),
-    buildTierPlan('classe', req, citiesPlan, ageStats),
   ];
 
-  // Se houver ofertas reais da Amadeus, aplica os preços/nomes reais às 3 categorias
+  // Se houver ofertas reais da Amadeus, aplica o voo mais barato real
   if (liveFlights && liveFlights.length > 0) {
     const sortedFlights = [...liveFlights].sort((a, b) => a.priceTotal - b.priceTotal);
     const econFlight = sortedFlights[0];
-    const regFlight =
-      sortedFlights.find((f) => f.cabin === 'PREMIUM_ECONOMY') ||
-      sortedFlights[Math.floor(sortedFlights.length / 2)] ||
-      econFlight;
-    const clsFlight =
-      sortedFlights.find((f) => f.cabin === 'BUSINESS') ||
-      sortedFlights[sortedFlights.length - 1] ||
-      regFlight;
+    const cat = categories[0];
 
-    const mapLiveFlight = (cat: CategoryPlan, offer: LiveFlightOffer) => {
-      const half = Math.round(offer.priceTotal / 2);
+    // Só substitui se o voo real for mais barato que a opção terrestre atual
+    if (econFlight.priceTotal < cat.transportTotal || !mainProfile.busAvailableFromPT) {
+      const half = Math.round(econFlight.priceTotal / 2);
       if (cat.transports[0]) {
-        cat.transports[0].provider = offer.carrierName;
+        cat.transports[0].mode = 'Voo Mais Barato';
+        cat.transports[0].provider = econFlight.carrierName;
         cat.transports[0].price = half;
-        cat.transports[0].duration = offer.duration;
-        cat.transports[0].notes = 'Tarifa obtida ao vivo via Amadeus.';
+        cat.transports[0].duration = econFlight.duration;
+        cat.transports[0].notes = 'Tarifa mais baixa obtida ao vivo via Amadeus.';
       }
       if (cat.transports[cat.transports.length - 1]) {
         const lastIdx = cat.transports.length - 1;
-        cat.transports[lastIdx].provider = offer.carrierName;
-        cat.transports[lastIdx].price = offer.priceTotal - half;
-        cat.transports[lastIdx].duration = offer.duration;
-        cat.transports[lastIdx].notes = 'Tarifa obtida ao vivo via Amadeus.';
+        cat.transports[lastIdx].mode = 'Voo Mais Barato';
+        cat.transports[lastIdx].provider = econFlight.carrierName;
+        cat.transports[lastIdx].price = econFlight.priceTotal - half;
+        cat.transports[lastIdx].duration = econFlight.duration;
+        cat.transports[lastIdx].notes = 'Tarifa mais baixa obtida ao vivo via Amadeus.';
       }
       cat.transportTotal = cat.transports.reduce((s, t) => s + t.price, 0);
+    }
+  }
+
+  const cheapestCat = categories[0];
+  cheapestCat.badge = 'Opção Mais Barata';
+  cheapestCat.name = 'Económica';
+  cheapestCat.tagline = 'Combinação mais barata encontrada entre avião, comboio, autocarro e alojamento';
+
+  cheapestCat.accommodations = cheapestCat.accommodations.map((stay) => {
+    const liveList = liveHotelsByCity[stay.city];
+    if (!liveList || liveList.length === 0) return stay;
+    const pick = liveList[0];
+    return {
+      ...stay,
+      hotelName: pick.name,
+      pricePerNight: pick.pricePerNight,
+      totalPrice: pick.priceTotal,
     };
-
-    mapLiveFlight(categories[0], econFlight);
-    mapLiveFlight(categories[1], regFlight);
-    mapLiveFlight(categories[2], clsFlight);
-  }
-
-  for (const cat of categories) {
-    cat.accommodations = cat.accommodations.map((stay) => {
-      const liveList = liveHotelsByCity[stay.city];
-      if (!liveList || liveList.length === 0) return stay;
-      const pick =
-        cat.id === 'economica'
-          ? liveList[0]
-          : cat.id === 'regular'
-            ? liveList[Math.floor(liveList.length / 2)] || liveList[0]
-            : liveList[liveList.length - 1] || liveList[0];
-      return {
-        ...stay,
-        hotelName: pick.name,
-        pricePerNight: pick.pricePerNight,
-        totalPrice: pick.priceTotal,
-      };
-    });
-    cat.accommodationTotal = cat.accommodations.reduce((s, a) => s + a.totalPrice, 0);
-    cat.totalPrice = cat.transportTotal + cat.accommodationTotal;
-    cat.pricePerPerson = Math.round(cat.totalPrice / Math.max(1, req.travelers.length));
-  }
+  });
+  cheapestCat.accommodationTotal = cheapestCat.accommodations.reduce((s, a) => s + a.totalPrice, 0);
+  cheapestCat.totalPrice = cheapestCat.transportTotal + cheapestCat.accommodationTotal;
+  cheapestCat.pricePerPerson = Math.round(cheapestCat.totalPrice / Math.max(1, req.travelers.length));
 
   const transportComparisons = buildTransportComparisons(
     req,
@@ -937,7 +925,7 @@ function buildFallbackPlan(
     ageStats,
     seasonMult,
     liveFlights
-  );
+  ).sort((a, b) => a.estimatedRoundTripPrice - b.estimatedRoundTripPrice);
 
   return {
     generatedBy: livePricingActive ? 'amadeus-live' : 'rota-ai-engine',
@@ -999,7 +987,7 @@ ${JSON.stringify(fallback)}`;
     if (!text) return null;
 
     const parsed = JSON.parse(text) as TripPlanResponse;
-    if (!parsed.categories || parsed.categories.length !== 3) return null;
+    if (!parsed.categories || parsed.categories.length === 0) return null;
     parsed.generatedBy = 'gemini-ai';
     return parsed;
   } catch {

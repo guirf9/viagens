@@ -447,11 +447,11 @@ export const TripSearchForm: React.FC<TripSearchFormProps> = ({
 
       <div className="submit-bar">
         <span style={{ fontSize: '0.84rem', color: '#516170' }}>
-          O agente de IA vai calcular <strong>3 categorias</strong> (Económica, Regular e Classe) com transportes e alojamentos.
+          O agente de IA vai comparar avião, comboio, autocarro e alojamentos para encontrar a <strong>opção mais barata</strong>.
         </span>
         <button type="submit" className="btn btn-primary" disabled={loading}>
           <Sparkles size={18} />
-          {loading ? 'O Agente IA está a planear a viagem...' : 'Encontrar Viagens com IA'}
+          {loading ? 'A procurar a opção mais barata...' : 'Encontrar Opção Mais Barata'}
         </button>
       </div>
     </form>
