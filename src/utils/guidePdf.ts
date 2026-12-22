@@ -1,0 +1,305 @@
+import { jsPDF } from 'jspdf';
+import type { GuideItemKind, TripGuide } from '../types/trip';
+
+/** As fontes padrão do PDF (Helvetica) usam WinAnsi/Latin-1: converte símbolos fora desse conjunto. */
+function clean(text: string): string {
+  return text
+    .replace(/[\u2013\u2014\u2212]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2026/g, '...')
+    .replace(/\u20AC/g, ' EUR')
+    .replace(/[\u2192\u203A]/g, '->')
+    .replace(/\u2194/g, '<->')
+    .replace(/\u2605/g, '*')
+    .replace(/[^\u0009\u000A\u0020-\u007E\u00A0-\u00FF]/g, '');
+}
+
+const KIND_COLOR: Record<GuideItemKind, [number, number, number]> = {
+  transporte: [28, 93, 153],
+  alojamento: [28, 124, 84],
+  atividade: [212, 101, 40],
+  refeicao: [156, 107, 25],
+  aviso: [166, 58, 43],
+};
+
+const KIND_LABEL: Record<GuideItemKind, string> = {
+  transporte: 'TRANSPORTE',
+  alojamento: 'ALOJAMENTO',
+  atividade: 'PONTO TURISTICO',
+  refeicao: 'REFEICAO',
+  aviso: 'AVISO',
+};
+
+const NAVY: [number, number, number] = [17, 34, 51];
+const ACCENT: [number, number, number] = [212, 101, 40];
+const INK: [number, number, number] = [30, 41, 54];
+const MUTED: [number, number, number] = [90, 102, 114];
+
+export function buildGuidePdf(guide: TripGuide): jsPDF {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = 210;
+  const H = 297;
+  const M = 15;
+  const contentW = W - M * 2;
+  let y = 0;
+
+  const newPage = () => {
+    doc.addPage();
+    y = M + 4;
+  };
+  const ensure = (h: number) => {
+    if (y + h > H - 18) newPage();
+  };
+
+  const sectionHeader = (label: string) => {
+    ensure(16);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13.5);
+    doc.setTextColor(...NAVY);
+    doc.text(clean(label), M, y);
+    y += 2;
+    doc.setDrawColor(...ACCENT);
+    doc.setLineWidth(0.6);
+    doc.line(M, y, M + 28, y);
+    y += 6;
+  };
+
+  const writeParagraph = (
+    text: string,
+    x: number,
+    width: number,
+    size: number,
+    style: 'normal' | 'bold',
+    color: [number, number, number],
+    lineH: number
+  ) => {
+    doc.setFont('helvetica', style);
+    doc.setFontSize(size);
+    doc.setTextColor(color[0], color[1], color[2]);
+    const lines = doc.splitTextToSize(clean(text), width) as string[];
+    for (const line of lines) {
+      ensure(lineH);
+      doc.text(line, x, y);
+      y += lineH;
+    }
+  };
+
+  /* ---- CABEÇALHO / CAPA ---- */
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, W, 44, 'F');
+  doc.setFillColor(...ACCENT);
+  doc.rect(0, 44, W, 2, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(235, 210, 190);
+  doc.text('ROTAIA - GUIA PERSONALIZADO DE VIAGEM', M, 13);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(22);
+  doc.setTextColor(255, 255, 255);
+  doc.text(clean(guide.title), M, 25);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10.5);
+  doc.setTextColor(220, 228, 236);
+  doc.text(clean(guide.subtitle), M, 35);
+  y = 56;
+
+  /* ---- SOBRE A CIDADE ---- */
+  if (guide.cityOverview) {
+    sectionHeader('Sobre o destino');
+    writeParagraph(guide.cityOverview, M, contentW, 9.8, 'normal', INK, 4.8);
+    y += 5;
+  }
+
+  /* ---- RESUMO LOGÍSTICO (TRANSPORTES, CHECK-IN/OUT, CUSTOS) ---- */
+  sectionHeader('Resumo da viagem e reservas');
+  const summaryLines = guide.summaryLines.flatMap((l) =>
+    doc.splitTextToSize(clean(`- ${l}`), contentW - 8) as string[]
+  );
+  const boxH = summaryLines.length * 4.7 + 8;
+  ensure(boxH);
+  doc.setFillColor(247, 244, 239);
+  doc.setDrawColor(227, 220, 208);
+  doc.roundedRect(M, y - 4, contentW, boxH, 2.5, 2.5, 'FD');
+  y += 1.5;
+  for (const line of summaryLines) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.4);
+    doc.setTextColor(...INK);
+    doc.text(line, M + 4, y);
+    y += 4.7;
+  }
+  y += 6;
+
+  /* ---- AVISOS IMPORTANTES ---- */
+  if (guide.warnings.length > 0) {
+    ensure(18);
+    doc.setFillColor(253, 240, 237);
+    doc.setDrawColor(230, 179, 168);
+    const warnLines = guide.warnings.flatMap((w) =>
+      doc.splitTextToSize(clean(`! ${w}`), contentW - 8) as string[]
+    );
+    const warnH = warnLines.length * 4.6 + 11;
+    ensure(warnH);
+    doc.roundedRect(M, y - 4, contentW, warnH, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...KIND_COLOR.aviso);
+    doc.text('Avisos de horario e check-in/out', M + 4, y + 1);
+    y += 6;
+    for (const line of warnLines) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.2);
+      doc.setTextColor(110, 38, 28);
+      doc.text(line, M + 4, y);
+      y += 4.6;
+    }
+    y += 6;
+  }
+
+  /* ---- ROTEIRO DIA A DIA ---- */
+  sectionHeader('Roteiro dia a dia (com horarios)');
+  for (const day of guide.days) {
+    ensure(24);
+    doc.setFillColor(...NAVY);
+    doc.roundedRect(M, y, contentW, 8.5, 1.8, 1.8, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.8);
+    doc.setTextColor(255, 255, 255);
+    doc.text(clean(day.heading), M + 3.5, y + 5.7);
+    y += 13;
+
+    for (const item of day.items) {
+      const titleLines = doc.splitTextToSize(clean(item.title), contentW - 25) as string[];
+      const detailLines = item.details
+        ? (doc.splitTextToSize(clean(item.details), contentW - 25) as string[])
+        : [];
+      const blockH = 4 + titleLines.length * 4.6 + detailLines.length * 4.2 + 3;
+      ensure(blockH);
+
+      const color = KIND_COLOR[item.kind];
+      doc.setFillColor(...color);
+      doc.rect(M + 16, y - 3.5, 1.2, blockH - 2, 'F');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(...NAVY);
+      doc.text(clean(item.time), M, y);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.setTextColor(...color);
+      doc.text(KIND_LABEL[item.kind], M + 20, y - 0.3);
+      y += 4;
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(...INK);
+      for (const l of titleLines) {
+        doc.text(l, M + 20, y);
+        y += 4.6;
+      }
+
+      if (detailLines.length > 0) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.8);
+        doc.setTextColor(...MUTED);
+        for (const l of detailLines) {
+          doc.text(l, M + 20, y);
+          y += 4.2;
+        }
+      }
+      y += 3;
+    }
+    y += 3;
+  }
+
+  /* ---- PONTOS TURÍSTICOS DA CIDADE ---- */
+  if (guide.attractions.length > 0) {
+    sectionHeader('Guia completo de pontos turisticos');
+    for (const attr of guide.attractions) {
+      const header = [
+        attr.name,
+        attr.category ? `(${attr.category})` : null,
+        attr.distanceKm != null ? `- ${attr.distanceKm} km do centro` : null,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const descLines = doc.splitTextToSize(clean(attr.description), contentW - 4) as string[];
+      ensure(7 + descLines.length * 4.3);
+
+      writeParagraph(header, M, contentW, 10.2, 'bold', NAVY, 4.8);
+      writeParagraph(attr.description, M + 2, contentW - 2, 9, 'normal', MUTED, 4.3);
+      y += 2.5;
+    }
+    y += 3;
+  }
+
+  /* ---- COMO CIRCULAR E GASTRONOMIA ---- */
+  if (guide.gettingAround || guide.foodAndDrink) {
+    sectionHeader('Informacao pratica local');
+    if (guide.gettingAround) {
+      writeParagraph('Como circular na cidade:', M, contentW, 10, 'bold', NAVY, 4.8);
+      writeParagraph(guide.gettingAround, M + 2, contentW - 2, 9.2, 'normal', INK, 4.5);
+      y += 3;
+    }
+    if (guide.foodAndDrink) {
+      writeParagraph('Gastronomia e onde comer:', M, contentW, 10, 'bold', NAVY, 4.8);
+      writeParagraph(guide.foodAndDrink, M + 2, contentW - 2, 9.2, 'normal', INK, 4.5);
+      y += 3;
+    }
+  }
+
+  /* ---- DICAS E LINKS DE RESERVA ---- */
+  if (guide.tips.length > 0) {
+    sectionHeader('Dicas uteis');
+    for (const t of guide.tips) {
+      writeParagraph(`- ${t}`, M + 1, contentW - 1, 9.4, 'normal', INK, 4.7);
+      y += 1;
+    }
+    y += 3;
+  }
+
+  if (guide.bookingLinks.length > 0) {
+    sectionHeader('Links diretos das reservas escolhidas');
+    for (const link of guide.bookingLinks) {
+      ensure(10);
+      writeParagraph(link.title, M, contentW, 9.2, 'bold', NAVY, 4.4);
+      writeParagraph(link.url, M + 2, contentW - 2, 7.8, 'normal', [28, 93, 153], 3.8);
+      y += 1.5;
+    }
+  }
+
+  ensure(12);
+  y += 2;
+  writeParagraph(guide.sourceNote, M, contentW, 7.8, 'normal', MUTED, 3.8);
+
+  /* ---- RODAPÉ ---- */
+  const total = doc.getNumberOfPages();
+  for (let p = 1; p <= total; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(227, 220, 208);
+    doc.setLineWidth(0.3);
+    doc.line(M, H - 13, W - M, H - 13);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(135, 142, 150);
+    doc.text(clean(`RotaIA - ${guide.title}`), M, H - 8);
+    doc.text(`Pagina ${p} de ${total}`, W - M, H - 8, { align: 'right' });
+  }
+
+  return doc;
+}
+
+export function downloadGuidePdf(guide: TripGuide): void {
+  const slug = clean(guide.title)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+  buildGuidePdf(guide).save(`${slug || 'guia-de-viagem'}.pdf`);
+}

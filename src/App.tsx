@@ -1,120 +1,268 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Compass } from 'lucide-react';
-import { TripSearchForm } from './components/TripSearchForm';
-import { TripResults } from './components/TripResults';
-import type { TripPlanResponse, TripSearchRequest } from './types/travel';
+import { createGuide, searchLodging, searchTransport } from './api';
+import { SearchStep, defaultQuery } from './components/SearchStep';
+import { TransportStep } from './components/TransportStep';
+import { LodgingStep } from './components/LodgingStep';
+import { GuideStep } from './components/GuideStep';
+import { LoadingPanel, Stepper } from './components/shared';
+import { addDays } from './utils/dates';
+import type {
+  LodgingOption,
+  LodgingSearchResult,
+  TransportOption,
+  TransportSearchResult,
+  TripGuide,
+  TripQuery,
+} from './types/trip';
 
-const INITIAL_REQUEST: TripSearchRequest = {
-  dateMode: 'specific',
-  departureDate: '2027-04-10',
-  returnDate: '2027-04-15',
-  flexibleMonth: 'Maio 2027',
-  flexibleNights: 5,
-  flexiblePreference: 'any',
-  origin: 'Lisboa',
-  mainDestination: 'Roma',
-  staySamePlace: true,
-  additionalCities: [],
-  travelers: [
-    { id: 't-1', age: 34 },
-    { id: 't-2', age: 32 },
-  ],
+type Loading = null | 'transport' | 'lodging' | 'guide';
+
+const LOADING_TEXT: Record<Exclude<Loading, null>, { title: string; detail: string }> = {
+  transport: {
+    title: 'A pesquisar transportes online…',
+    detail: 'A consultar horários e tarifas reais ao vivo nas operadoras disponíveis para a rota.',
+  },
+  lodging: {
+    title: 'A pesquisar os 6 alojamentos mais baratos online…',
+    detail: 'A comparar tarifas reais em Booking.com, Vio, Trip.com, Agoda e Expedia para as suas datas.',
+  },
+  guide: {
+    title: 'A preparar o guia de viagem detalhado…',
+    detail: 'A recolher informação real da cidade e a cruzar os horários dos transportes com check-in e check-out.',
+  },
 };
 
 export function App() {
-  const [request, setRequest] = useState<TripSearchRequest>(INITIAL_REQUEST);
-  const [plan, setPlan] = useState<TripPlanResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [step, setStep] = useState(1);
+  const [maxReached, setMaxReached] = useState(1);
+  const [query, setQuery] = useState<TripQuery>(defaultQuery);
+  const [transport, setTransport] = useState<TransportSearchResult | null>(null);
+  const [outbound, setOutbound] = useState<TransportOption | null>(null);
+  const [inbound, setInbound] = useState<TransportOption | null>(null);
+  const [lodging, setLodging] = useState<LodgingSearchResult | null>(null);
+  const [lodgingKey, setLodgingKey] = useState('');
+  const [selectedLodging, setSelectedLodging] = useState<LodgingOption | null>(null);
+  const [guide, setGuide] = useState<TripGuide | null>(null);
+  const [guideKey, setGuideKey] = useState('');
+  const [loading, setLoading] = useState<Loading>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchPlan = async (payload: TripSearchRequest) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/plan-trip', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const errData = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errData.error || 'Erro ao comunicar com o agente de viagens.');
+  // Refs para o handler de popstate ter sempre acesso ao estado atual sem stale closures
+  const dataRef = useRef({ transport, lodging, guide });
+  dataRef.current = { transport, lodging, guide };
+
+  // Inicializa o histórico do browser no Passo 1 e ouve o botão Anterior / Seguinte do browser
+  useEffect(() => {
+    window.history.replaceState({ step: 1 }, '', '#passo-1');
+
+    const onPopState = (e: PopStateEvent) => {
+      const stateStep = typeof e.state?.step === 'number' ? e.state.step : null;
+      const hashMatch = window.location.hash.match(/^#passo-(\d)$/);
+      const requested = stateStep ?? (hashMatch ? Number(hashMatch[1]) : 1);
+
+      const { transport: t, lodging: l, guide: g } = dataRef.current;
+      let safeStep = 1;
+      if (requested >= 4 && g) safeStep = 4;
+      else if (requested >= 3 && l) safeStep = 3;
+      else if (requested >= 2 && t) safeStep = 2;
+
+      if (safeStep !== requested) {
+        window.history.replaceState({ step: safeStep }, '', `#passo-${safeStep}`);
       }
-      const data = (await res.json()) as TripPlanResponse;
-      setPlan(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro inesperado ao planear a viagem.');
-    } finally {
-      setLoading(false);
+      setError(null);
+      setStep(safeStep);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const goTo = (n: number, pushHistory = true) => {
+    setError(null);
+    setStep(n);
+    setMaxReached((m) => Math.max(m, n));
+    if (pushHistory && window.history.state?.step !== n) {
+      window.history.pushState({ step: n }, '', `#passo-${n}`);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const goBack = () => {
+    if (step <= 1) return;
+    if (typeof window.history.state?.step === 'number' && window.history.state.step > 1) {
+      window.history.back();
+    } else {
+      goTo(step - 1);
     }
   };
 
-  const handleRefine = (refinementPrompt: string) => {
-    const nextRequest = { ...request, refinementPrompt };
-    setRequest(nextRequest);
-    void fetchPlan(nextRequest);
+  const handleSearchTransport = async () => {
+    if (query.dateMode === 'specific' && query.returnDate <= query.departureDate) {
+      setError('A data de regresso tem de ser depois da data de ida.');
+      return;
+    }
+    setError(null);
+    setLoading('transport');
+    try {
+      const result = await searchTransport(query);
+      setTransport(result);
+      setOutbound(null);
+      setInbound(null);
+      setLodging(null);
+      setLodgingKey('');
+      setSelectedLodging(null);
+      setGuide(null);
+      setGuideKey('');
+      setMaxReached(2);
+      goTo(2);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro inesperado.');
+    } finally {
+      setLoading(null);
+    }
+  };
+
+  const handleSelectOut = (o: TransportOption) => {
+    setOutbound(o);
+    if (transport && query.dateMode === 'flexible' && inbound && inbound.date !== addDays(o.date, transport.nights)) {
+      setInbound(null);
+    }
+  };
+
+  const handleSearchLodging = async () => {
+    if (!outbound || !inbound) return;
+    const key = `${outbound.id}|${inbound.id}`;
+    if (lodging && lodgingKey === key) {
+      goTo(3);
+      return;
+    }
+    setError(null);
+    setLoading('lodging');
+    try {
+      const result = await searchLodging({ query, outbound, inbound });
+      setLodging(result);
+      setLodgingKey(key);
+      setSelectedLodging(null);
+      setGuide(null);
+      setGuideKey('');
+      goTo(3);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro inesperado.');
+    } finally {
+      setLoading(null);
+    }
+  };
+
+  const handleCreateGuide = async () => {
+    if (!outbound || !inbound || !selectedLodging) return;
+    const key = `${lodgingKey}|${selectedLodging.id}`;
+    if (guide && guideKey === key) {
+      goTo(4);
+      return;
+    }
+    setError(null);
+    setLoading('guide');
+    try {
+      const result = await createGuide({ query, outbound, inbound, lodging: selectedLodging });
+      setGuide(result);
+      setGuideKey(key);
+      goTo(4);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro inesperado.');
+    } finally {
+      setLoading(null);
+    }
+  };
+
+  const restart = () => {
+    setQuery(defaultQuery());
+    setTransport(null);
+    setOutbound(null);
+    setInbound(null);
+    setLodging(null);
+    setLodgingKey('');
+    setSelectedLodging(null);
+    setGuide(null);
+    setGuideKey('');
+    setMaxReached(1);
+    goTo(1);
   };
 
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <a href="/" className="brand">
+          <a
+            href="#passo-1"
+            className="brand"
+            onClick={(e) => {
+              e.preventDefault();
+              goTo(1);
+            }}
+          >
             <div className="brand-mark">
               <Compass size={21} />
             </div>
             <div>
               <div className="brand-name">RotaIA</div>
-              <div className="brand-tag">Planeador Inteligente de Viagens</div>
+              <div className="brand-tag">Viagens ao melhor preço, com guia em PDF</div>
             </div>
           </a>
-          <div style={{ fontSize: '0.82rem', color: '#516170', fontWeight: 600 }}>
-            Opção Mais Barata · Transportes & Alojamentos
-          </div>
         </div>
       </header>
 
       <section className="hero">
         <div className="hero-inner">
-          <div className="hero-pill">Agente de Viagens com Inteligência Artificial</div>
-          <h1>Encontre a viagem mais barata possível.</h1>
+          <div className="hero-pill">Pesquisa online de viagens</div>
+          <h1>Diga para onde quer ir. O agente encontra o mais barato.</h1>
           <p>
-            Indique o ponto de partida, datas específicas ou flexíveis, o número de viajantes com as respetivas idades e se pretende ficar sempre no mesmo alojamento ou explorar várias cidades.
+            Transportes reais, os 6 alojamentos mais baratos online e um guia de viagem em PDF com horários, check-in e check-out.
           </p>
         </div>
       </section>
 
       <main className="main-container">
-        <TripSearchForm
-          value={request}
-          onChange={setRequest}
-          onSubmit={() => void fetchPlan(request)}
-          loading={loading}
-        />
+        <Stepper current={step} maxReached={maxReached} onGo={(n) => goTo(n)} />
 
         {error && (
-          <div
-            style={{
-              marginTop: '20px',
-              padding: '14px 18px',
-              borderRadius: '12px',
-              background: '#fdf0ed',
-              border: '1px solid #e6b3a8',
-              color: '#8c2d1d',
-              fontWeight: 600,
-            }}
-          >
+          <div className="error-box" role="alert">
             {error}
           </div>
         )}
 
-        {plan && (
-          <TripResults
-            plan={plan}
-            request={request}
-            onRefine={handleRefine}
-            refining={loading}
-          />
+        {loading ? (
+          <LoadingPanel {...LOADING_TEXT[loading]} />
+        ) : (
+          <>
+            {step === 1 && (
+              <SearchStep value={query} onChange={setQuery} onSubmit={() => void handleSearchTransport()} loading={false} />
+            )}
+            {step === 2 && transport && (
+              <TransportStep
+                query={query}
+                result={transport}
+                outbound={outbound}
+                inbound={inbound}
+                onSelectOut={handleSelectOut}
+                onSelectIn={setInbound}
+                onBack={goBack}
+                onContinue={() => void handleSearchLodging()}
+              />
+            )}
+            {step === 3 && lodging && (
+              <LodgingStep
+                query={query}
+                result={lodging}
+                selected={selectedLodging}
+                onSelect={setSelectedLodging}
+                onBack={goBack}
+                onContinue={() => void handleCreateGuide()}
+              />
+            )}
+            {step === 4 && guide && <GuideStep guide={guide} onBack={goBack} onRestart={restart} />}
+          </>
         )}
       </main>
     </div>
