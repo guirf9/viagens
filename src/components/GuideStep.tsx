@@ -23,6 +23,7 @@ import type { AuthUser, GuideExtraKind, GuideItemKind, TripGuide, TripQuery } fr
 import { trackPartnerClick } from '../utils/affiliateLink';
 import { downloadGuidePdf } from '../utils/guidePdf';
 import { buildShareUrl } from '../utils/shareTrip';
+import { GetYourGuideWidget } from './GetYourGuideWidget';
 import { ShareTripBar } from './ShareTripBar';
 
 interface Props {
@@ -76,6 +77,10 @@ export const GuideStep: React.FC<Props> = ({
   const totalTripPrice =
     Math.round(((guide.costs.transport ?? 0) + (guide.costs.lodging ?? 0)) * 100) / 100;
   const prodShareUrl = buildShareUrl(query, lang, true);
+  const primaryCityName =
+    query.tripType === 'multicity'
+      ? query.stops[0]?.city?.trim() || guide.attractions[0]?.city || ''
+      : query.destination.trim() || guide.attractions[0]?.city || '';
 
   const handleDownload = () => {
     downloadGuidePdf(guide, { user, lang, routeLabel, shareUrl: prodShareUrl });
@@ -342,6 +347,19 @@ export const GuideStep: React.FC<Props> = ({
             {t.extrasZeroFeesNote}
           </p>
         </div>
+      )}
+
+      {primaryCityName && (
+        <section className="card gyg-widget-card" aria-label={fmtTemplate(t.gygDestWidgetTitle, { city: primaryCityName })}>
+          <div className="gyg-widget-head">
+            <h3>
+              <Ticket size={18} color="#d46528" style={{ verticalAlign: '-3px', marginRight: '6px' }} />
+              {fmtTemplate(t.gygDestWidgetTitle, { city: primaryCityName })}
+            </h3>
+            <p>{t.gygExploreSub}</p>
+          </div>
+          <GetYourGuideWidget variant="activities" searchQuery={primaryCityName} numberOfItems={3} />
+        </section>
       )}
 
       {(guide.gettingAround || guide.foodAndDrink) && (

@@ -24,6 +24,7 @@ import {
   searchTransport,
 } from './api';
 import { AuthModal } from './components/AuthModal';
+import { GetYourGuideWidget } from './components/GetYourGuideWidget';
 import { GuideStep } from './components/GuideStep';
 import { LodgingStep } from './components/LodgingStep';
 import { ProfileView } from './components/ProfileView';
@@ -888,6 +889,13 @@ export function App() {
                       onSubmit={() => void handleSearchTransport()}
                       loading={false}
                     />
+                    <section className="card gyg-widget-card" aria-label={t.gygExploreTitle}>
+                      <div className="gyg-widget-head">
+                        <h3>{t.gygExploreTitle}</h3>
+                        <p>{t.gygExploreSub}</p>
+                      </div>
+                      <GetYourGuideWidget variant="city" locationId="200" />
+                    </section>
                   </>
                 )}
                 {step === 2 && transport && (

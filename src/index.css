@@ -2243,3 +2243,30 @@ h1, h2, h3 {
   background: rgba(15, 36, 64, 0.08);
   color: var(--ink);
 }
+
+/* GetYourGuide Partner Widget Container */
+.gyg-widget-card {
+  margin-top: 22px;
+  padding: 20px 22px;
+  box-shadow: var(--shadow-sm);
+}
+
+.gyg-widget-head {
+  margin-bottom: 14px;
+}
+
+.gyg-widget-head h3 {
+  margin: 0 0 4px;
+  font-size: 1.35rem;
+}
+
+.gyg-widget-head p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.gyg-widget-host {
+  width: 100%;
+  min-height: 220px;
+}

@@ -280,6 +280,9 @@ export interface Translations {
   shareCopied: string;
   shareTripBannerTitle: string;
   shareTripBannerCta: string;
+  gygExploreTitle: string;
+  gygExploreSub: string;
+  gygDestWidgetTitle: string;
 }
 
 const pt: Translations = {
@@ -550,6 +553,9 @@ const pt: Translations = {
   shareCopied: 'Link copiado!',
   shareTripBannerTitle: 'Viagem partilhada pronta a pesquisar',
   shareTripBannerCta: 'Pesquisar preços agora',
+  gygExploreTitle: 'Experiências e bilhetes sem filas em destaque',
+  gygExploreSub: 'Explore tours, entradas prioritárias e atividades reais com cancelamento gratuito até 24h (via GetYourGuide).',
+  gygDestWidgetTitle: 'Tours e bilhetes disponíveis em {city}',
 };
 
 const en: Translations = {
@@ -811,6 +817,9 @@ const en: Translations = {
   shareCopied: 'Link copied!',
   shareTripBannerTitle: 'Shared trip ready to search',
   shareTripBannerCta: 'Search live prices now',
+  gygExploreTitle: 'Featured experiences & skip-the-line tickets',
+  gygExploreSub: 'Explore live tours, priority tickets and activities with free cancellation up to 24h (powered by GetYourGuide).',
+  gygDestWidgetTitle: 'Live tours & tickets in {city}',
 };
 
 const es: Translations = {
@@ -999,6 +1008,9 @@ const es: Translations = {
   shareCopied: '¡Enlace copiado!',
   shareTripBannerTitle: 'Viaje compartido listo para buscar',
   shareTripBannerCta: 'Buscar precios ahora',
+  gygExploreTitle: 'Experiencias y entradas sin colas destacadas',
+  gygExploreSub: 'Explora tours, entradas prioritarias y actividades reales con cancelación gratuita hasta 24h (vía GetYourGuide).',
+  gygDestWidgetTitle: 'Tours y entradas disponibles en {city}',
 };
 
 const fr: Translations = {
@@ -1109,6 +1121,9 @@ const fr: Translations = {
   shareCopied: 'Lien copié !',
   shareTripBannerTitle: 'Voyage partagé prêt à rechercher',
   shareTripBannerCta: 'Voir les prix maintenant',
+  gygExploreTitle: 'Expériences et billets coupe-file en vedette',
+  gygExploreSub: 'Découvrez des visites, billets prioritaires et activités avec annulation gratuite jusqu’à 24h (via GetYourGuide).',
+  gygDestWidgetTitle: 'Visites et billets disponibles à {city}',
 };
 
 const de: Translations = {
@@ -1219,6 +1234,9 @@ const de: Translations = {
   shareCopied: 'Link kopiert!',
   shareTripBannerTitle: 'Geteilte Reise bereit zur Suche',
   shareTripBannerCta: 'Live-Preise jetzt suchen',
+  gygExploreTitle: 'Empfohlene Erlebnisse & Tickets ohne Anstehen',
+  gygExploreSub: 'Entdecke Touren, bevorzugten Einlass und Aktivitäten mit kostenloser Stornierung bis 24 Std. vorher (über GetYourGuide).',
+  gygDestWidgetTitle: 'Touren & Tickets in {city}',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Translations> = { pt, en, es, fr, de };
