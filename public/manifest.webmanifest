@@ -1,0 +1,27 @@
+{
+  "name": "FairTryp — Viagens Baratas & Guia PDF",
+  "short_name": "FairTryp",
+  "description": "Flights & Stays · Zero Fees. Compare voos, comboios e autocarros reais, veja os 6 alojamentos mais baratos no mapa e gere o seu guia PDF.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0f2440",
+  "theme_color": "#0f2440",
+  "lang": "pt-PT",
+  "categories": ["travel", "navigation", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

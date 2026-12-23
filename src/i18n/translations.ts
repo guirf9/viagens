@@ -283,6 +283,33 @@ export interface Translations {
   gygExploreTitle: string;
   gygExploreSub: string;
   gygDestWidgetTitle: string;
+  popularPlacesHeading: string;
+  installAppBtn: string;
+  installAppFooterBtn: string;
+  installMobileBannerTitle: string;
+  installMobileBannerSub: string;
+  installModalTitle: string;
+  installModalSub: string;
+  installBenefitFast: string;
+  installBenefitFree: string;
+  installBenefitNoStore: string;
+  installDirectBtn: string;
+  installAlreadyDone: string;
+  installIosStep1: string;
+  installIosStep2: string;
+  installIosStep3: string;
+  installAndroidStep1: string;
+  installAndroidStep2: string;
+  installAndroidStep3: string;
+  installQrTitle: string;
+  installQrDesc: string;
+  heroBadgeZeroFees: string;
+  heroBadgeAllModes: string;
+  heroBadgeRyanair: string;
+  heroBadgePdf: string;
+  featuredRoutesTitle: string;
+  featuredRoutesSub: string;
+  featuredRoutesCta: string;
 }
 
 const pt: Translations = {
@@ -556,6 +583,33 @@ const pt: Translations = {
   gygExploreTitle: 'Experiências e bilhetes sem filas em destaque',
   gygExploreSub: 'Explore tours, entradas prioritárias e atividades reais com cancelamento gratuito até 24h (via GetYourGuide).',
   gygDestWidgetTitle: 'Tours e bilhetes disponíveis em {city}',
+  popularPlacesHeading: 'Destinos populares',
+  installAppBtn: 'Instalar App',
+  installAppFooterBtn: 'Descarregar para telemóvel (Android & iOS)',
+  installMobileBannerTitle: 'Leve o FairTryp no telemóvel',
+  installMobileBannerSub: 'Instale grátis no ecrã inicial — sem taxas nem loja de apps.',
+  installModalTitle: 'Instalar FairTryp no telemóvel',
+  installModalSub: 'Acesso instantâneo em ecrã inteiro no Android e iPhone.',
+  installBenefitFast: 'Abertura instantânea em ecrã inteiro',
+  installBenefitFree: '100% gratuito e zero taxas',
+  installBenefitNoStore: 'Sem ocupar espaço (não precisa de loja)',
+  installDirectBtn: 'Instalar App FairTryp agora',
+  installAlreadyDone: 'A App FairTryp já está instalada neste dispositivo!',
+  installIosStep1: 'Toque no botão Partilhar na barra inferior do Safari',
+  installIosStep2: 'Deslize e escolha "Adicionar ao ecrã principal"',
+  installIosStep3: 'Toque em "Adicionar" no canto superior direito',
+  installAndroidStep1: 'Toque no menu (⋮) no canto superior direito do Chrome',
+  installAndroidStep2: 'Escolha "Instalar aplicação" ou "Adicionar ao ecrã inicial"',
+  installAndroidStep3: 'Confirme em "Instalar" — o ícone FairTryp aparece logo',
+  installQrTitle: 'Está no computador? Instale já no telemóvel',
+  installQrDesc: 'Aponte a câmara do smartphone para o QR Code para abrir o FairTryp e instalar em 5 segundos.',
+  heroBadgeZeroFees: '0€ Taxas escondidas',
+  heroBadgeAllModes: 'Avião · Comboio · Autocarro',
+  heroBadgeRyanair: 'Ligações Ryanair 1 escala',
+  heroBadgePdf: 'Mapa + Guia PDF grátis',
+  featuredRoutesTitle: 'Rotas populares para testar agora',
+  featuredRoutesSub: 'Clique numa ideia de viagem para preencher automaticamente a pesquisa.',
+  featuredRoutesCta: 'Preencher rota',
 };
 
 const en: Translations = {
@@ -820,6 +874,33 @@ const en: Translations = {
   gygExploreTitle: 'Featured experiences & skip-the-line tickets',
   gygExploreSub: 'Explore live tours, priority tickets and activities with free cancellation up to 24h (powered by GetYourGuide).',
   gygDestWidgetTitle: 'Live tours & tickets in {city}',
+  popularPlacesHeading: 'Popular places',
+  installAppBtn: 'Install App',
+  installAppFooterBtn: 'Download for Mobile (Android & iOS)',
+  installMobileBannerTitle: 'Get FairTryp on your phone',
+  installMobileBannerSub: 'Install free on your home screen — fast & zero fees.',
+  installModalTitle: 'Install FairTryp on Mobile',
+  installModalSub: 'Instant full-screen app on Android and iPhone.',
+  installBenefitFast: 'Instant full-screen launch',
+  installBenefitFree: '100% free with zero booking fees',
+  installBenefitNoStore: 'Lightweight — no app store needed',
+  installDirectBtn: 'Install FairTryp App now',
+  installAlreadyDone: 'FairTryp App is already installed on this device!',
+  installIosStep1: 'Tap the Share button at the bottom of Safari',
+  installIosStep2: 'Scroll down and tap "Add to Home Screen"',
+  installIosStep3: 'Tap "Add" in the top-right corner',
+  installAndroidStep1: 'Tap the menu (⋮) in the top-right corner of Chrome',
+  installAndroidStep2: 'Select "Install app" or "Add to Home screen"',
+  installAndroidStep3: 'Confirm "Install" — the FairTryp icon appears right away',
+  installQrTitle: 'On desktop? Install on your phone',
+  installQrDesc: 'Point your phone camera at the QR Code to open FairTryp and install in 5 seconds.',
+  heroBadgeZeroFees: 'Zero hidden fees',
+  heroBadgeAllModes: 'Flight · Train · Bus',
+  heroBadgeRyanair: '1-stop Ryanair combos',
+  heroBadgePdf: 'Price map + free PDF guide',
+  featuredRoutesTitle: 'Popular routes to try now',
+  featuredRoutesSub: 'Click any trip idea to auto-fill the search form instantly.',
+  featuredRoutesCta: 'Fill route',
 };
 
 const es: Translations = {
@@ -1011,6 +1092,23 @@ const es: Translations = {
   gygExploreTitle: 'Experiencias y entradas sin colas destacadas',
   gygExploreSub: 'Explora tours, entradas prioritarias y actividades reales con cancelación gratuita hasta 24h (vía GetYourGuide).',
   gygDestWidgetTitle: 'Tours y entradas disponibles en {city}',
+  popularPlacesHeading: 'Destinos populares',
+  installAppBtn: 'Instalar App',
+  installAppFooterBtn: 'Descargar para móvil (Android & iOS)',
+  installMobileBannerTitle: 'Lleva FairTryp en tu móvil',
+  installMobileBannerSub: 'Instálalo gratis en tu pantalla de inicio.',
+  installModalTitle: 'Instalar FairTryp en el móvil',
+  installModalSub: 'Acceso instantáneo a pantalla completa en Android y iPhone.',
+  installDirectBtn: 'Instalar App FairTryp ahora',
+  installQrTitle: '¿En el ordenador? Instálala en tu móvil',
+  installQrDesc: 'Escanea el código QR con tu móvil para abrir FairTryp e instalarla en 5 segundos.',
+  heroBadgeZeroFees: '0€ Comisiones',
+  heroBadgeAllModes: 'Avión · Tren · Autobús',
+  heroBadgeRyanair: 'Escalas Ryanair automáticas',
+  heroBadgePdf: 'Mapa + Guía PDF gratis',
+  featuredRoutesTitle: 'Rutas populares para probar ahora',
+  featuredRoutesSub: 'Haz clic en cualquier idea para rellenar la búsqueda al instante.',
+  featuredRoutesCta: 'Rellenar ruta',
 };
 
 const fr: Translations = {
@@ -1124,6 +1222,20 @@ const fr: Translations = {
   gygExploreTitle: 'Expériences et billets coupe-file en vedette',
   gygExploreSub: 'Découvrez des visites, billets prioritaires et activités avec annulation gratuite jusqu’à 24h (via GetYourGuide).',
   gygDestWidgetTitle: 'Visites et billets disponibles à {city}',
+  popularPlacesHeading: 'Destinations populaires',
+  installAppBtn: 'Installer l’App',
+  installAppFooterBtn: 'Télécharger sur mobile (Android & iOS)',
+  installMobileBannerTitle: 'FairTryp sur votre mobile',
+  installMobileBannerSub: 'Installation gratuite sur l’écran d’accueil.',
+  installModalTitle: 'Installer FairTryp sur mobile',
+  installDirectBtn: 'Installer l’app FairTryp maintenant',
+  heroBadgeZeroFees: '0€ Frais cachés',
+  heroBadgeAllModes: 'Avion · Train · Bus',
+  heroBadgeRyanair: 'Escales Ryanair 1 arrêt',
+  heroBadgePdf: 'Carte + Guide PDF gratuit',
+  featuredRoutesTitle: 'Itinéraires populaires à essayer',
+  featuredRoutesSub: 'Cliquez sur une idée pour pré-remplir la recherche.',
+  featuredRoutesCta: 'Remplir l’itinéraire',
 };
 
 const de: Translations = {
@@ -1237,6 +1349,20 @@ const de: Translations = {
   gygExploreTitle: 'Empfohlene Erlebnisse & Tickets ohne Anstehen',
   gygExploreSub: 'Entdecke Touren, bevorzugten Einlass und Aktivitäten mit kostenloser Stornierung bis 24 Std. vorher (über GetYourGuide).',
   gygDestWidgetTitle: 'Touren & Tickets in {city}',
+  popularPlacesHeading: 'Beliebte Orte',
+  installAppBtn: 'App installieren',
+  installAppFooterBtn: 'Für Mobilgeräte laden (Android & iOS)',
+  installMobileBannerTitle: 'FairTryp auf deinem Handy',
+  installMobileBannerSub: 'Kostenlos zum Startbildschirm hinzufügen.',
+  installModalTitle: 'FairTryp auf dem Handy installieren',
+  installDirectBtn: 'FairTryp App jetzt installieren',
+  heroBadgeZeroFees: '0€ Zusatzgebühren',
+  heroBadgeAllModes: 'Flug · Zug · Bus',
+  heroBadgeRyanair: 'Ryanair 1-Stopp-Kombis',
+  heroBadgePdf: 'Preiskarte + gratis PDF-Guide',
+  featuredRoutesTitle: 'Beliebte Routen zum Testen',
+  featuredRoutesSub: 'Klicke auf eine Idee, um die Suche sofort auszufüllen.',
+  featuredRoutesCta: 'Route übernehmen',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Translations> = { pt, en, es, fr, de };

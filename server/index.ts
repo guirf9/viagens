@@ -30,9 +30,14 @@ app.get('/go', (req, res) => {
 
 app.all('/api/*', async (req, res) => {
   try {
+    const searchParams = new URLSearchParams();
+    for (const [k, v] of Object.entries(req.query)) {
+      if (typeof v === 'string') searchParams.set(k, v);
+    }
     const result = await handleApiRequest({
       method: req.method,
       pathname: req.path,
+      searchParams,
       body: req.body,
       authHeader: req.headers.authorization,
       store: localStore,

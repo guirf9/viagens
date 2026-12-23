@@ -149,6 +149,7 @@ export default {
         const result = await handleApiRequest({
           method: request.method,
           pathname: url.pathname,
+          searchParams: url.searchParams,
           body,
           authHeader: request.headers.get('Authorization'),
           store: createD1Store(env.DB),

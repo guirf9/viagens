@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeftRight,
   Calendar,
@@ -14,6 +14,7 @@ import { useI18n } from '../i18n';
 import { MONTH_NAMES_BY_LANG, fmtTemplate } from '../i18n/translations';
 import type { AppLanguage, TripQuery, TripStop, TripType } from '../types/trip';
 import { addDays, diffDays, todayStr } from '../utils/dates';
+import { PlaceAutocompleteInput } from './PlaceAutocompleteInput';
 
 const QUICK_DESTINATIONS = ['Porto', 'Leiria', 'Funchal', 'Madrid', 'Barcelona', 'Paris', 'Londres', 'Roma'];
 
@@ -88,6 +89,7 @@ const Counter: React.FC<{
 
 export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading }) => {
   const { t, lang, formatDate } = useI18n();
+  const [swapping, setSwapping] = useState(false);
   const tomorrow = addDays(todayStr(), 1);
   const set = (patch: Partial<TripQuery>) => onChange({ ...value, ...patch });
 
@@ -144,7 +146,9 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
 
   const swapCities = () => {
     if (!value.origin && !value.destination) return;
+    setSwapping(true);
     set({ origin: value.destination, destination: value.origin });
+    setTimeout(() => setSwapping(false), 320);
   };
 
   const updateStop = (id: string, patch: Partial<TripStop>) => {
@@ -256,12 +260,11 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
               {value.tripType !== 'multicity' && (
                 <button
                   type="button"
-                  className="chip"
+                  className={`chip swap-chip ${swapping ? 'is-swapping' : ''}`}
                   title={t.swap}
                   onClick={swapCities}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                 >
-                  <ArrowLeftRight size={13} /> {t.swap}
+                  <ArrowLeftRight size={13} className="swap-icon" /> {t.swap}
                 </button>
               )}
             </div>
@@ -271,23 +274,23 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
             <div className="field-row">
               <div className="field">
                 <label htmlFor="origin">{t.originLabel}</label>
-                <input
+                <PlaceAutocompleteInput
                   id="origin"
-                  className="input"
                   required
+                  roleKind="origin"
                   value={value.origin}
-                  onChange={(e) => set({ origin: e.target.value })}
+                  onChange={(origin) => set({ origin })}
                   placeholder={t.originPlaceholder}
                 />
               </div>
               <div className="field">
                 <label htmlFor="destination">{t.destinationLabel}</label>
-                <input
+                <PlaceAutocompleteInput
                   id="destination"
-                  className="input"
                   required
+                  roleKind="destination"
                   value={value.destination}
-                  onChange={(e) => set({ destination: e.target.value })}
+                  onChange={(destination) => set({ destination })}
                   placeholder={t.destinationPlaceholder}
                 />
               </div>
@@ -296,12 +299,12 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
             <div className="multicity-builder">
               <div className="field" style={{ maxWidth: '380px' }}>
                 <label htmlFor="origin-multi">{t.originMultiLabel}</label>
-                <input
+                <PlaceAutocompleteInput
                   id="origin-multi"
-                  className="input"
                   required
+                  roleKind="origin"
                   value={value.origin}
-                  onChange={(e) => set({ origin: e.target.value })}
+                  onChange={(origin) => set({ origin })}
                   placeholder={t.originPlaceholder}
                 />
               </div>
@@ -316,12 +319,12 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                       <label htmlFor={`stop-city-${stop.id}`}>
                         {t.cityLabel} {idx + 1}
                       </label>
-                      <input
+                      <PlaceAutocompleteInput
                         id={`stop-city-${stop.id}`}
-                        className="input"
                         required
+                        roleKind="destination"
                         value={stop.city}
-                        onChange={(e) => updateStop(stop.id, { city: e.target.value })}
+                        onChange={(city) => updateStop(stop.id, { city })}
                         placeholder={idx === 0 ? 'Madrid' : idx === 1 ? 'Barcelona' : 'Paris'}
                       />
                     </div>

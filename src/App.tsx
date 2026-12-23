@@ -1,13 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowRight,
+  Bus,
+  Download,
   ExternalLink,
+  FileText,
   Globe,
   Heart,
   LifeBuoy,
   LogIn,
   LogOut,
+  Plane,
+  Route,
   Search,
   Share2,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Train,
   User,
   UserPlus,
   X,
@@ -26,6 +36,7 @@ import {
 import { AuthModal } from './components/AuthModal';
 import { GetYourGuideWidget } from './components/GetYourGuideWidget';
 import { GuideStep } from './components/GuideStep';
+import { InstallAppModal, type BeforeInstallPromptEvent } from './components/InstallAppModal';
 import { LodgingStep } from './components/LodgingStep';
 import { ProfileView } from './components/ProfileView';
 import { SearchStep, defaultQuery } from './components/SearchStep';
@@ -55,6 +66,85 @@ type ViewMode = 'planner' | 'profile' | 'support';
 
 const LANGUAGES: AppLanguage[] = ['pt', 'en', 'es', 'fr', 'de'];
 const CURRENCIES: AppCurrency[] = ['EUR', 'USD', 'GBP', 'CHF', 'BRL'];
+
+interface FeaturedRouteIdea {
+  id: string;
+  tripType: 'roundtrip' | 'multicity';
+  origin: string;
+  destination: string;
+  stops?: Array<{ city: string; nights: number }>;
+  nights: number;
+  tag: string;
+  badgeColor: 'cyan' | 'amber' | 'green';
+  icon: 'plane' | 'train' | 'bus' | 'route';
+}
+
+const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
+  {
+    id: 'lis-zag',
+    tripType: 'roundtrip',
+    origin: 'Lisboa',
+    destination: 'Zagreb',
+    nights: 4,
+    tag: 'Ryanair 1 escala',
+    badgeColor: 'cyan',
+    icon: 'plane',
+  },
+  {
+    id: 'lis-mad',
+    tripType: 'roundtrip',
+    origin: 'Lisboa',
+    destination: 'Madrid',
+    nights: 3,
+    tag: 'Avião · Autocarro',
+    badgeColor: 'amber',
+    icon: 'bus',
+  },
+  {
+    id: 'opo-par',
+    tripType: 'roundtrip',
+    origin: 'Porto',
+    destination: 'Paris',
+    nights: 4,
+    tag: 'Escapadinha',
+    badgeColor: 'cyan',
+    icon: 'plane',
+  },
+  {
+    id: 'lis-rom',
+    tripType: 'roundtrip',
+    origin: 'Lisboa',
+    destination: 'Roma',
+    nights: 4,
+    tag: 'Fim de semana',
+    badgeColor: 'amber',
+    icon: 'plane',
+  },
+  {
+    id: 'lis-opo',
+    tripType: 'roundtrip',
+    origin: 'Lisboa',
+    destination: 'Porto',
+    nights: 2,
+    tag: 'Comboio · FlixBus',
+    badgeColor: 'green',
+    icon: 'train',
+  },
+  {
+    id: 'multi-es',
+    tripType: 'multicity',
+    origin: 'Lisboa',
+    destination: 'Madrid',
+    stops: [
+      { city: 'Madrid', nights: 3 },
+      { city: 'Barcelona', nights: 3 },
+    ],
+    nights: 6,
+    tag: 'Multidestino',
+    badgeColor: 'green',
+    icon: 'route',
+  },
+];
 
 export function App() {
   const { lang, setLang, currency, setCurrency, t } = useI18n();
@@ -97,6 +187,21 @@ export function App() {
   const [authModalHint, setAuthModalHint] = useState<string | null>(null);
   const [pendingFavoriteSave, setPendingFavoriteSave] = useState(false);
 
+  /* ---- PWA / Instalar App em Dispositivos Móveis ---- */
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isAppInstalled, setIsAppInstalled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone)
+    );
+  });
+  const [showInstallModal, setShowInstallModal] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('install') === '1';
+  });
+  const [dismissedMobileBanner, setDismissedMobileBanner] = useState(false);
+
   const maxReached = guide ? 4 : lodging ? 3 : transport ? 2 : 1;
 
   const dataRef = useRef({ transport, lodging, guide, user });
@@ -115,6 +220,79 @@ export function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Captura evento nativo PWA (Android/Chrome/Edge) para botão "Instalar App"
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setIsAppInstalled(true);
+      setDeferredInstallPrompt(null);
+      setShowInstallModal(false);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const triggerDirectInstall = async (): Promise<boolean> => {
+    if (!deferredInstallPrompt) return false;
+    try {
+      await deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        setIsAppInstalled(true);
+        setDeferredInstallPrompt(null);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleInstallButtonClick = () => {
+    if (deferredInstallPrompt) {
+      void triggerDirectInstall().then((ok) => {
+        if (!ok) setShowInstallModal(true);
+      });
+      return;
+    }
+    setShowInstallModal(true);
+  };
+
+  const applyFeaturedRoute = (idea: FeaturedRouteIdea) => {
+    const dep = query.departureDate || addDays(new Date().toISOString().slice(0, 10), 45);
+    if (idea.tripType === 'multicity' && idea.stops) {
+      setQuery((prev) => ({
+        ...prev,
+        tripType: 'multicity',
+        origin: idea.origin,
+        destination: idea.stops![0].city,
+        stops: idea.stops!.map((s, idx) => ({ id: `idea-${idea.id}-${idx}`, city: s.city, nights: s.nights })),
+        departureDate: dep,
+        returnDate: addDays(dep, idea.nights),
+      }));
+    } else {
+      setQuery((prev) => ({
+        ...prev,
+        tripType: 'roundtrip',
+        origin: idea.origin,
+        destination: idea.destination,
+        departureDate: dep,
+        returnDate: addDays(dep, idea.nights),
+        flexibleNights: idea.nights,
+      }));
+    }
+    setShowSharedBanner(false);
+    setError(null);
+    window.scrollTo({ top: 180, behavior: 'smooth' });
+  };
 
   // Restaura sessão ao abrir a app
   useEffect(() => {
@@ -634,6 +812,18 @@ export function App() {
               </select>
             </div>
 
+            {/* Botão Instalar App (Android & iOS) */}
+            {!isAppInstalled && (
+              <button
+                type="button"
+                className="btn topbar-install-btn topbar-btn"
+                title={t.installAppFooterBtn}
+                onClick={handleInstallButtonClick}
+              >
+                <Smartphone size={15} /> <span className="hide-sm">{t.installAppBtn}</span>
+              </button>
+            )}
+
             {/* Aba de Suporte */}
             <button
               type="button"
@@ -713,6 +903,14 @@ export function App() {
                 ? t.heroDescSupport
                 : t.heroDescPlanner}
           </p>
+          {view === 'planner' && (
+            <div className="hero-highlights" aria-label="Destaques FairTryp">
+              <span className="hero-chip"><ShieldCheck size={14} /> {t.heroBadgeZeroFees}</span>
+              <span className="hero-chip"><Plane size={14} /> {t.heroBadgeAllModes}</span>
+              <span className="hero-chip"><Sparkles size={14} /> {t.heroBadgeRyanair}</span>
+              <span className="hero-chip"><FileText size={14} /> {t.heroBadgePdf}</span>
+            </div>
+          )}
         </div>
       </section>
 
@@ -889,6 +1087,72 @@ export function App() {
                       onSubmit={() => void handleSearchTransport()}
                       loading={false}
                     />
+
+                    {!isAppInstalled && !dismissedMobileBanner && (
+                      <div className="mobile-install-banner">
+                        <img src="/icon-192.png" alt="FairTryp" className="mobile-install-icon" />
+                        <div className="mobile-install-text">
+                          <strong>{t.installMobileBannerTitle}</strong>
+                          <span>{t.installMobileBannerSub}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary mobile-install-cta"
+                          onClick={handleInstallButtonClick}
+                        >
+                          <Download size={14} /> {t.installAppBtn}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-icon-close"
+                          aria-label="Fechar"
+                          onClick={() => setDismissedMobileBanner(true)}
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                    )}
+
+                    <section className="featured-routes-section" aria-label={t.featuredRoutesTitle}>
+                      <div className="featured-routes-head">
+                        <div>
+                          <h3>{t.featuredRoutesTitle}</h3>
+                          <p>{t.featuredRoutesSub}</p>
+                        </div>
+                      </div>
+                      <div className="featured-routes-grid">
+                        {FEATURED_ROUTE_IDEAS.map((idea) => (
+                          <button
+                            key={idea.id}
+                            type="button"
+                            className="route-idea-card"
+                            onClick={() => applyFeaturedRoute(idea)}
+                          >
+                            <div className="route-idea-top">
+                              <span className={`route-idea-badge badge-${idea.badgeColor}`}>
+                                {idea.icon === 'plane' && <Plane size={12} />}
+                                {idea.icon === 'train' && <Train size={12} />}
+                                {idea.icon === 'bus' && <Bus size={12} />}
+                                {idea.icon === 'route' && <Route size={12} />}
+                                {idea.tag}
+                              </span>
+                              <span className="route-idea-nights">
+                                {idea.nights} {idea.nights === 1 ? t.nightSingular : t.nightPlural}
+                              </span>
+                            </div>
+                            <div className="route-idea-title">
+                              {idea.tripType === 'multicity' && idea.stops
+                                ? `${idea.origin} → ${idea.stops.map((s) => s.city).join(' → ')}`
+                                : `${idea.origin} ↔ ${idea.destination}`}
+                            </div>
+                            <span className="route-idea-cta">
+                              {t.featuredRoutesCta} <ArrowRight size={13} />
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+
                     <section className="card gyg-widget-card" aria-label={t.gygExploreTitle}>
                       <div className="gyg-widget-head">
                         <h3>{t.gygExploreTitle}</h3>
@@ -955,10 +1219,32 @@ export function App() {
               <button type="button" className="link-btn" onClick={openSupport} style={{ color: '#0cafd5' }}>
                 support@fairtryp.com
               </button>
+              {!isAppInstalled && (
+                <>
+                  {' '}·{' '}
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={handleInstallButtonClick}
+                    style={{ color: '#f3931b' }}
+                  >
+                    <Smartphone size={13} /> {t.installAppFooterBtn}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
       </footer>
+
+      {showInstallModal && (
+        <InstallAppModal
+          canDirectInstall={Boolean(deferredInstallPrompt)}
+          isInstalled={isAppInstalled}
+          onDirectInstall={triggerDirectInstall}
+          onClose={() => setShowInstallModal(false)}
+        />
+      )}
 
       {authModalMode && (
         <AuthModal

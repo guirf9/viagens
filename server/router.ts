@@ -105,13 +105,14 @@ function validLodgingReq(body: unknown): body is LodgingSearchRequest {
 export async function handleApiRequest(args: {
   method: string;
   pathname: string;
+  searchParams?: URLSearchParams;
   body: unknown;
   authHeader?: string | null;
   store: DataStore;
   mailer?: EmailSender;
   waitUntil?: (promise: Promise<unknown>) => void;
 }): Promise<ApiResponse> {
-  const { method, pathname, body, authHeader, store } = args;
+  const { method, pathname, searchParams, body, authHeader, store } = args;
   const mailer = args.mailer || createConsoleEmailSender();
   const runBg = (p: Promise<unknown>) => {
     const safe = p.catch((err) => console.error('Background task error:', err));
@@ -131,6 +132,64 @@ export async function handleApiRequest(args: {
         geminiEnabled: geminiConfigured(),
       },
     };
+  }
+
+  /* ---- AUTOCOMPLETE DE LOCAIS EM TEMPO REAL (OPEN-METEO GEOCODING) ---- */
+  if (method === 'GET' && pathname === '/api/places/suggest') {
+    const rawQ = (searchParams?.get('q') || '').trim();
+    const rawLang = (searchParams?.get('lang') || 'pt').trim().toLowerCase();
+    const lang = ['pt', 'en', 'es', 'fr', 'de'].includes(rawLang) ? rawLang : 'pt';
+    if (rawQ.length < 2) {
+      return { status: 200, body: { suggestions: [] } };
+    }
+    try {
+      const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(rawQ)}&count=12&language=${lang}&format=json`;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3200);
+      const res = await fetch(url, {
+        signal: ctrl.signal,
+        headers: { Accept: 'application/json' },
+      }).finally(() => clearTimeout(timer));
+
+      if (!res.ok) {
+        return { status: 200, body: { suggestions: [] } };
+      }
+      const data = (await res.json()) as {
+        results?: Array<{
+          name?: string;
+          country?: string;
+          country_code?: string;
+          admin1?: string;
+          feature_code?: string;
+          population?: number;
+        }>;
+      };
+      const seen = new Set<string>();
+      const suggestions = (data.results || [])
+        .filter((r) => {
+          if (!r.name || !r.country) return false;
+          const fc = (r.feature_code || '').toUpperCase();
+          return fc === '' || fc.startsWith('PPL') || fc.startsWith('ADM') || fc === 'ISL';
+        })
+        .sort((a, b) => (b.population || 0) - (a.population || 0))
+        .filter((r) => {
+          const key = `${r.name!.toLowerCase()}|${(r.country_code || r.country || '').toLowerCase()}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .slice(0, 7)
+        .map((r) => ({
+          name: r.name!,
+          country: r.country!,
+          countryCode: (r.country_code || '').toUpperCase(),
+          region: r.admin1 && r.admin1 !== r.name ? r.admin1 : undefined,
+        }));
+
+      return { status: 200, body: { suggestions } };
+    } catch {
+      return { status: 200, body: { suggestions: [] } };
+    }
   }
 
   if (method === 'POST' && pathname === '/api/affiliate/click') {

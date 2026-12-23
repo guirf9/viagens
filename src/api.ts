@@ -68,6 +68,28 @@ async function request<T>(method: 'GET' | 'POST' | 'DELETE', url: string, body?:
   return (await res.json()) as T;
 }
 
+export interface PlaceSuggestion {
+  name: string;
+  country: string;
+  countryCode: string;
+  region?: string;
+  iata?: string;
+}
+
+export const suggestPlaces = async (q: string, lang: AppLanguage = 'pt'): Promise<PlaceSuggestion[]> => {
+  const clean = q.trim();
+  if (clean.length < 2) return [];
+  try {
+    const data = await request<{ suggestions: PlaceSuggestion[] }>(
+      'GET',
+      `/api/places/suggest?q=${encodeURIComponent(clean)}&lang=${encodeURIComponent(lang)}`
+    );
+    return data.suggestions || [];
+  } catch {
+    return [];
+  }
+};
+
 /* ---- Viagens ---- */
 export const searchTransport = (query: TripQuery) =>
   request<TransportSearchResult>('POST', '/api/transport/search', { query });
