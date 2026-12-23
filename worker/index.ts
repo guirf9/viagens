@@ -6,7 +6,9 @@ import type { WorkerEnv } from './types.js';
 function corsHeaders(origin: string | null): Record<string, string> {
   const allowed =
     origin &&
-    /^https?:\/\/(localhost(:\d+)?|127\.0\.0\.1(:\d+)?|(www\.)?fairtryp\.com)$/i.test(origin)
+    /^https?:\/\/(localhost(:\d+)?|127\.0\.0\.1(:\d+)?|(www\.)?fairtryp\.com|[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev)$/i.test(
+      origin
+    )
       ? origin
       : 'https://fairtryp.com';
   return {
@@ -29,12 +31,8 @@ export default {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
 
-    // Redireciona www.fairtryp.com para o domínio canónico fairtryp.com
-    if (url.hostname === 'www.fairtryp.com') {
-      url.hostname = 'fairtryp.com';
-      return Response.redirect(url.toString(), 301);
-    }
-
+    // Servir /api/* diretamente em TODOS os domínios (fairtryp.com, www.fairtryp.com e *.workers.dev)
+    // Nunca fazer redirect 301 em /api/* porque browsers bloqueiam redirects cross-origin em POST/fetch.
     if (url.pathname.startsWith('/api/')) {
       const headers = corsHeaders(origin);
 
@@ -64,22 +62,34 @@ export default {
         }
       }
 
-      const result = await handleApiRequest({
-        method: request.method,
-        pathname: url.pathname,
-        body,
-        authHeader: request.headers.get('Authorization'),
-        store: createD1Store(env.DB),
-      });
+      try {
+        const result = await handleApiRequest({
+          method: request.method,
+          pathname: url.pathname,
+          body,
+          authHeader: request.headers.get('Authorization'),
+          store: createD1Store(env.DB),
+        });
 
-      return new Response(JSON.stringify(result.body), {
-        status: result.status,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'no-store',
-          ...headers,
-        },
-      });
+        return new Response(JSON.stringify(result.body), {
+          status: result.status,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            ...headers,
+          },
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Erro interno no servidor Fairtryp.';
+        return new Response(JSON.stringify({ error: message }), {
+          status: 500,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            ...headers,
+          },
+        });
+      }
     }
 
     // Serve o frontend estático (dist/) via Cloudflare Workers Static Assets
