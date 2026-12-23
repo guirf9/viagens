@@ -3,6 +3,7 @@ import type {
   SourceLink,
   TransportMode,
   TransportOption,
+  TransportSegment,
   TripQuery,
 } from '../src/types/trip.js';
 import { addDays, diffDays, formatDatePt, todayStr } from '../src/utils/dates.js';
@@ -43,6 +44,7 @@ interface SerpFlightLeg {
 
 interface SerpFlightOffer {
   flights?: SerpFlightLeg[];
+  layovers?: Array<{ duration?: number; name?: string; id?: string; overnight?: boolean }>;
   total_duration?: number;
   price?: number;
   departure_token?: string;
@@ -90,8 +92,9 @@ function mapSerpOffer(args: {
   const durMin = offer.total_duration || 120;
   const h = Math.floor(durMin / 60);
   const m = durMin % 60;
-  const airline = first.airline || 'Companhia Aérea';
-  const flightNum = first.flight_number ? ` (${first.flight_number})` : '';
+  const airlines = Array.from(new Set(legs.map((l) => l.airline).filter((x): x is string => Boolean(x))));
+  const airline = airlines.length > 1 ? airlines.slice(0, 2).join(' + ') : airlines[0] || 'Companhia Aérea';
+  const flightNum = legs.length === 1 && first.flight_number ? ` (${first.flight_number})` : '';
   const paxCount = Math.max(1, query.adults + query.children);
 
   const rawPrice = offer.price ?? args.rtPriceTotal ?? 0;
@@ -103,13 +106,56 @@ function mapSerpOffer(args: {
   const perPerson = Math.round((legTotal / paxCount) * 100) / 100;
 
   const links = transportLinks(
-    { mode: 'aviao', provider: airline, from: fromCity, to: toCity, date: depDate },
+    { mode: 'aviao', provider: airlines[0] || airline, from: fromCity, to: toCity, date: depDate },
     query
   );
 
   const googleUrl = `https://www.google.com/travel/flights?q=${encodeURIComponent(
     `Flights from ${first.departure_airport?.id || depIata} to ${last.arrival_airport?.id || arrIata} on ${depDate}`
   )}&curr=EUR&hl=pt-PT`;
+
+  const layoverInfo = offer.layovers?.[0];
+  let stopsLabel = 'Direto';
+  if (legs.length === 2) {
+    const hubCode = layoverInfo?.id || first.arrival_airport?.id || '';
+    const hubName = layoverInfo?.name || first.arrival_airport?.name || hubCode;
+    const layMin = layoverInfo?.duration;
+    const layDur =
+      typeof layMin === 'number' && layMin > 0
+        ? ` (${Math.floor(layMin / 60)}h${layMin % 60 ? ` ${String(layMin % 60).padStart(2, '0')}m` : ''}${layoverInfo?.overnight ? ' · escala noturna' : ''})`
+        : '';
+    stopsLabel = hubName ? `1 escala em ${hubName}${layDur}` : '1 escala';
+  } else if (legs.length > 2) {
+    stopsLabel = `${legs.length - 1} escalas`;
+  }
+
+  let segments: TransportSegment[] | undefined;
+  if (legs.length >= 2) {
+    segments = legs.map((seg) => {
+      const sDep = (seg.departure_airport?.time || `${depDate} 08:00`).split(' ');
+      const sArr = (seg.arrival_airport?.time || `${depDate} 10:00`).split(' ');
+      const segAirline = seg.airline || airlines[0] || 'Companhia Aérea';
+      const segFrom = seg.departure_airport?.id || fromCity;
+      const segTo = seg.arrival_airport?.id || toCity;
+      const segLink = transportLinks(
+        { mode: 'aviao', provider: segAirline, from: segFrom, to: segTo, date: sDep[0] || depDate },
+        query
+      );
+      return {
+        provider: segAirline,
+        flightNumber: seg.flight_number || undefined,
+        from: `${seg.departure_airport?.name || segFrom} (${seg.departure_airport?.id || segFrom})`,
+        to: `${seg.arrival_airport?.name || segTo} (${seg.arrival_airport?.id || segTo})`,
+        date: sDep[0] || depDate,
+        departTime: (sDep[1] || '08:00').slice(0, 5),
+        arriveDate: sArr[0] || sDep[0] || depDate,
+        arriveTime: (sArr[1] || '10:00').slice(0, 5),
+        priceTotal: 0,
+        pricePerPerson: 0,
+        bookingUrl: segLink.bookingUrl || googleUrl,
+      };
+    });
+  }
 
   const notes = isRoundTripHalf
     ? `Tarifa real ida+volta (${rawPrice.toFixed(2)}€ total / ${(rawPrice / paxCount).toFixed(2)}€/pessoa para ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} — metade contabilizada neste sentido).`
@@ -128,13 +174,14 @@ function mapSerpOffer(args: {
     arriveDate: arrDate,
     arriveTime: arrTime,
     durationLabel: `${h}h${m ? ` ${String(m).padStart(2, '0')}m` : ''}`,
-    stopsLabel: legs.length === 1 ? 'Direto' : `${legs.length - 1} ${legs.length === 2 ? 'escala' : 'escalas'}`,
+    stopsLabel,
     priceTotal: legTotal,
     pricePerPerson: perPerson,
     approximate: false,
     notes,
-    bookingUrl: links.bookingUrl,
+    bookingUrl: legs.length >= 2 && airlines.length > 1 ? googleUrl : links.bookingUrl,
     compareUrl: links.compareUrl || googleUrl,
+    segments,
   };
 }
 
@@ -266,7 +313,35 @@ export async function fetchSerpApiRoundTripFlights(
       .sort((a, b) => (a.price || 0) - (b.price || 0))
       .slice(0, 6);
 
-    if (outOffers.length === 0) return [];
+    // Fallback: se type=1 (ida+volta) não devolver tarifas (comum em rotas low-cost europeias como LIS↔ZAG),
+    // consulta one-way independente na ida E na volta para capturar todas as low-cost e ligações de 1 escala!
+    if (outOffers.length === 0) {
+      const [owOut, owIn] = await Promise.all([
+        fetchSerpApiOneWayFlights({
+          query,
+          legIndex: 0,
+          direction: 'ida',
+          fromCity: query.origin.trim(),
+          toCity: query.destination.trim(),
+          date: outboundDate,
+          originIataOverride,
+          destIataOverride,
+        }),
+        fetchSerpApiOneWayFlights({
+          query,
+          legIndex: 1,
+          direction: 'volta',
+          fromCity: query.destination.trim(),
+          toCity: query.origin.trim(),
+          date: returnDate,
+          originIataOverride: destIataOverride,
+          destIataOverride: originIataOverride,
+        }),
+      ]);
+      const combinedOw = [...owOut, ...owIn];
+      if (combinedOw.length > 0) serpFlightCache.set(cacheKey, combinedOw);
+      return combinedOw;
+    }
 
     const outOptions = outOffers.map((offer, idx) =>
       mapSerpOffer({

@@ -340,8 +340,8 @@ export const TransportStep: React.FC<Props> = ({
                             <div key={`${o.id}-seg-${sIdx}`} className="segment-row">
                               <div className="segment-info">
                                 <span className="segment-tag">
-                                  {sIdx + 1}
-                                  {seg.flightNumber ? ` · ${seg.flightNumber}` : ''}
+                                  {sIdx + 1} · {seg.provider}
+                                  {seg.flightNumber ? ` ${seg.flightNumber}` : ''}
                                 </span>
                                 <span>
                                   <strong>{seg.departTime}</strong> {seg.from} → <strong>{seg.arriveTime}</strong>{' '}
@@ -349,33 +349,35 @@ export const TransportStep: React.FC<Props> = ({
                                   {seg.date !== o.date ? ` (${formatDate(seg.date)})` : ''}
                                 </span>
                               </div>
-                              <div className="segment-right">
-                                <span className="segment-price">{formatMoney(seg.priceTotal)}</span>
-                                <a
-                                  href={seg.bookingUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    trackPartnerClick({
-                                      url: seg.bookingUrl,
-                                      partner: seg.provider,
-                                      category: 'transport',
-                                      city: seg.to,
-                                      lang,
-                                    });
-                                  }}
-                                >
-                                  {t.bookLink} {sIdx + 1} <ExternalLink size={11} />
-                                </a>
-                              </div>
+                              {seg.priceTotal > 0 && (
+                                <div className="segment-right">
+                                  <span className="segment-price">{formatMoney(seg.priceTotal)}</span>
+                                  <a
+                                    href={seg.bookingUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      trackPartnerClick({
+                                        url: seg.bookingUrl,
+                                        partner: seg.provider,
+                                        category: 'transport',
+                                        city: seg.to,
+                                        lang,
+                                      });
+                                    }}
+                                  >
+                                    {t.bookLink} {sIdx + 1} <ExternalLink size={11} />
+                                  </a>
+                                </div>
+                              )}
                             </div>
                           ))}
                         </div>
                       )}
                       {o.notes && <div className="option-meta">{o.notes}</div>}
                       <div className="option-links">
-                        {o.segments && o.segments.length >= 2 ? (
+                        {o.segments && o.segments.length >= 2 && o.segments.some((s) => s.priceTotal > 0) ? (
                           o.segments.map((seg, sIdx) => (
                             <a
                               key={`${o.id}-lnk-${sIdx}`}
@@ -393,7 +395,7 @@ export const TransportStep: React.FC<Props> = ({
                                 });
                               }}
                             >
-                              {t.goDirectTo} {seg.provider} ({sIdx + 1}/2) <ExternalLink size={12} />
+                              {t.goDirectTo} {seg.provider} ({sIdx + 1}/{o.segments!.length}) <ExternalLink size={12} />
                             </a>
                           ))
                         ) : (
