@@ -1,4 +1,11 @@
-import type { LodgingOption, SourceLink, TransportOption, TripQuery } from '../src/types/trip.js';
+import type {
+  LodgingOption,
+  SourceLink,
+  TransportMode,
+  TransportOption,
+  TripQuery,
+} from '../src/types/trip.js';
+import { addDays, diffDays, formatDatePt, todayStr } from '../src/utils/dates.js';
 import { getEnv } from './env.js';
 import { iataFor, lodgingLink, transportLinks } from './links.js';
 
@@ -467,4 +474,412 @@ export async function fetchSerpApiHotels(args: {
   } catch {
     return { options: [], sources: [] };
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* GOOGLE MAPS DIRECTIONS TRANSIT (COMBOIOS + OUTROS AUTOCARROS)      */
+/* CP, Rede Expressos, Gipsyy, ALSA, Renfe, Iryo, SNCF, Eurostar,     */
+/* Trenitalia, Italo, DB, ÖBB, SBB, National Express, BlaBlaCar Bus   */
+/* ------------------------------------------------------------------ */
+
+const CURRENCY_TO_EUR: Record<string, number> = {
+  EUR: 1,
+  GBP: 1.19,
+  USD: 0.92,
+  CHF: 1.07,
+  PLN: 0.23,
+  CZK: 0.04,
+  SEK: 0.088,
+  DKK: 0.134,
+  NOK: 0.085,
+  HUF: 0.0025,
+  BRL: 0.16,
+  JPY: 0.006,
+  CAD: 0.66,
+};
+
+interface GmapsTransitStop {
+  name?: string;
+  time?: string;
+}
+
+interface GmapsTransitTrip {
+  travel_mode?: string;
+  title?: string;
+  duration?: number;
+  formatted_duration?: string;
+  icon?: string;
+  start_stop?: GmapsTransitStop;
+  end_stop?: GmapsTransitStop;
+  service_run_by?: { name?: string; link?: string };
+}
+
+interface GmapsDirection {
+  travel_mode?: string;
+  start_time?: string;
+  end_time?: string;
+  distance?: number;
+  duration?: number;
+  formatted_duration?: string;
+  cost?: number;
+  currency?: string;
+  trips?: GmapsTransitTrip[];
+}
+
+export interface SerpTransitResult {
+  options: TransportOption[];
+  discoveredOperators: SourceLink[];
+  source?: SourceLink;
+}
+
+const serpTransitCache = new Map<string, SerpTransitResult>();
+
+const OPERATOR_DIRECT_URLS: Array<{ test: RegExp; url: string; label?: string }> = [
+  { test: /comboios de portugal|\bcp\b/i, url: 'https://www.cp.pt/passageiros/pt/comprar-bilhetes', label: 'CP — Comboios de Portugal' },
+  { test: /rede expressos/i, url: 'https://rede-expressos.pt/pt/bilhetes', label: 'Rede Expressos' },
+  { test: /gipsyy/i, url: 'https://gipsyy.com/pt/', label: 'Gipsyy' },
+  { test: /\balsa\b/i, url: 'https://www.alsa.es/', label: 'ALSA' },
+  { test: /renfe/i, url: 'https://www.renfe.com/es/pt', label: 'Renfe' },
+  { test: /iryo/i, url: 'https://iryo.eu/', label: 'Iryo' },
+  { test: /ouigo/i, url: 'https://www.ouigo.com/', label: 'Ouigo' },
+  { test: /sncf|tgv/i, url: 'https://www.sncf-connect.com/', label: 'SNCF Connect' },
+  { test: /eurostar/i, url: 'https://www.eurostar.com/', label: 'Eurostar' },
+  { test: /trenitalia|frecciarossa/i, url: 'https://www.trenitalia.com/', label: 'Trenitalia' },
+  { test: /italo/i, url: 'https://www.italotreno.com/', label: 'Italo Treno' },
+  { test: /itabus/i, url: 'https://www.itabus.it/', label: 'Itabus' },
+  { test: /deutsche bahn|\bdb\b/i, url: 'https://int.bahn.de/en', label: 'Deutsche Bahn' },
+  { test: /öbb|oebb|railjet/i, url: 'https://shop.oebbtickets.at/en/ticket', label: 'ÖBB' },
+  { test: /\bsbb\b|cff|ffs/i, url: 'https://www.sbb.ch/en', label: 'SBB' },
+  { test: /blablacar|blablabus/i, url: 'https://www.blablacar.pt/bus', label: 'BlaBlaCar Bus' },
+  { test: /national express/i, url: 'https://www.nationalexpress.com/', label: 'National Express' },
+  { test: /citi express/i, url: 'https://www.citiexpress.eu/', label: 'Citi Express' },
+  { test: /avanza/i, url: 'https://www.avanzabus.com/', label: 'Avanza Bus' },
+  { test: /marinobus/i, url: 'https://www.marinobus.it/', label: 'MarinoBus' },
+];
+
+function resolveOperatorBookingUrl(
+  operatorName: string,
+  rawLink: string | undefined,
+  origin: string,
+  destination: string
+): string {
+  for (const entry of OPERATOR_DIRECT_URLS) {
+    if (entry.test.test(operatorName)) return entry.url;
+  }
+  if (rawLink && /^https?:\/\//i.test(rawLink) && !/awin1\.com|doubleclick|googleadservices/i.test(rawLink)) {
+    return rawLink;
+  }
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=transit`;
+}
+
+function classifyTransitMode(mainTrip: GmapsTransitTrip): TransportMode {
+  const icon = (mainTrip.icon || '').toLowerCase();
+  const text = `${mainTrip.service_run_by?.name || ''} ${mainTrip.title || ''}`;
+
+  if (/ferry|boat|ship/i.test(icon) || /\b(ferry|barco|navio|transtejo|atlânticoline)\b/i.test(text)) {
+    return 'ferry';
+  }
+
+  const isTrainByName =
+    /\b(CP|Comboios de Portugal|Renfe|AVE|AVLO|Alvia|Avant|Euromed|IRYO|OUIGO|SNCF|TGV|INOUI|TER|Intercités|Eurostar|Thalys|Trenitalia|Frecciarossa|Frecciargento|Frecciabianca|Italo|ITALO TRENO|Deutsche Bahn|DB|ICE|EC|ÖBB|Railjet|SBB|CFF|FFS|NS|SNCB|NMBS|Comboio|Train|Rail|PKP|ČD|LNER|Avanti|GWR|CrossCountry|ScotRail|Shinkansen|Amtrak)\b/i.test(
+      text
+    ) || /^(AP|IC|IR|R|U)\s+\d+/i.test((mainTrip.title || '').trim());
+
+  const isBusByName =
+    /\b(Rede Expressos|FlixBus|Gipsyy|ALSA|BlaBlaCar|BlaBlaBus|National Express|Megabus|Itabus|MarinoBus|Citi Express|Rodonorte|Eva|Vamus|Avanza|Socibus|Damas|Eurolines|Sindbad|Bus|Coach|Autocarro|Expressos)\b/i.test(
+      text
+    );
+
+  if (isTrainByName && !isBusByName) return 'comboio';
+  if (isBusByName && !isTrainByName) return 'autocarro';
+  if (/rail|train|subway|tram/i.test(icon)) return 'comboio';
+  if (/bus/i.test(icon)) return 'autocarro';
+  return 'outro';
+}
+
+function isUrbanOnlyOperator(operatorName: string): boolean {
+  return /^(carris|metro de lisboa|stcp|metro do porto|emt madrid|tmb|ratp|tfl|atac|atm milano|bvg)$/i.test(
+    operatorName.trim()
+  );
+}
+
+function parseHmTime(raw: string | undefined): string {
+  if (!raw) return '09:00';
+  const m24 = raw.match(/\b(\d{1,2}):(\d{2})\b/);
+  if (!m24) return '09:00';
+  let h = Number(m24[1]);
+  const min = Number(m24[2]);
+  if (/pm/i.test(raw) && h < 12) h += 12;
+  if (/am/i.test(raw) && h === 12) h = 0;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+function formatSecondsDuration(seconds: number | undefined, fallback?: string): string {
+  if (typeof seconds === 'number' && seconds > 0) {
+    const mins = Math.round(seconds / 60);
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return `${h}h${m ? ` ${String(m).padStart(2, '0')}m` : ''}`;
+  }
+  return (fallback || '—').replace(/\bhr\b/gi, 'h').replace(/\bmin\b/gi, 'm');
+}
+
+/**
+ * Escolhe o timestamp de partida (08:30 UTC) para o Google Maps Directions:
+ * - Se a data está nos próximos 12 dias -> consulta na data EXATA (tarifa ao vivo exata).
+ * - Se a data está mais longe (> 12 dias) -> o Google Maps GTFS-Fares só publica tarifas ~14 dias à frente,
+ *   por isso consulta o mesmo dia da semana nos próximos 4–10 dias como referência real de tarifa e horário!
+ */
+function pickTransitQueryUnix(targetDate: string): { unix: number; isReferenceFare: boolean; queryDate: string } {
+  const today = todayStr();
+  const ahead = diffDays(today, targetDate);
+  if (ahead >= 0 && ahead <= 12) {
+    const dt = new Date(`${targetDate}T08:30:00Z`);
+    return { unix: Math.floor(dt.getTime() / 1000), isReferenceFare: false, queryDate: targetDate };
+  }
+  const targetDow = new Date(`${targetDate}T12:00:00Z`).getUTCDay();
+  let refDate = addDays(today, 4);
+  for (let offset = 4; offset <= 10; offset++) {
+    const cand = addDays(today, offset);
+    if (new Date(`${cand}T12:00:00Z`).getUTCDay() === targetDow) {
+      refDate = cand;
+      break;
+    }
+  }
+  const dt = new Date(`${refDate}T08:30:00Z`);
+  return { unix: Math.floor(dt.getTime() / 1000), isReferenceFare: true, queryDate: refDate };
+}
+
+async function queryGmapsDirectionsRaw(args: {
+  apiKey: string;
+  origin: string;
+  destination: string;
+  unixDep: number;
+  prefer?: 'train' | 'bus';
+}): Promise<GmapsDirection[]> {
+  const params = new URLSearchParams({
+    engine: 'google_maps_directions',
+    start_addr: args.origin,
+    end_addr: args.destination,
+    travel_mode: '3',
+    time: `depart_at:${args.unixDep}`,
+    hl: 'pt',
+    gl: 'pt',
+    api_key: args.apiKey,
+  });
+  if (args.prefer) params.set('prefer', args.prefer);
+
+  try {
+    const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { directions?: GmapsDirection[] };
+    return Array.isArray(data.directions) ? data.directions : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchSerpApiTransit(args: {
+  legIndex: number;
+  direction: 'ida' | 'intercidades' | 'volta';
+  origin: string;
+  destination: string;
+  date: string;
+  adults: number;
+  children: number;
+  distanceKm: number | null;
+  skipFlixBus?: boolean;
+}): Promise<SerpTransitResult> {
+  const apiKey = getEnv('SERPAPI_KEY');
+  if (!apiKey) return { options: [], discoveredOperators: [] };
+
+  // Não faz sentido procurar comboio/autocarro para distâncias > 1600 km
+  if (args.distanceKm != null && args.distanceKm > 1600) {
+    return { options: [], discoveredOperators: [] };
+  }
+
+  const paxCount = Math.max(1, args.adults + args.children);
+  const { unix, isReferenceFare } = pickTransitQueryUnix(args.date);
+
+  const cacheKey = `${args.origin.toLowerCase()}|${args.destination.toLowerCase()}|${args.date}|${paxCount}|${args.skipFlixBus ? 'nofb' : 'all'}`;
+  const cached = serpTransitCache.get(cacheKey);
+  if (cached) {
+    return {
+      ...cached,
+      options: cached.options.map((o, idx) => ({
+        ...o,
+        id: `gmaps-${args.legIndex}-${args.date}-${idx}`,
+        legIndex: args.legIndex,
+        direction: args.direction,
+      })),
+    };
+  }
+
+  // 1ª chamada: mista (devolve comboios + autocarros de todas as operadoras numa só pesquisa!)
+  const mixedDirs = await queryGmapsDirectionsRaw({
+    apiKey,
+    origin: args.origin,
+    destination: args.destination,
+    unixDep: unix,
+  });
+
+  const allDirs: GmapsDirection[] = [...mixedDirs];
+
+  // Se não apareceu nenhum comboio com preço na 1ª chamada e a distância é plausível para comboio (<= 1100 km),
+  // faz 1 chamada focada em comboios (prefer=train) para garantir que CP / Renfe / SNCF / Trenitalia / Eurostar / DB aparecem!
+  const hasPricedTrain = mixedDirs.some((d) => {
+    if (typeof d.cost !== 'number' || d.cost <= 0) return false;
+    const transitTrips = (d.trips || []).filter((t) => t.travel_mode === 'Transit');
+    return transitTrips.some((t) => classifyTransitMode(t) === 'comboio');
+  });
+
+  if (!hasPricedTrain && (args.distanceKm == null || args.distanceKm <= 1100)) {
+    const trainDirs = await queryGmapsDirectionsRaw({
+      apiKey,
+      origin: args.origin,
+      destination: args.destination,
+      unixDep: unix,
+      prefer: 'train',
+    });
+    allDirs.push(...trainDirs);
+  }
+
+  // Se não apareceu nenhum autocarro NÃO-FlixBus com preço na 1ª chamada e a rota é <= 750 km,
+  // faz 1 chamada focada em autocarros (prefer=bus) para captar Rede Expressos / Gipsyy / ALSA / BlaBlaCar Bus!
+  const hasPricedNonFlixBus = allDirs.some((d) => {
+    if (typeof d.cost !== 'number' || d.cost <= 0) return false;
+    const transitTrips = (d.trips || []).filter((t) => t.travel_mode === 'Transit');
+    return transitTrips.some(
+      (t) =>
+        classifyTransitMode(t) === 'autocarro' &&
+        !/flixbus/i.test(t.service_run_by?.name || t.title || '')
+    );
+  });
+
+  if (!hasPricedNonFlixBus && (args.distanceKm == null || args.distanceKm <= 750)) {
+    const busDirs = await queryGmapsDirectionsRaw({
+      apiKey,
+      origin: args.origin,
+      destination: args.destination,
+      unixDep: unix,
+      prefer: 'bus',
+    });
+    allDirs.push(...busDirs);
+  }
+
+  const options: TransportOption[] = [];
+  const discoveredMap = new Map<string, SourceLink>();
+  const seenKeys = new Set<string>();
+
+  for (let idx = 0; idx < allDirs.length; idx++) {
+    const dir = allDirs[idx];
+    const transitTrips = (dir.trips || []).filter((t) => t.travel_mode === 'Transit');
+    if (transitTrips.length === 0) continue;
+
+    // Escolhe a etapa principal (maior duração) para identificar operadora e meio de transporte
+    const mainTrip = [...transitTrips].sort((a, b) => (b.duration || 0) - (a.duration || 0))[0];
+    const rawOpName = (mainTrip.service_run_by?.name || '').trim();
+    const tripTitle = (mainTrip.title || '').trim();
+    const operatorName = rawOpName || tripTitle.split(' ').slice(0, 2).join(' ') || 'Operadora local';
+
+    if (args.distanceKm != null && args.distanceKm >= 60 && isUrbanOnlyOperator(operatorName)) {
+      continue;
+    }
+
+    const isFlix = /flixbus|flixtrain/i.test(`${operatorName} ${tripTitle}`);
+    if (isFlix && args.skipFlixBus) continue;
+
+    const bookingUrl = resolveOperatorBookingUrl(
+      operatorName,
+      mainTrip.service_run_by?.link,
+      args.origin,
+      args.destination
+    );
+
+    // Mesmo que o preço seja null, guarda operadoras reais detetadas nesta rota para links diretos
+    if (!isFlix && rawOpName) {
+      discoveredMap.set(rawOpName.toLowerCase(), { title: rawOpName, url: bookingUrl });
+    }
+
+    if (typeof dir.cost !== 'number' || dir.cost <= 0) continue;
+
+    const curr = (dir.currency || 'EUR').toUpperCase();
+    const fx = CURRENCY_TO_EUR[curr];
+    if (!fx) continue;
+
+    const mode = classifyTransitMode(mainTrip);
+    if (mode === 'outro') continue;
+
+    const perPerson = Math.round(dir.cost * fx * 100) / 100;
+    const total = Math.round(perPerson * paxCount * 100) / 100;
+
+    const firstTransit = transitTrips[0];
+    const lastTransit = transitTrips[transitTrips.length - 1];
+    const departTime = parseHmTime(firstTransit.start_stop?.time || dir.start_time);
+    const arriveTime = parseHmTime(lastTransit.end_stop?.time || dir.end_time);
+
+    const durSec = dir.duration || mainTrip.duration || 0;
+    const depMins = Number(departTime.slice(0, 2)) * 60 + Number(departTime.slice(3, 5));
+    const dayOffset = durSec > 0 ? Math.floor((depMins * 60 + durSec) / 86400) : arriveTime < departTime ? 1 : 0;
+    const arriveDate = dayOffset > 0 ? addDays(args.date, dayOffset) : args.date;
+
+    const fromStation = firstTransit.start_stop?.name || args.origin;
+    const toStation = lastTransit.end_stop?.name || args.destination;
+
+    // Extrai identificador do comboio/serviço (ex: "AP 129", "AVE 03171", "FR 9652", "Eurostar 9055", "208")
+    const serviceCode = tripTitle.match(/\b(AP|IC|IR|AVE|AVLO|FR|FA|FB|ICE|EC|TGV|Eurostar|IRYO|OUIGO|Italo)\s*\d+/i)?.[0];
+    const providerLabel = serviceCode && !operatorName.includes(serviceCode)
+      ? `${operatorName} (${serviceCode})`
+      : operatorName;
+
+    const dedupeKey = `${mode}|${operatorName.toLowerCase()}|${departTime}|${arriveTime}|${total}`;
+    if (seenKeys.has(dedupeKey)) continue;
+    seenKeys.add(dedupeKey);
+
+    const transfers = Math.max(0, transitTrips.length - 1);
+    const fareNote = isReferenceFare
+      ? `Tarifa real de referência (${perPerson.toFixed(2)}€/pessoa × ${paxCount} = ${total.toFixed(2)}€). Confirme o preço final para ${formatDatePt(args.date)} no site da ${operatorName}.`
+      : `Tarifa real ${operatorName} (${perPerson.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€).`;
+
+    options.push({
+      id: `gmaps-${args.legIndex}-${args.date}-${idx}`,
+      legIndex: args.legIndex,
+      direction: args.direction,
+      mode,
+      provider: providerLabel,
+      from: fromStation,
+      to: toStation,
+      date: args.date,
+      departTime,
+      arriveDate,
+      arriveTime,
+      durationLabel: formatSecondsDuration(durSec, dir.formatted_duration),
+      stopsLabel: transfers === 0 ? 'Direto' : `${transfers} transbordo${transfers > 1 ? 's' : ''}`,
+      priceTotal: total,
+      pricePerPerson: perPerson,
+      approximate: isReferenceFare,
+      notes: fareNote,
+      bookingUrl,
+    });
+  }
+
+  options.sort((a, b) => a.priceTotal - b.priceTotal);
+
+  const gmapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(args.origin)}&destination=${encodeURIComponent(args.destination)}&travelmode=transit`;
+  const result: SerpTransitResult = {
+    options: options.slice(0, 10),
+    discoveredOperators: Array.from(discoveredMap.values()),
+    source:
+      options.length > 0
+        ? {
+            title: `Google Transit (${args.origin} → ${args.destination} · comboios e autocarros)`,
+            url: gmapsUrl,
+          }
+        : undefined,
+  };
+
+  serpTransitCache.set(cacheKey, result);
+  return result;
 }

@@ -60,7 +60,18 @@ export async function searchTransport(query: TripQuery): Promise<TransportSearch
 
   const anyOptions = live.options.length > 0;
   if (anyOptions) {
-    const providers = Array.from(new Set(live.options.map((o) => o.provider.split(' ')[0]))).slice(0, 6).join(', ');
+    const providers = Array.from(
+      new Set(
+        live.options.map((o) =>
+          o.provider
+            .replace(/\s*\([^)]*\)/g, '')
+            .replace(/\s*-\s*Comboios de Portugal/i, '')
+            .trim()
+        )
+      )
+    )
+      .slice(0, 8)
+      .join(', ');
     const emptyLegs = live.legs.filter((l) => l.options.length === 0);
     const missingNote =
       emptyLegs.length > 0

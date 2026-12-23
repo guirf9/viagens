@@ -10,8 +10,11 @@ import { resolveGlobalIata } from './links.js';
 import {
   fetchSerpApiOneWayFlights,
   fetchSerpApiRoundTripFlights,
+  fetchSerpApiTransit,
   serpApiConfigured,
+  type SerpTransitResult,
 } from './serpapi.js';
+import { fetchRegioJetLeg, resolveRegioJetCity } from './regiojet.js';
 
 const UA = { 'User-Agent': 'FairTryp/1.0 (https://fairtryp.com)' };
 
@@ -519,17 +522,21 @@ async function searchOneMultiCityLeg(args: {
   const isIntercontinental = distanceKm != null && distanceKm >= 2500;
   const nearbyRadius = isLongDistance && !isIntercontinental ? 220 : 0;
 
-  const [flixFrom, flixTo, ryrFroms, ryrTos] = await Promise.all([
+  const [flixFrom, flixTo, ryrFroms, ryrTos, rjFrom, rjTo] = await Promise.all([
     isIntercontinental ? Promise.resolve(null) : resolveFlixCity(from, fromGeo),
     isIntercontinental ? Promise.resolve(null) : resolveFlixCity(to, toGeo),
     isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(from, fromGeo, nearbyRadius),
     isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(to, toGeo, nearbyRadius),
+    isIntercontinental ? Promise.resolve(null) : resolveRegioJetCity(from, fromGeo),
+    isIntercontinental ? Promise.resolve(null) : resolveRegioJetCity(to, toGeo),
   ]);
 
   const tasks: Promise<TransportOption[]>[] = [];
   const sources: SourceLink[] = [];
+  const discoveredExtras: SourceLink[] = [];
 
-  if (flixFrom && flixTo && flixFrom.id !== flixTo.id) {
+  const hasFlixDirect = Boolean(flixFrom && flixTo && flixFrom.id !== flixTo.id);
+  if (hasFlixDirect && flixFrom && flixTo) {
     sources.push({
       title: `FlixBus (${flixFrom.name} → ${flixTo.name})`,
       url: buildFlixBookingUrl({
@@ -549,6 +556,55 @@ async function searchOneMultiCityLeg(args: {
         date,
         adults: query.adults,
         children: query.children,
+      })
+    );
+  }
+
+  // RegioJet LIVE (comboios e autocarros na Europa Central/Ocidental — gratuito)
+  if (rjFrom && rjTo && rjFrom.id !== rjTo.id) {
+    tasks.push(
+      fetchRegioJetLeg({
+        legIndex,
+        direction,
+        fromCity: rjFrom,
+        toCity: rjTo,
+        date,
+        adults: query.adults,
+        children: query.children,
+      }).then((res) => {
+        if (res.source) sources.push(res.source);
+        return res.options;
+      })
+    );
+  }
+
+  // Google Maps Transit LIVE via SerpApi (CP, Rede Expressos, Gipsyy, ALSA, Renfe, Iryo, SNCF, Eurostar, Trenitalia, Italo, DB, etc.)
+  const canTryTransit =
+    serpApiConfigured() &&
+    !isIntercontinental &&
+    (distanceKm == null || distanceKm <= 1600) &&
+    !/funchal|ponta delgada|madeira|acores|açores|terceira|tenerife|maiorka|maiorca|ibiza|reiquiavique|reykjavik|malta|chipre/i.test(
+      `${from} ${to}`
+    );
+
+  if (canTryTransit) {
+    const fromAddr = fromGeo ? `${fromGeo.name}, ${fromGeo.country}` : from;
+    const toAddr = toGeo ? `${toGeo.name}, ${toGeo.country}` : to;
+    tasks.push(
+      fetchSerpApiTransit({
+        legIndex,
+        direction,
+        origin: fromAddr,
+        destination: toAddr,
+        date,
+        adults: query.adults,
+        children: query.children,
+        distanceKm,
+        skipFlixBus: hasFlixDirect,
+      }).then((res: SerpTransitResult) => {
+        if (res.source) sources.push(res.source);
+        discoveredExtras.push(...res.discoveredOperators);
+        return res.options;
       })
     );
   }
@@ -612,7 +668,7 @@ async function searchOneMultiCityLeg(args: {
   }
 
   const options = dedupeAndSortAscending((await Promise.all(tasks)).flat());
-  const extraOperators = buildExtraLinksForRoute({
+  const baseExtras = buildExtraLinksForRoute({
     from,
     to,
     date,
@@ -623,6 +679,9 @@ async function searchOneMultiCityLeg(args: {
     adults: query.adults,
     children: query.children,
   });
+  const extraMap = new Map<string, SourceLink>();
+  for (const e of [...discoveredExtras, ...baseExtras]) extraMap.set(e.title.toLowerCase(), e);
+  const extraOperators = Array.from(extraMap.values()).slice(0, 6);
 
   return {
     group: {
@@ -734,18 +793,22 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   const isIntercontinental = distanceKm != null && distanceKm >= 2500;
   const nearbyRadius = isLongDistance && !isIntercontinental ? 220 : 0;
 
-  const [flixOrigin, flixDest, ryrOrigins, ryrDests] = await Promise.all([
+  const [flixOrigin, flixDest, ryrOrigins, ryrDests, rjOrigin, rjDest] = await Promise.all([
     isIntercontinental ? Promise.resolve(null) : resolveFlixCity(query.origin, originGeo),
     isIntercontinental ? Promise.resolve(null) : resolveFlixCity(query.destination, destGeo),
     isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(query.origin, originGeo, nearbyRadius),
     isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(query.destination, destGeo, nearbyRadius),
+    isIntercontinental ? Promise.resolve(null) : resolveRegioJetCity(query.origin, originGeo),
+    isIntercontinental ? Promise.resolve(null) : resolveRegioJetCity(query.destination, destGeo),
   ]);
 
   const tasks: Promise<TransportOption[]>[] = [];
   const sources: SourceLink[] = [];
+  const discoveredExtras: SourceLink[] = [];
 
   // 1. FlixBus & FlixTrain LIVE
-  if (flixOrigin && flixDest && flixOrigin.id !== flixDest.id) {
+  const hasFlixDirect = Boolean(flixOrigin && flixDest && flixOrigin.id !== flixDest.id);
+  if (hasFlixDirect && flixOrigin && flixDest) {
     sources.push({
       title: `FlixBus (${flixOrigin.name} ↔ ${flixDest.name})`,
       url: buildFlixBookingUrl({
@@ -780,6 +843,86 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         })
       );
     }
+  }
+
+  // 1b. RegioJet LIVE (comboios e autocarros na Europa — gratuito)
+  if (rjOrigin && rjDest && rjOrigin.id !== rjDest.id) {
+    for (const dep of depDates.slice(0, 2)) {
+      const ret =
+        query.dateMode === 'specific' && query.returnDate ? query.returnDate : addDays(dep, nights);
+      tasks.push(
+        fetchRegioJetLeg({
+          legIndex: 0,
+          direction: 'ida',
+          fromCity: rjOrigin,
+          toCity: rjDest,
+          date: dep,
+          adults: query.adults,
+          children: query.children,
+        }).then((res) => {
+          if (res.source) sources.push(res.source);
+          return res.options;
+        }),
+        fetchRegioJetLeg({
+          legIndex: 1,
+          direction: 'volta',
+          fromCity: rjDest,
+          toCity: rjOrigin,
+          date: ret,
+          adults: query.adults,
+          children: query.children,
+        }).then((res) => res.options)
+      );
+    }
+  }
+
+  // 1c. Google Maps Transit LIVE via SerpApi (CP, Rede Expressos, Gipsyy, ALSA, Renfe, Iryo, SNCF, Eurostar, Trenitalia, Italo, DB, etc.)
+  const canTryTransit =
+    serpApiConfigured() &&
+    !isIntercontinental &&
+    (distanceKm == null || distanceKm <= 1600) &&
+    !/funchal|ponta delgada|madeira|acores|açores|terceira|tenerife|maiorka|maiorca|ibiza|reiquiavique|reykjavik|malta|chipre/i.test(
+      `${query.origin} ${query.destination}`
+    );
+
+  if (canTryTransit) {
+    const origAddr = originGeo ? `${originGeo.name}, ${originGeo.country}` : query.origin.trim();
+    const destAddr = destGeo ? `${destGeo.name}, ${destGeo.country}` : query.destination.trim();
+    const transitDep = depDates[0];
+    const transitRet =
+      query.dateMode === 'specific' && query.returnDate ? query.returnDate : addDays(transitDep, nights);
+
+    tasks.push(
+      fetchSerpApiTransit({
+        legIndex: 0,
+        direction: 'ida',
+        origin: origAddr,
+        destination: destAddr,
+        date: transitDep,
+        adults: query.adults,
+        children: query.children,
+        distanceKm,
+        skipFlixBus: hasFlixDirect,
+      }).then((res: SerpTransitResult) => {
+        if (res.source) sources.push(res.source);
+        discoveredExtras.push(...res.discoveredOperators);
+        return res.options;
+      }),
+      fetchSerpApiTransit({
+        legIndex: 1,
+        direction: 'volta',
+        origin: destAddr,
+        destination: origAddr,
+        date: transitRet,
+        adults: query.adults,
+        children: query.children,
+        distanceKm,
+        skipFlixBus: hasFlixDirect,
+      }).then((res: SerpTransitResult) => {
+        discoveredExtras.push(...res.discoveredOperators);
+        return res.options;
+      })
+    );
   }
 
   // 2. Ryanair LIVE
@@ -877,7 +1020,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   }
 
   const results = dedupeAndSortAscending((await Promise.all(tasks)).flat());
-  const extraOperators = buildExtraLinksForRoute({
+  const baseExtras = buildExtraLinksForRoute({
     from: query.origin.trim(),
     to: query.destination.trim(),
     date: depDates[0],
@@ -889,6 +1032,9 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     adults: query.adults,
     children: query.children,
   });
+  const extraMap = new Map<string, SourceLink>();
+  for (const e of [...discoveredExtras, ...baseExtras]) extraMap.set(e.title.toLowerCase(), e);
+  const extraOperators = Array.from(extraMap.values()).slice(0, 6);
 
   const idaOpts = results.filter((o) => o.direction === 'ida');
   const voltaOpts = results.filter((o) => o.direction === 'volta');
