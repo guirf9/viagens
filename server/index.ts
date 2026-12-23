@@ -8,7 +8,7 @@ import type {
   TripQuery,
 } from '../src/types/trip.js';
 import { diffDays, isDateStr, isTimeStr } from '../src/utils/dates.js';
-import { buildGuide, searchLodging, searchTransport } from './agent.js';
+import { buildGuide, SearchNotFoundError, searchLodging, searchTransport } from './agent.js';
 import { geminiConfigured } from './gemini.js';
 
 const app = express();
@@ -70,8 +70,9 @@ app.post('/api/transport/search', async (req, res) => {
     res.json(await searchTransport(query));
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Não foi possível pesquisar transportes online.';
+    const links = err instanceof SearchNotFoundError ? err.links : [];
     console.error(err);
-    res.status(404).json({ error: msg });
+    res.status(404).json({ error: msg, links });
   }
 });
 

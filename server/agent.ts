@@ -29,6 +29,7 @@ import { transportLinks } from './links.js';
 import { searchLiveTransports } from './liveTransport.js';
 import { searchLiveLodging } from './liveLodging.js';
 import { fetchCityIntel } from './cityIntel.js';
+import { serpApiConfigured } from './serpapi.js';
 
 function tripNights(query: TripQuery): number {
   if (query.dateMode === 'specific' && query.departureDate && query.returnDate) {
@@ -120,6 +121,14 @@ function normalizeGeminiTransport(raw: RawTransport[], query: TripQuery): Transp
   return out.sort((a, b) => a.priceTotal - b.priceTotal);
 }
 
+export class SearchNotFoundError extends Error {
+  links: SourceLink[];
+  constructor(message: string, links: SourceLink[] = []) {
+    super(message);
+    this.links = links;
+  }
+}
+
 export async function searchTransport(query: TripQuery): Promise<TransportSearchResult> {
   const nights = tripNights(query);
 
@@ -180,11 +189,17 @@ Devolve APENAS JSON:
     };
   }
 
+  const isIntercontinental = live.distanceKm != null && live.distanceKm >= 2500;
   const hint = live.sameCountryPT
-    ? 'A FlixBus ainda poderá não ter bilhetes abertos para esta data — tente uma data mais próxima ou consulte diretamente a Rede Expressos / CP.'
-    : 'Experimente outras datas ou configure GEMINI_API_KEY no ficheiro .env para pesquisar companhias adicionais online.';
-  throw new Error(
-    `Não foram encontrados transportes online disponíveis entre ${query.origin.trim()} e ${query.destination.trim()} para as datas escolhidas. ${hint}`
+    ? 'A FlixBus ainda poderá não ter bilhetes abertos para esta data — tente outra data ou consulte diretamente a Rede Expressos / CP abaixo.'
+    : serpApiConfigured()
+      ? 'Não existem tarifas automáticas disponíveis nestas datas exatas para esta rota. Experimente ajustar 1–2 dias nas datas ou consulte diretamente nos links abaixo.'
+      : isIntercontinental
+        ? 'Para voos intercontinentais com preços ao vivo dentro da app (TAP, Emirates, United, ANA, etc.), configure uma SERPAPI_KEY gratuita (250 pesquisas/mês em serpapi.com) no ficheiro .env. Pode também pesquisar já os voos reais nos links diretos abaixo.'
+        : 'Experimente outras datas ou configure SERPAPI_KEY / GEMINI_API_KEY no ficheiro .env para pesquisar companhias adicionais online.';
+  throw new SearchNotFoundError(
+    `Não foram encontrados transportes automáticos disponíveis entre ${query.origin.trim()} e ${query.destination.trim()} para as datas escolhidas. ${hint}`,
+    live.extraOperators
   );
 }
 
@@ -296,6 +311,10 @@ export function buildItinerary(
   if (arrive >= 22 * 60) {
     warnings.push(
       `Chegada tardia a ${city} (${outbound.arriveTime}). Contacte o ${stay} antecipadamente para confirmar check-in tardio ou código de acesso.`
+    );
+  } else if (arrive < 6 * 60) {
+    warnings.push(
+      `Chegada de madrugada a ${city} (${outbound.arriveTime}). Como o check-in normal é às ${lodging.checkInTime}, confirme com o ${stay} se pode deixar as malas ou considere reservar também a noite anterior para descansar logo.`
     );
   }
   let arrivalWindowStart: number;

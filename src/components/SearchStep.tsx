@@ -1,7 +1,7 @@
 import React from 'react';
-import { Calendar, MapPin, Minus, Plus, Search, Users } from 'lucide-react';
+import { ArrowLeftRight, Calendar, MapPin, Minus, Plus, Search, Users } from 'lucide-react';
 import type { TripQuery } from '../types/trip';
-import { addDays, todayStr } from '../utils/dates';
+import { addDays, diffDays, todayStr } from '../utils/dates';
 
 const MONTH_NAMES = [
   'Janeiro',
@@ -17,6 +17,8 @@ const MONTH_NAMES = [
   'Novembro',
   'Dezembro',
 ];
+
+const QUICK_DESTINATIONS = ['Porto', 'Leiria', 'Funchal', 'Madrid', 'Paris', 'Londres', 'Roma', 'Andorra'];
 
 export function upcomingMonths(count = 12): string[] {
   const now = new Date();
@@ -80,9 +82,26 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
   const set = (patch: Partial<TripQuery>) => onChange({ ...value, ...patch });
 
   const handleDeparture = (dep: string) => {
-    const returnDate = value.returnDate && value.returnDate > dep ? value.returnDate : addDays(dep, 3);
+    const currentSpan =
+      value.departureDate && value.returnDate && value.returnDate > value.departureDate
+        ? Math.min(14, diffDays(value.departureDate, value.returnDate))
+        : 4;
+    const returnDate =
+      value.returnDate && value.returnDate > dep && diffDays(dep, value.returnDate) <= 21
+        ? value.returnDate
+        : addDays(dep, Math.max(1, currentSpan));
     set({ departureDate: dep, returnDate });
   };
+
+  const swapCities = () => {
+    if (!value.origin && !value.destination) return;
+    set({ origin: value.destination, destination: value.origin });
+  };
+
+  const nightsCount =
+    value.dateMode === 'specific' && value.departureDate && value.returnDate
+      ? diffDays(value.departureDate, value.returnDate)
+      : value.flexibleNights;
 
   return (
     <form
@@ -98,6 +117,15 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
             <h2 className="section-title">
               <MapPin size={17} color="#d46528" /> Para onde quer ir?
             </h2>
+            <button
+              type="button"
+              className="chip"
+              title="Trocar origem e destino"
+              onClick={swapCities}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+            >
+              <ArrowLeftRight size={13} /> Trocar
+            </button>
           </div>
           <div className="field-row">
             <div className="field">
@@ -119,9 +147,21 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                 required
                 value={value.destination}
                 onChange={(e) => set({ destination: e.target.value })}
-                placeholder="Ex: Roma, Madrid, Paris..."
+                placeholder="Ex: Roma, Madrid, Leiria, Andorra..."
               />
             </div>
+          </div>
+          <div className="chip-row" style={{ marginTop: '10px' }}>
+            {QUICK_DESTINATIONS.map((city) => (
+              <button
+                key={city}
+                type="button"
+                className={`chip ${value.destination.trim().toLowerCase() === city.toLowerCase() ? 'chip-active' : ''}`}
+                onClick={() => set({ destination: city })}
+              >
+                {city}
+              </button>
+            ))}
           </div>
         </section>
 
@@ -130,6 +170,10 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
             <h2 className="section-title">
               <Users size={17} color="#d46528" /> Quantas pessoas?
             </h2>
+            <span className="pill pill-amber">
+              {value.adults + value.children}{' '}
+              {value.adults + value.children === 1 ? 'viajante' : 'viajantes'}
+            </span>
           </div>
           <Counter
             label="Adultos"
@@ -153,6 +197,11 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           <div className="section-header">
             <h2 className="section-title">
               <Calendar size={17} color="#d46528" /> Quando?
+              {nightsCount > 0 && (
+                <span className="pill pill-green" style={{ marginLeft: '4px' }}>
+                  {nightsCount} {nightsCount === 1 ? 'noite' : 'noites'}
+                </span>
+              )}
             </h2>
             <div className="segmented" role="tablist" aria-label="Tipo de datas">
               <button
@@ -229,14 +278,14 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
             </div>
           )}
           {value.dateMode === 'flexible' && (
-            <p className="hint-text">O agente compara vários dias de partida nesse mês e mostra os mais baratos.</p>
+            <p className="hint-text">O agente compara vários dias de partida nesse mês e destaca as combinações mais baratas.</p>
           )}
         </section>
       </div>
 
       <div className="submit-bar">
         <span className="hint-text">
-          Passo 1 de 4. A seguir o agente pesquisa as opções de transporte mais baratas (avião, autocarro, comboio...).
+          Passo 1 de 4 · Pesquisa online em tempo real (autocarro, avião, comboio) com ligação direta às operadoras.
         </span>
         <button type="submit" className="btn btn-primary" disabled={loading}>
           <Search size={18} /> Pesquisar transportes

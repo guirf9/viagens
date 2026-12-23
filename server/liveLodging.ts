@@ -110,10 +110,58 @@ const TRIPADVISOR_LOCATION_KEYS: Record<string, string> = {
   marraquexe: 'g293734',
   marrakech: 'g293734',
   malta: 'g190311',
-  toquio: 'g298184',
-  tokyo: 'g298184',
+  istambul: 'g293974',
+  istanbul: 'g293974',
+  // Intercontinental (Américas, África, Médio Oriente, Ásia, Oceânia)
   'nova iorque': 'g60763',
   'new york': 'g60763',
+  miami: 'g34438',
+  'los angeles': 'g32655',
+  'sao francisco': 'g60713',
+  'san francisco': 'g60713',
+  boston: 'g60745',
+  orlando: 'g34515',
+  'las vegas': 'g45963',
+  toronto: 'g155019',
+  'cidade do mexico': 'g150800',
+  'mexico city': 'g150800',
+  cancun: 'g150807',
+  'rio de janeiro': 'g303506',
+  'sao paulo': 'g303631',
+  salvador: 'g303272',
+  fortaleza: 'g303293',
+  recife: 'g304560',
+  'buenos aires': 'g312741',
+  lima: 'g294316',
+  bogota: 'g294074',
+  santiago: 'g294305',
+  dubai: 'g295424',
+  doha: 'g294009',
+  cairo: 'g294201',
+  'cidade do cabo': 'g312659',
+  'cape town': 'g312659',
+  sal: 'g482848',
+  'cabo verde': 'g482848',
+  praia: 'g293775',
+  luanda: 'g293763',
+  maputo: 'g293819',
+  toquio: 'g298184',
+  tokyo: 'g298184',
+  quioto: 'g298564',
+  kyoto: 'g298564',
+  banguecoque: 'g293916',
+  bangkok: 'g293916',
+  singapura: 'g294265',
+  singapore: 'g294265',
+  seul: 'g294197',
+  seoul: 'g294197',
+  'hong kong': 'g294217',
+  bali: 'g294226',
+  pequim: 'g294212',
+  beijing: 'g294212',
+  xangai: 'g308272',
+  shanghai: 'g308272',
+  sydney: 'g255060',
 };
 
 const dynamicKeyCache = new Map<string, string | null>();
@@ -313,11 +361,11 @@ export async function searchLiveLodging(args: {
   const xoteloTask = (async () => {
     if (!locationKey) return [];
     try {
-      const listUrl = `https://data.xotelo.com/api/list?location_key=${locationKey}&offset=0&limit=26&sort=best_value`;
-      const listRes = await fetch(listUrl, { headers: UA, signal: AbortSignal.timeout(9000) });
+      const listUrl = `https://data.xotelo.com/api/list?location_key=${locationKey}&offset=0&limit=24&sort=best_value`;
+      const listRes = await fetch(listUrl, { headers: UA, signal: AbortSignal.timeout(7000) });
       if (!listRes.ok) return [];
       const listJson = (await listRes.json()) as { result?: { list?: XoteloHotel[] } };
-      const candidates = (listJson.result?.list || []).slice(0, 24);
+      const candidates = (listJson.result?.list || []).slice(0, 22);
 
       // Divide estadias > 27 noites em blocos consecutivos (a API de tarifas limita cada pedido a < 1 mês)
       const chunks: Array<{ ci: string; co: string; n: number }> = [];
@@ -339,7 +387,7 @@ export async function searchLiveLodging(args: {
                 const rateUrl =
                   `https://data.xotelo.com/api/rates?hotel_key=${encodeURIComponent(h.key)}` +
                   `&chk_in=${ch.ci}&chk_out=${ch.co}&currency=EUR&adults=${adults}&rooms=${rooms}`;
-                const rRes = await fetch(rateUrl, { headers: UA, signal: AbortSignal.timeout(8500) });
+                const rRes = await fetch(rateUrl, { headers: UA, signal: AbortSignal.timeout(6500) });
                 if (!rRes.ok) return null;
                 const rJson = (await rRes.json()) as { result?: { rates?: XoteloRate[] } };
                 const validRates = (rJson.result?.rates || [])

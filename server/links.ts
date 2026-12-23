@@ -1,33 +1,200 @@
 import type { TransportMode, TripQuery } from '../src/types/trip.js';
-import { normalizeText } from './geo.js';
+import { haversineKm, normalizeText, type GeoPlace } from './geo.js';
 
 const CITY_IATA: Record<string, string> = {
+  // Portugal
   lisboa: 'LIS',
+  lisbon: 'LIS',
   porto: 'OPO',
   faro: 'FAO',
   algarve: 'FAO',
   funchal: 'FNC',
+  madeira: 'FNC',
   'ponta delgada': 'PDL',
+  acores: 'PDL',
+  // Europa
   madrid: 'MAD',
   barcelona: 'BCN',
+  sevilha: 'SVQ',
+  valencia: 'VLC',
+  malaga: 'AGP',
+  bilbau: 'BIO',
+  palma: 'PMI',
+  ibiza: 'IBZ',
+  tenerife: 'TFS',
   paris: 'PAR',
+  nice: 'NCE',
+  lyon: 'LYS',
+  bordeus: 'BOD',
+  toulouse: 'TLS',
   roma: 'ROM',
   florenca: 'FLR',
   veneza: 'VCE',
-  londres: 'LON',
-  amesterdao: 'AMS',
-  toquio: 'TYO',
-  'nova iorque': 'NYC',
   milao: 'MIL',
-  sevilha: 'SVQ',
+  napoles: 'NAP',
+  bolonha: 'BLQ',
+  londres: 'LON',
+  edimburgo: 'EDI',
+  manchester: 'MAN',
+  dublin: 'DUB',
+  amesterdao: 'AMS',
+  bruxelas: 'BRU',
+  berlim: 'BER',
+  munique: 'MUC',
+  frankfurt: 'FRA',
+  zurique: 'ZRH',
+  genebra: 'GVA',
+  viena: 'VIE',
+  praga: 'PRG',
+  budapeste: 'BUD',
+  varsovia: 'WAW',
+  cracovia: 'KRK',
+  atenas: 'ATH',
+  oslo: 'OSL',
+  estocolmo: 'ARN',
+  copenhaga: 'CPH',
+  helsinquia: 'HEL',
+  malta: 'MLA',
+  istambul: 'IST',
+  // Américas
+  'nova iorque': 'NYC',
+  'new york': 'NYC',
+  miami: 'MIA',
+  'los angeles': 'LAX',
+  'sao francisco': 'SFO',
+  boston: 'BOS',
+  orlando: 'MCO',
+  'las vegas': 'LAS',
+  toronto: 'YYZ',
+  'cidade do mexico': 'MEX',
+  cancun: 'CUN',
+  'rio de janeiro': 'GIG',
+  'sao paulo': 'GRU',
+  salvador: 'SSA',
+  fortaleza: 'FOR',
+  recife: 'REC',
+  'buenos aires': 'EZE',
+  lima: 'LIM',
+  bogota: 'BOG',
+  santiago: 'SCL',
+  // África & Médio Oriente
+  marraquexe: 'RAK',
+  marrakech: 'RAK',
+  casablanca: 'CMN',
+  cairo: 'CAI',
+  'cidade do cabo': 'CPT',
+  'cape town': 'CPT',
+  joanesburgo: 'JNB',
+  sal: 'SID',
+  'cabo verde': 'SID',
+  praia: 'RAI',
+  luanda: 'LAD',
+  maputo: 'MPM',
+  dubai: 'DXB',
+  doha: 'DOH',
+  // Ásia & Oceânia
+  toquio: 'TYO',
+  tokyo: 'TYO',
+  quioto: 'KIX',
+  osaca: 'KIX',
+  banguecoque: 'BKK',
+  bangkok: 'BKK',
+  singapura: 'SIN',
+  seul: 'ICN',
+  'hong kong': 'HKG',
+  pequim: 'PEK',
+  xangai: 'PVG',
+  bali: 'DPS',
+  sydney: 'SYD',
+  melbourne: 'MEL',
 };
 
 export function iataFor(city: string): string | null {
   const norm = normalizeText(city);
   for (const [k, code] of Object.entries(CITY_IATA)) {
-    if (norm.includes(k)) return code;
+    if (norm === k || norm.includes(k)) return code;
   }
   return null;
+}
+
+const dynamicIataCache = new Map<string, string | null>();
+
+interface TravelpayoutsPlace {
+  code?: string;
+  type?: 'city' | 'airport';
+  name?: string;
+  country_code?: string;
+  country_name?: string;
+  coordinates?: { lat?: number; lon?: number };
+}
+
+/**
+ * Resolve o código IATA real para QUALQUER cidade ou país no mundo (ex: Mongólia -> UBN, Nepal -> KTM, Islândia -> KEF).
+ * Valida estritamente o país (e distância para cidades) para nunca inventar aeroportos em cidades sem aeroporto (ex: Leiria).
+ */
+export async function resolveGlobalIata(
+  city: string,
+  geo: GeoPlace | null,
+  maxDistanceKm = 220
+): Promise<string | null> {
+  const staticCode = iataFor(city);
+  if (staticCode) return staticCode;
+
+  const norm = normalizeText(city);
+  if (!norm) return null;
+  const cacheKey = `${norm}|${geo?.countryCode || ''}|${maxDistanceKm}`;
+  if (dynamicIataCache.has(cacheKey)) return dynamicIataCache.get(cacheKey) ?? null;
+
+  try {
+    const clean = city.replace(/[~!@#$%^&*+=<>?]/g, '').trim();
+    const res = await fetch(
+      `https://autocomplete.travelpayouts.com/places2?term=${encodeURIComponent(clean)}&locale=pt&types[]=airport&types[]=city`,
+      {
+        headers: { 'User-Agent': 'RotaIA/1.0' },
+        signal: AbortSignal.timeout(6000),
+      }
+    );
+    if (!res.ok) return null;
+    const items = (await res.json()) as TravelpayoutsPlace[];
+    if (!Array.isArray(items) || items.length === 0) {
+      dynamicIataCache.set(cacheKey, null);
+      return null;
+    }
+
+    const filtered = items.filter((item) => {
+      if (!item.code || !/^[A-Z]{3}$/.test(item.code)) return false;
+      const itemCC = (item.country_code || '').toUpperCase();
+      // Se sabemos o país via geocodificação, exige correspondência exata do país (bloqueia Leiria -> Noruega/EUA!)
+      if (geo?.countryCode && itemCC && itemCC !== geo.countryCode) return false;
+      // Verifica se o termo pesquisado corresponde ao nome do país ou da cidade/aeroporto
+      const nameMatch =
+        normalizeText(item.name || '').includes(norm) ||
+        norm.includes(normalizeText(item.name || '')) ||
+        normalizeText(item.country_name || '').includes(norm) ||
+        norm.includes(normalizeText(item.country_name || ''));
+
+      const isCountrySearch =
+        normalizeText(item.country_name || '') === norm ||
+        normalizeText(geo?.country || '') === norm;
+
+      if (isCountrySearch) return true;
+
+      if (geo && item.coordinates?.lat != null && item.coordinates?.lon != null) {
+        const dist = haversineKm(geo.lat, geo.lon, item.coordinates.lat, item.coordinates.lon);
+        if (dist > maxDistanceKm) return false;
+      } else if (!nameMatch) {
+        return false;
+      }
+
+      return true;
+    });
+
+    const pick = filtered[0]?.code || null;
+    dynamicIataCache.set(cacheKey, pick);
+    return pick;
+  } catch {
+    return null;
+  }
 }
 
 const AIRLINE_HOME: Record<string, string> = {

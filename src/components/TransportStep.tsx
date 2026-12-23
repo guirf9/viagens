@@ -169,22 +169,56 @@ export const TransportStep: React.FC<Props> = ({
     return map;
   }, [inBase]);
 
-  // Resumo por meio de transporte disponível (sempre 1 cartão real por meio que existe nesta rota)
+  // Resumo por meio de transporte disponível (sempre emparelhando ida + volta válidas com >= 1 noite, preferindo exatamente result.nights em datas flexíveis)
   const modeSummaries = useMemo(() => {
     return modes
       .map((m) => {
-        const bestOut = allOut.find((o) => o.mode === m) || null;
-        const bestIn = allIn.find((o) => o.mode === m) || null;
-        if (!bestOut && !bestIn) return null;
+        const mOuts = allOut.filter((o) => o.mode === m);
+        const mIns = allIn.filter((o) => o.mode === m);
+        if (mOuts.length === 0 && mIns.length === 0) return null;
+
+        let bestOut: TransportOption | null = mOuts[0] || null;
+        let bestIn: TransportOption | null = null;
+        let bestSum = Infinity;
+
+        if (mOuts.length > 0 && mIns.length > 0) {
+          // 1. Tenta emparelhar com o número exato de noites (em datas flexíveis ou específicas)
+          for (const o of mOuts) {
+            const target = addDays(o.date, result.nights);
+            const exact = mIns.find((i) => i.date === target && diffDays(o.arriveDate, i.date) >= 1);
+            if (exact && o.priceTotal + exact.priceTotal < bestSum) {
+              bestSum = o.priceTotal + exact.priceTotal;
+              bestOut = o;
+              bestIn = exact;
+            }
+          }
+          // 2. Fallback: qualquer par válido com >= 1 noite entre chegada e partida de regresso
+          if (!bestIn) {
+            for (const o of mOuts) {
+              const valid = mIns.find((i) => diffDays(o.arriveDate, i.date) >= 1);
+              if (valid && o.priceTotal + valid.priceTotal < bestSum) {
+                bestSum = o.priceTotal + valid.priceTotal;
+                bestOut = o;
+                bestIn = valid;
+              }
+            }
+          }
+        } else if (mIns.length > 0) {
+          bestIn = mIns[0];
+        }
+
         const roundTrip = (bestOut?.priceTotal ?? 0) + (bestIn?.priceTotal ?? 0);
-        return { mode: m, bestOut, bestIn, roundTrip };
+        const pairNights = bestOut && bestIn ? diffDays(bestOut.arriveDate, bestIn.date) : null;
+        return { mode: m, bestOut, bestIn, roundTrip, pairNights };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => a.roundTrip - b.roundTrip);
-  }, [modes, allOut, allIn]);
+  }, [modes, allOut, allIn, result.nights]);
 
   const nightsOk = outbound && inbound ? diffDays(outbound.arriveDate, inbound.date) >= 1 : true;
   const total = (outbound?.priceTotal ?? 0) + (inbound?.priceTotal ?? 0);
+
+  const totalGuests = Math.max(1, query.adults + query.children);
 
   return (
     <div className="step-panel">
@@ -212,50 +246,61 @@ export const TransportStep: React.FC<Props> = ({
               gap: '10px',
             }}
           >
-            {modeSummaries.map((s, idx) => (
-              <div
-                key={s.mode}
-                style={{
-                  border: idx === 0 ? '1.5px solid #1c7c54' : '1px solid #e3dcd0',
-                  borderRadius: '12px',
-                  padding: '12px 14px',
-                  background: idx === 0 ? '#eef8f3' : '#fcfbf9',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <span className={`mode-badge mode-${s.mode}`}>
-                    <ModeIcon mode={s.mode} size={15} />
-                    {MODE_LABEL[s.mode]}
-                  </span>
-                  {idx === 0 && <span className="pill pill-green">Mais barato</span>}
+            {modeSummaries.map((s, idx) => {
+              const isModeSelected =
+                Boolean(outbound && inbound && outbound.id === s.bestOut?.id && inbound.id === s.bestIn?.id);
+              return (
+                <div
+                  key={s.mode}
+                  style={{
+                    border: isModeSelected
+                      ? '2px solid #112233'
+                      : idx === 0
+                        ? '1.5px solid #1c7c54'
+                        : '1px solid #e3dcd0',
+                    borderRadius: '12px',
+                    padding: '12px 14px',
+                    background: isModeSelected ? '#f5f8fb' : idx === 0 ? '#eef8f3' : '#fcfbf9',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                    <span className={`mode-badge mode-${s.mode}`}>
+                      <ModeIcon mode={s.mode} size={15} />
+                      {MODE_LABEL[s.mode]}
+                    </span>
+                    {idx === 0 && <span className="pill pill-green">Mais barato</span>}
+                  </div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>
+                    {eur(s.roundTrip)}{' '}
+                    <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#516170' }}>
+                      ({eur(Math.round((s.roundTrip / totalGuests) * 100) / 100)}/pessoa)
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#516170' }}>
+                    {s.bestOut?.provider || s.bestIn?.provider} · {s.bestOut?.durationLabel || s.bestIn?.durationLabel}
+                    {s.pairNights != null ? ` · ${s.pairNights} ${s.pairNights === 1 ? 'noite' : 'noites'}` : ''}
+                  </div>
+                  {s.bestOut && s.bestIn && (
+                    <button
+                      type="button"
+                      className={isModeSelected ? 'btn btn-primary' : 'btn btn-secondary'}
+                      style={{ marginTop: 'auto', padding: '7px 10px', fontSize: '0.78rem' }}
+                      onClick={() => {
+                        onSelectOut(s.bestOut!);
+                        onSelectIn(s.bestIn!);
+                      }}
+                    >
+                      {isModeSelected
+                        ? `✓ ${MODE_LABEL[s.mode]} selecionado`
+                        : `Selecionar ${MODE_LABEL[s.mode].toLowerCase()} mais barato`}
+                    </button>
+                  )}
                 </div>
-                <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>
-                  {eur(s.roundTrip)}{' '}
-                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#516170' }}>
-                    ({s.bestOut && s.bestIn ? 'ida e volta' : s.bestOut ? 'só ida' : 'só volta'})
-                  </span>
-                </div>
-                <div style={{ fontSize: '0.78rem', color: '#516170' }}>
-                  {s.bestOut?.provider || s.bestIn?.provider} · {s.bestOut?.durationLabel || s.bestIn?.durationLabel}
-                </div>
-                {s.bestOut && s.bestIn && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    style={{ marginTop: 'auto', padding: '6px 10px', fontSize: '0.78rem' }}
-                    onClick={() => {
-                      onSelectOut(s.bestOut!);
-                      onSelectIn(s.bestIn!);
-                    }}
-                  >
-                    Selecionar {MODE_LABEL[s.mode].toLowerCase()} mais barato
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -349,7 +394,7 @@ export const TransportStep: React.FC<Props> = ({
         </p>
       )}
 
-      <div className="action-bar">
+      <div className="action-bar sticky-bar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>
           <ArrowLeft size={16} /> Alterar viagem
         </button>

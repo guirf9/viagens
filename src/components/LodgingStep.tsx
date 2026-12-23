@@ -7,13 +7,22 @@ import { SourceBanner, eur } from './shared';
 interface Props {
   query: TripQuery;
   result: LodgingSearchResult;
+  transportTotal: number;
   selected: LodgingOption | null;
   onSelect: (l: LodgingOption) => void;
   onBack: () => void;
   onContinue: () => void;
 }
 
-export const LodgingStep: React.FC<Props> = ({ query, result, selected, onSelect, onBack, onContinue }) => {
+export const LodgingStep: React.FC<Props> = ({
+  query,
+  result,
+  transportTotal,
+  selected,
+  onSelect,
+  onBack,
+  onContinue,
+}) => {
   const priced = result.options.filter((o) => o.priceTotal != null);
   const cheapest = priced.length > 0 ? Math.min(...priced.map((o) => o.priceTotal as number)) : null;
 
@@ -125,12 +134,22 @@ export const LodgingStep: React.FC<Props> = ({ query, result, selected, onSelect
         })}
       </div>
 
-      <div className="action-bar">
+      <div className="action-bar sticky-bar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>
           <ArrowLeft size={16} /> Alterar transportes
         </button>
         <div className="action-summary">
-          {selected ? <span>Escolhido: <strong>{selected.name}</strong></span> : <span>Escolha um alojamento para continuar</span>}
+          {selected ? (
+            <span>
+              <strong>{selected.name}</strong>
+              {selected.priceTotal != null
+                ? ` (${eur(selected.priceTotal)}) · Total viagem: `
+                : ' · Transporte: '}
+              <strong>{eur(transportTotal + (selected.priceTotal ?? 0))}</strong>
+            </span>
+          ) : (
+            <span>Escolha um dos 6 alojamentos para gerar o guia em PDF</span>
+          )}
         </div>
         <button type="button" className="btn btn-primary" disabled={!selected} onClick={onContinue}>
           <FileText size={16} /> Gerar guia de viagem

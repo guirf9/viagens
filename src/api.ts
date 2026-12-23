@@ -1,4 +1,20 @@
-import type { GuideRequest, LodgingSearchRequest, LodgingSearchResult, TransportSearchResult, TripGuide, TripQuery } from './types/trip';
+import type {
+  GuideRequest,
+  LodgingSearchRequest,
+  LodgingSearchResult,
+  SourceLink,
+  TransportSearchResult,
+  TripGuide,
+  TripQuery,
+} from './types/trip';
+
+export class ApiError extends Error {
+  links: SourceLink[];
+  constructor(message: string, links: SourceLink[] = []) {
+    super(message);
+    this.links = links;
+  }
+}
 
 async function post<T>(url: string, body: unknown): Promise<T> {
   let res: Response;
@@ -9,11 +25,11 @@ async function post<T>(url: string, body: unknown): Promise<T> {
       body: JSON.stringify(body),
     });
   } catch {
-    throw new Error('Não foi possível contactar o servidor. Verifique se está a correr (npm run dev).');
+    throw new ApiError('Não foi possível contactar o servidor. Verifique se está a correr (npm run dev).');
   }
   if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(data.error || `Erro do servidor (${res.status}).`);
+    const data = (await res.json().catch(() => ({}))) as { error?: string; links?: SourceLink[] };
+    throw new ApiError(data.error || `Erro do servidor (${res.status}).`, data.links || []);
   }
   return (await res.json()) as T;
 }
