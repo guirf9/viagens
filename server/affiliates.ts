@@ -4,6 +4,7 @@ import { getEnv } from './env.js';
 /**
  * Domínios explicitamente permitidos no redirecionador /go para impedir qualquer abuso de open-redirect.
  */
+/**KNIGEIJDIZBSQL2EFRNUK42CNFLWYT3R gyg*/
 const ALLOWED_REDIRECT_HOSTS = [
   'booking.com',
   'airbnb.pt',
@@ -92,7 +93,7 @@ export function decorateAffiliateUrl(rawUrl: string): string {
 
   const host = parsed.hostname.toLowerCase();
   const bookingAid = getEnv('AFFILIATE_BOOKING_AID')?.trim();
-  const gygPartnerId = getEnv('AFFILIATE_GETYOURGUIDE_ID')?.trim();
+  const gygPartnerId = getEnv('AFFILIATE_GETYOURGUIDE_ID')?.trim() || 'WXOYHKZ';
   const airaloRef = getEnv('AFFILIATE_AIRALO_REF')?.trim();
   const tpMarker = getEnv('AFFILIATE_TRAVELPAYOUTS_MARKER')?.trim();
   const discoverCarsId = getEnv('AFFILIATE_DISCOVERCARS_ID')?.trim();
@@ -105,8 +106,8 @@ export function decorateAffiliateUrl(rawUrl: string): string {
 
   if (gygPartnerId && (host === 'getyourguide.com' || host.endsWith('.getyourguide.com'))) {
     parsed.searchParams.set('partner_id', gygPartnerId);
-    parsed.searchParams.set('utm_medium', 'online_publisher');
-    parsed.searchParams.set('cmp', 'fairtryp');
+    parsed.searchParams.set('travel_agent', '1');
+    parsed.searchParams.set('cmp', 'share_to_earn');
     return parsed.toString();
   }
 
@@ -152,9 +153,10 @@ export function buildContextualExtras(args: {
   const extras: GuideExtra[] = [];
   const mainCity = args.cities[0];
 
-  // 1. Bilhetes sem filas e experiências (GetYourGuide) para cada cidade visitada (máx. 2 cartões)
+  // 1. Bilhetes sem filas e experiências (GetYourGuide com partner_id oficial) para cada cidade visitada (máx. 2 cartões)
+  const gygId = getEnv('AFFILIATE_GETYOURGUIDE_ID')?.trim() || 'WXOYHKZ';
   for (const city of args.cities.slice(0, 2)) {
-    const gygUrl = `https://www.getyourguide.com/s/?q=${encodeURIComponent(city.name)}&searchSource=3`;
+    const gygUrl = `https://www.getyourguide.com/s/?q=${encodeURIComponent(city.name)}&searchSource=3&partner_id=${encodeURIComponent(gygId)}&travel_agent=1&cmp=share_to_earn`;
     extras.push({
       kind: 'atividades',
       badge: 'Sem filas',

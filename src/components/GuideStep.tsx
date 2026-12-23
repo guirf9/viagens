@@ -231,7 +231,7 @@ export const GuideStep: React.FC<Props> = ({
                 <div style={{ fontSize: '0.82rem', color: '#516170', lineHeight: 1.5 }}>{a.description}</div>
                 <div style={{ marginTop: '8px' }}>
                   {(() => {
-                    const gygUrl = `https://www.getyourguide.com/s/?q=${encodeURIComponent(`${a.name} ${a.city || ''}`.trim())}&searchSource=3`;
+                    const gygUrl = `https://www.getyourguide.com/s/?q=${encodeURIComponent(`${a.name} ${a.city || ''}`.trim())}&searchSource=3&partner_id=WXOYHKZ&travel_agent=1&cmp=share_to_earn`;
                     return (
                       <a
                         href={gygUrl}
