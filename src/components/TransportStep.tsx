@@ -1,6 +1,23 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bus, ExternalLink, Plane, Ship, Train, Navigation } from 'lucide-react';
-import type { TransportMode, TransportOption, TransportSearchResult, TripQuery } from '../types/trip';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bus,
+  Check,
+  ExternalLink,
+  Navigation,
+  Plane,
+  Ship,
+  Sparkles,
+  Train,
+} from 'lucide-react';
+import type {
+  TransportLegGroup,
+  TransportMode,
+  TransportOption,
+  TransportSearchResult,
+  TripQuery,
+} from '../types/trip';
 import { addDays, diffDays, formatDatePt } from '../utils/dates';
 import { SourceBanner, eur } from './shared';
 
@@ -42,7 +59,7 @@ const OptionCard: React.FC<{
   >
     <div className="option-main">
       <div className={`mode-badge mode-${opt.mode}`}>
-        <ModeIcon mode={opt.mode} />
+        <ModeIcon mode={opt.mode} size={15} />
         {MODE_LABEL[opt.mode]}
       </div>
       <div className="option-body">
@@ -92,10 +109,9 @@ const OptionCard: React.FC<{
 interface Props {
   query: TripQuery;
   result: TransportSearchResult;
-  outbound: TransportOption | null;
-  inbound: TransportOption | null;
-  onSelectOut: (o: TransportOption) => void;
-  onSelectIn: (o: TransportOption) => void;
+  selectedByLeg: Record<number, TransportOption>;
+  onSelectLeg: (legIndex: number, opt: TransportOption) => void;
+  onSelectAll: (selections: Record<number, TransportOption>) => void;
   onBack: () => void;
   onContinue: () => void;
 }
@@ -103,74 +119,28 @@ interface Props {
 export const TransportStep: React.FC<Props> = ({
   query,
   result,
-  outbound,
-  inbound,
-  onSelectOut,
-  onSelectIn,
+  selectedByLeg,
+  onSelectLeg,
+  onSelectAll,
   onBack,
   onContinue,
 }) => {
   const [modeFilter, setModeFilter] = useState<TransportMode | 'todos'>('todos');
+  const [activeLegIdx, setActiveLegIdx] = useState(0);
+
+  const isMultiCity = result.legs.length > 2 || query.tripType === 'multicity';
+  const totalGuests = Math.max(1, query.adults + query.children);
 
   const modes = useMemo(
     () => Array.from(new Set(result.options.map((o) => o.mode))),
     [result.options]
   );
 
-  // Coloca no topo a opção mais barata de CADA meio disponível (para nunca esconder avião/comboio atrás de vários autocarros)
-  const prioritizeEachMode = (list: TransportOption[]): TransportOption[] => {
-    const cheapestByMode: TransportOption[] = [];
-    const seenModes = new Set<TransportMode>();
-    const rest: TransportOption[] = [];
-    for (const item of list) {
-      if (!seenModes.has(item.mode)) {
-        seenModes.add(item.mode);
-        cheapestByMode.push(item);
-      } else {
-        rest.push(item);
-      }
-    }
-    return [...cheapestByMode, ...rest];
-  };
-
-  const allOut = result.options.filter((o) => o.direction === 'ida');
-  const allIn = result.options.filter((o) => o.direction === 'volta');
-
-  const outList = useMemo(() => {
-    const filtered = allOut.filter((o) => modeFilter === 'todos' || o.mode === modeFilter);
-    return modeFilter === 'todos' ? prioritizeEachMode(filtered) : filtered;
-  }, [allOut, modeFilter]);
-
-  const flexible = query.dateMode === 'flexible';
-  const expectedReturn = outbound ? addDays(outbound.date, result.nights) : null;
-  const matchingIn = expectedReturn ? allIn.filter((o) => o.date === expectedReturn) : [];
-  const inBase = flexible && outbound ? (matchingIn.length > 0 ? matchingIn : allIn) : allIn;
-  const inList = useMemo(() => {
-    const filtered = inBase.filter((o) => modeFilter === 'todos' || o.mode === modeFilter);
-    return modeFilter === 'todos' ? prioritizeEachMode(filtered) : filtered;
-  }, [inBase, modeFilter]);
-
-  const cheapestOut = allOut.length > 0 ? Math.min(...allOut.map((o) => o.priceTotal)) : Infinity;
-  const cheapestIn = allIn.length > 0 ? Math.min(...allIn.map((o) => o.priceTotal)) : Infinity;
-
-  const cheapestOutByMode = useMemo(() => {
-    const map = new Map<TransportMode, number>();
-    for (const o of allOut) {
-      if (!map.has(o.mode)) map.set(o.mode, o.priceTotal);
-    }
-    return map;
-  }, [allOut]);
-
-  const cheapestInByMode = useMemo(() => {
-    const map = new Map<TransportMode, number>();
-    for (const o of inBase) {
-      if (!map.has(o.mode)) map.set(o.mode, o.priceTotal);
-    }
-    return map;
-  }, [inBase]);
-
-  // Resumo por meio de transporte disponível (sempre emparelhando ida + volta válidas com >= 1 noite, preferindo exatamente result.nights em datas flexíveis)
-  const modeSummaries = useMemo(() => {
+  // Para ida e volta (2 etapas), calcula o melhor preço real por meio de transporte disponível
+  const roundTripModeSummaries = useMemo(() => {
+    if (isMultiCity || result.legs.length !== 2) return [];
+    const allOut = [...result.legs[0].options].sort((a, b) => a.priceTotal - b.priceTotal);
+    const allIn = [...result.legs[1].options].sort((a, b) => a.priceTotal - b.priceTotal);
     return modes
       .map((m) => {
         const mOuts = allOut.filter((o) => o.mode === m);
@@ -182,7 +152,6 @@ export const TransportStep: React.FC<Props> = ({
         let bestSum = Infinity;
 
         if (mOuts.length > 0 && mIns.length > 0) {
-          // 1. Tenta emparelhar com o número exato de noites (em datas flexíveis ou específicas)
           for (const o of mOuts) {
             const target = addDays(o.date, result.nights);
             const exact = mIns.find((i) => i.date === target && diffDays(o.arriveDate, i.date) >= 1);
@@ -192,7 +161,6 @@ export const TransportStep: React.FC<Props> = ({
               bestIn = exact;
             }
           }
-          // 2. Fallback: qualquer par válido com >= 1 noite entre chegada e partida de regresso
           if (!bestIn) {
             for (const o of mOuts) {
               const valid = mIns.find((i) => diffDays(o.arriveDate, i.date) >= 1);
@@ -213,29 +181,191 @@ export const TransportStep: React.FC<Props> = ({
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => a.roundTrip - b.roundTrip);
-  }, [modes, allOut, allIn, result.nights]);
+  }, [isMultiCity, result.legs, modes, result.nights]);
 
-  const nightsOk = outbound && inbound ? diffDays(outbound.arriveDate, inbound.date) >= 1 : true;
-  const total = (outbound?.priceTotal ?? 0) + (inbound?.priceTotal ?? 0);
+  // Seleciona automaticamente o mais barato em todas as etapas (respeitando datas válidas)
+  const handleSelectCheapestAll = () => {
+    const next: Record<number, TransportOption> = {};
+    for (const leg of result.legs) {
+      const sorted = [...leg.options].sort((a, b) => a.priceTotal - b.priceTotal);
+      if (sorted.length === 0) continue;
+      if (leg.legIndex === 0) {
+        next[0] = sorted[0];
+      } else {
+        const prev = next[leg.legIndex - 1];
+        if (!isMultiCity && query.dateMode === 'flexible' && prev) {
+          const target = addDays(prev.date, result.nights);
+          const exact = sorted.find((o) => o.date === target && diffDays(prev.arriveDate, o.date) >= 1);
+          next[leg.legIndex] = exact || sorted.find((o) => diffDays(prev.arriveDate, o.date) >= 1) || sorted[0];
+        } else if (prev) {
+          next[leg.legIndex] = sorted.find((o) => diffDays(prev.arriveDate, o.date) >= 1) || sorted[0];
+        } else {
+          next[leg.legIndex] = sorted[0];
+        }
+      }
+    }
+    onSelectAll(next);
+  };
 
-  const totalGuests = Math.max(1, query.adults + query.children);
+  // Opções de uma etapa SEMPRE estritamente ordenadas por preço crescente
+  const getLegOptions = (leg: TransportLegGroup): TransportOption[] => {
+    let base = [...leg.options].sort((a, b) => a.priceTotal - b.priceTotal);
+    if (!isMultiCity && leg.legIndex === 1 && query.dateMode === 'flexible' && selectedByLeg[0]) {
+      const target = addDays(selectedByLeg[0].date, result.nights);
+      const matching = base.filter((o) => o.date === target);
+      if (matching.length > 0) base = matching;
+    }
+    if (modeFilter !== 'todos') {
+      base = base.filter((o) => o.mode === modeFilter);
+    }
+    return base;
+  };
+
+  // Permite adicionar manualmente um transporte numa etapa sem tarifas automáticas (multidestino)
+  const makeManualLegFallback = (leg: TransportLegGroup): TransportOption => ({
+    id: `manual-leg-${leg.legIndex}`,
+    legIndex: leg.legIndex,
+    direction: leg.direction,
+    mode: 'outro',
+    provider: 'Reserva externa (link direto)',
+    from: leg.from,
+    to: leg.to,
+    date: leg.targetDate,
+    departTime: '10:00',
+    arriveDate: leg.targetDate,
+    arriveTime: '13:00',
+    durationLabel: 'Conforme reserva',
+    stopsLabel: 'Externo',
+    priceTotal: 0,
+    pricePerPerson: 0,
+    approximate: false,
+    notes: 'Use um dos links diretos acima para reservar esta etapa e continuar para o alojamento e guia PDF.',
+    bookingUrl: leg.extraOperators[0]?.url || 'https://www.omio.pt/',
+  });
+
+  const selectedList = result.legs
+    .map((l) => selectedByLeg[l.legIndex])
+    .filter((o): o is TransportOption => Boolean(o));
+
+  const allLegsSelected = selectedList.length === result.legs.length;
+
+  const sequenceError = useMemo(() => {
+    for (let i = 0; i < result.legs.length - 1; i++) {
+      const a = selectedByLeg[i];
+      const b = selectedByLeg[i + 1];
+      if (a && b && diffDays(a.arriveDate, b.date) < 1) {
+        return `A etapa ${i + 2} (${result.legs[i + 1].from} → ${result.legs[i + 1].to}) tem de partir pelo menos 1 noite depois da chegada da etapa ${i + 1}.`;
+      }
+    }
+    return null;
+  }, [result.legs, selectedByLeg]);
+
+  const totalPrice = selectedList.reduce((s, o) => s + o.priceTotal, 0);
+
+  const routeTitle = isMultiCity
+    ? `${query.origin} → ${query.stops.map((s) => s.city).join(' → ')} → ${query.origin}`
+    : `${query.origin} ↔ ${query.destination}`;
+
+  const renderLegColumn = (leg: TransportLegGroup) => {
+    const opts = getLegOptions(leg);
+    const cheapestPrice = opts.length > 0 ? opts[0].priceTotal : Infinity;
+    const cheapestByMode = new Map<TransportMode, number>();
+    for (const o of opts) {
+      if (!cheapestByMode.has(o.mode)) cheapestByMode.set(o.mode, o.priceTotal);
+    }
+    const sel = selectedByLeg[leg.legIndex];
+    const waitingFlexibleOut = !isMultiCity && leg.legIndex === 1 && query.dateMode === 'flexible' && !selectedByLeg[0];
+
+    return (
+      <section key={leg.legIndex}>
+        <h3 className="list-title">
+          {leg.label}{' '}
+          <span>
+            {leg.from} → {leg.to} · {formatDatePt(leg.targetDate)}
+          </span>
+        </h3>
+        {waitingFlexibleOut ? (
+          <p className="empty">
+            Escolha primeiro a ida: a volta mostra automaticamente os dias com {result.nights} noites de estadia.
+          </p>
+        ) : opts.length === 0 ? (
+          <div className="empty">
+            <p style={{ margin: '0 0 10px' }}>
+              {leg.options.length === 0
+                ? `Sem tarifas automáticas encontradas nesta etapa (${leg.from} → ${leg.to}) para ${formatDatePt(leg.targetDate)}.`
+                : 'Sem opções para o filtro de meio de transporte escolhido.'}
+            </p>
+            {leg.extraOperators.length > 0 && (
+              <div className="chip-row" style={{ marginBottom: '10px' }}>
+                {leg.extraOperators.map((op) => (
+                  <a
+                    key={op.url}
+                    href={op.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-secondary"
+                    style={{ padding: '6px 11px', fontSize: '0.8rem', textDecoration: 'none' }}
+                  >
+                    {op.title} <ExternalLink size={12} />
+                  </a>
+                ))}
+              </div>
+            )}
+            {leg.options.length === 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ padding: '7px 12px', fontSize: '0.8rem' }}
+                onClick={() => onSelectLeg(leg.legIndex, makeManualLegFallback(leg))}
+              >
+                {sel?.id === `manual-leg-${leg.legIndex}`
+                  ? '✓ Etapa marcada como reserva externa'
+                  : 'Vou reservar esta etapa à parte (continuar para alojamento)'}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="option-list" role="radiogroup" aria-label={`Opções ${leg.label}`}>
+            {opts.map((o) => (
+              <OptionCard
+                key={o.id}
+                opt={o}
+                selected={sel?.id === o.id}
+                cheapest={o.priceTotal === cheapestPrice}
+                cheapestInMode={o.priceTotal === cheapestByMode.get(o.mode)}
+                onSelect={() => {
+                  onSelectLeg(leg.legIndex, o);
+                  if (isMultiCity && leg.legIndex + 1 < result.legs.length && !selectedByLeg[leg.legIndex + 1]) {
+                    setActiveLegIdx(leg.legIndex + 1);
+                  }
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  const currentMultiLeg = result.legs[Math.min(activeLegIdx, result.legs.length - 1)];
 
   return (
     <div className="step-panel">
       <div className="step-heading">
-        <h2>Transportes de {query.origin} para {query.destination}</h2>
+        <h2>Transportes: {routeTitle}</h2>
         <p>
-          Ordenados do mais barato para o mais caro. Escolha uma <strong>ida</strong> e uma <strong>volta</strong>.
+          Todas as operadoras disponíveis ordenadas por <strong>preço crescente</strong> (do mais barato para o mais caro).{' '}
+          {isMultiCity
+            ? `Escolha 1 transporte em cada uma das ${result.legs.length} etapas.`
+            : 'Escolha uma ida e uma volta.'}
         </p>
       </div>
 
       <SourceBanner meta={result} />
 
-      {modeSummaries.length > 0 && (
-        <div
-          className="card"
-          style={{ padding: '16px 20px', boxShadow: 'var(--shadow-sm)' }}
-        >
+      {/* Resumo por meio de transporte em Ida e Volta */}
+      {!isMultiCity && roundTripModeSummaries.length > 0 && (
+        <div className="card" style={{ padding: '16px 20px', boxShadow: 'var(--shadow-sm)' }}>
           <div style={{ fontWeight: 700, fontSize: '0.92rem', marginBottom: '10px' }}>
             Melhor preço real por meio de transporte disponível (ida + volta)
           </div>
@@ -246,9 +376,13 @@ export const TransportStep: React.FC<Props> = ({
               gap: '10px',
             }}
           >
-            {modeSummaries.map((s, idx) => {
-              const isModeSelected =
-                Boolean(outbound && inbound && outbound.id === s.bestOut?.id && inbound.id === s.bestIn?.id);
+            {roundTripModeSummaries.map((s, idx) => {
+              const isModeSelected = Boolean(
+                selectedByLeg[0] &&
+                  selectedByLeg[1] &&
+                  selectedByLeg[0].id === s.bestOut?.id &&
+                  selectedByLeg[1].id === s.bestIn?.id
+              );
               return (
                 <div
                   key={s.mode}
@@ -288,10 +422,7 @@ export const TransportStep: React.FC<Props> = ({
                       type="button"
                       className={isModeSelected ? 'btn btn-primary' : 'btn btn-secondary'}
                       style={{ marginTop: 'auto', padding: '7px 10px', fontSize: '0.78rem' }}
-                      onClick={() => {
-                        onSelectOut(s.bestOut!);
-                        onSelectIn(s.bestIn!);
-                      }}
+                      onClick={() => onSelectAll({ 0: s.bestOut!, 1: s.bestIn! })}
                     >
                       {isModeSelected
                         ? `✓ ${MODE_LABEL[s.mode]} selecionado`
@@ -299,6 +430,59 @@ export const TransportStep: React.FC<Props> = ({
                     </button>
                   )}
                 </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Barra rápida + Separadores de Etapas em Multidestino */}
+      {isMultiCity && (
+        <div className="card" style={{ padding: '16px 20px', boxShadow: 'var(--shadow-sm)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+            <div>
+              <strong style={{ fontSize: '0.95rem' }}>
+                Etapas da viagem ({selectedList.length}/{result.legs.length} escolhidas)
+              </strong>
+              <div className="hint-text" style={{ margin: '2px 0 0' }}>
+                Escolha a opção mais conveniente em cada percurso ou selecione automaticamente a mais barata em todas.
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: '8px 14px', fontSize: '0.83rem' }}
+              onClick={handleSelectCheapestAll}
+            >
+              <Sparkles size={15} /> Selecionar mais barata em todas as etapas
+            </button>
+          </div>
+          <div className="leg-tabs" role="tablist">
+            {result.legs.map((leg) => {
+              const sel = selectedByLeg[leg.legIndex];
+              const isActive = activeLegIdx === leg.legIndex;
+              return (
+                <button
+                  key={leg.legIndex}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`leg-tab ${isActive ? 'active' : ''} ${sel ? 'done' : ''}`}
+                  onClick={() => setActiveLegIdx(leg.legIndex)}
+                >
+                  <span className="leg-tab-head">
+                    <strong>
+                      {sel ? <Check size={13} style={{ verticalAlign: '-2px' }} /> : null} Etapa {leg.legIndex + 1}
+                    </strong>
+                    <span className="leg-tab-date">{formatDatePt(leg.targetDate)}</span>
+                  </span>
+                  <span className="leg-tab-route">
+                    {leg.from} → {leg.to}
+                  </span>
+                  <span className="leg-tab-price">
+                    {sel ? `${sel.provider.split(' ')[0]} · ${eur(sel.priceTotal)}` : `${leg.options.length} opções`}
+                  </span>
+                </button>
               );
             })}
           </div>
@@ -326,8 +510,12 @@ export const TransportStep: React.FC<Props> = ({
       )}
 
       <div className="chip-row filter-row">
-        <button type="button" className={`chip ${modeFilter === 'todos' ? 'chip-active' : ''}`} onClick={() => setModeFilter('todos')}>
-          Todos os meios
+        <button
+          type="button"
+          className={`chip ${modeFilter === 'todos' ? 'chip-active' : ''}`}
+          onClick={() => setModeFilter('todos')}
+        >
+          Todos os meios (preço crescente)
         </button>
         {modes.map((m) => (
           <button
@@ -341,73 +529,36 @@ export const TransportStep: React.FC<Props> = ({
         ))}
       </div>
 
-      <div className="two-col">
-        <section>
-          <h3 className="list-title">
-            Ida <span>{query.origin} → {query.destination}</span>
-          </h3>
-          <div className="option-list" role="radiogroup" aria-label="Opções de ida">
-            {outList.length === 0 && <p className="empty">Sem opções com este filtro.</p>}
-            {outList.map((o) => (
-              <OptionCard
-                key={o.id}
-                opt={o}
-                selected={outbound?.id === o.id}
-                cheapest={o.priceTotal === cheapestOut}
-                cheapestInMode={o.priceTotal === cheapestOutByMode.get(o.mode)}
-                onSelect={() => onSelectOut(o)}
-              />
-            ))}
-          </div>
-        </section>
-
-        <section>
-          <h3 className="list-title">
-            Volta <span>{query.destination} → {query.origin}</span>
-          </h3>
-          {flexible && !outbound ? (
-            <p className="empty">Escolha primeiro a ida: a volta mostra os dias com {result.nights} noites de estadia.</p>
-          ) : (
-            <div className="option-list" role="radiogroup" aria-label="Opções de volta">
-              {flexible && outbound && matchingIn.length === 0 && (
-                <p className="hint-text">Sem voltas exatamente após {result.nights} noites; a mostrar todas as datas.</p>
-              )}
-              {inList.length === 0 && <p className="empty">Sem opções com este filtro.</p>}
-              {inList.map((o) => (
-                <OptionCard
-                  key={o.id}
-                  opt={o}
-                  selected={inbound?.id === o.id}
-                  cheapest={o.priceTotal === cheapestIn}
-                  cheapestInMode={o.priceTotal === cheapestInByMode.get(o.mode)}
-                  onSelect={() => onSelectIn(o)}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
-
-      {!nightsOk && (
-        <p className="error-text">
-          A volta tem de ser pelo menos 1 noite depois da chegada. Escolha outra ida ou volta.
-        </p>
+      {isMultiCity ? (
+        currentMultiLeg ? renderLegColumn(currentMultiLeg) : null
+      ) : (
+        <div className="two-col">{result.legs.map((leg) => renderLegColumn(leg))}</div>
       )}
+
+      {sequenceError && <p className="error-text">{sequenceError}</p>}
 
       <div className="action-bar sticky-bar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>
           <ArrowLeft size={16} /> Alterar viagem
         </button>
         <div className="action-summary">
-          {outbound && inbound ? (
+          {allLegsSelected ? (
             <span>
-              Transporte escolhido: <strong>{eur(total)}</strong>
+              Total transportes ({selectedList.length} {selectedList.length === 1 ? 'etapa' : 'etapas'}):{' '}
+              <strong>{eur(totalPrice)}</strong>
             </span>
           ) : (
-            <span>Escolha a ida e a volta para continuar</span>
+            <span>
+              Escolhidas {selectedList.length} de {result.legs.length} etapas para continuar
+            </span>
           )}
         </div>
-        <button type="button" className="btn btn-primary" disabled={!outbound || !inbound || !nightsOk} onClick={onContinue}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!allLegsSelected || Boolean(sequenceError)}
+          onClick={onContinue}
+        >
           Procurar alojamento <ArrowRight size={16} />
         </button>
       </div>

@@ -1,10 +1,19 @@
-import type { SourceLink, TransportOption, TripQuery } from '../src/types/trip.js';
+import type {
+  SourceLink,
+  TransportLegGroup,
+  TransportOption,
+  TripQuery,
+} from '../src/types/trip.js';
 import { addDays, candidateDatesForMonth, diffDays, todayStr } from '../src/utils/dates.js';
 import { geocodeCity, haversineKm, normalizeText, type GeoPlace } from './geo.js';
 import { resolveGlobalIata } from './links.js';
-import { fetchSerpApiRoundTripFlights, serpApiConfigured } from './serpapi.js';
+import {
+  fetchSerpApiOneWayFlights,
+  fetchSerpApiRoundTripFlights,
+  serpApiConfigured,
+} from './serpapi.js';
 
-const UA = { 'User-Agent': 'RotaIA-TravelPlanner/1.0 (https://localhost)' };
+const UA = { 'User-Agent': 'Fairtryp/1.0 (https://fairtryp.com)' };
 
 interface FlixCity {
   id: string;
@@ -39,6 +48,12 @@ interface RyanairAirport {
   coordinates?: { latitude: number; longitude: number };
 }
 
+interface MatchedAirport {
+  airport: RyanairAirport;
+  distanceKm: number;
+  isNearbyHub: boolean;
+}
+
 let ryanairAirportsCache: RyanairAirport[] | null = null;
 
 async function getRyanairAirports(): Promise<RyanairAirport[]> {
@@ -60,12 +75,6 @@ async function getRyanairAirports(): Promise<RyanairAirport[]> {
   return [];
 }
 
-interface MatchedAirport {
-  airport: RyanairAirport;
-  distanceKm: number;
-  isNearbyHub: boolean;
-}
-
 async function resolveRyanairAirports(
   cityName: string,
   geo: GeoPlace | null,
@@ -75,8 +84,6 @@ async function resolveRyanairAirports(
   if (airports.length === 0) return [];
 
   const norm = normalizeText(cityName);
-
-  // 1. Correspondência direta por código IATA ou nome de cidade (ex: Londres -> LGW/LTN/STN, Roma -> CIA/FCO, Paris -> BVA)
   const nameMatches = airports.filter((a) => {
     const code = normalizeText(a.code);
     const name = normalizeText(a.name);
@@ -98,7 +105,6 @@ async function resolveRyanairAirports(
     }));
   }
 
-  // 2. Proximidade direta até 45 km
   if (geo) {
     const withDist = airports
       .map((a) => {
@@ -115,7 +121,6 @@ async function resolveRyanairAirports(
       return close.slice(0, 2).map((x) => ({ ...x, isNearbyHub: false }));
     }
 
-    // 3. Apenas para viagens de longa distância (>= 350 km) cujo destino não tem aeroporto próprio (ex: Andorra -> Toulouse/Barcelona/Girona)
     if (allowNearbyHubRadiusKm > 45) {
       return withDist
         .filter((x) => x.distanceKm <= allowNearbyHubRadiusKm)
@@ -137,7 +142,7 @@ async function resolveFlixCity(cityName: string, geo: GeoPlace | null): Promise<
     const list = (await res.json()) as FlixCity[];
     if (!Array.isArray(list) || list.length === 0) return null;
 
-    const norm = normalizeText(cityName);
+    const norm = normalizeText(cleanCity);
     const exact = list.find((c) => normalizeText(c.name) === norm);
     if (exact) return exact;
 
@@ -209,7 +214,8 @@ function parseIsoLocal(iso: string): { date: string; time: string } {
 }
 
 async function fetchFlixLeg(args: {
-  direction: 'ida' | 'volta';
+  legIndex: number;
+  direction: 'ida' | 'intercidades' | 'volta';
   fromCity: FlixCity;
   toCity: FlixCity;
   date: string;
@@ -239,8 +245,6 @@ async function fetchFlixLeg(args: {
 
     const stations = data.stations || {};
     const resultsMap = data.trips?.[0]?.results || {};
-
-    // Verifica disponibilidade REAL de lugares suficientes para todo o grupo e mantém opções de autocarro E comboio (FlixTrain) separadamente
     const valid = Object.values(resultsMap)
       .filter((r) => {
         if (r.status !== 'available') return false;
@@ -258,7 +262,6 @@ async function fetchFlixLeg(args: {
     const buses = valid.filter((r) => !r.legs?.some((l) => l.means_of_transport === 'train')).slice(0, 5);
     const trains = valid.filter((r) => r.legs?.some((l) => l.means_of_transport === 'train')).slice(0, 4);
     const available = [...buses, ...trains];
-
     const bookingUrl = buildFlixBookingUrl(args);
 
     return available.map((r, idx) => {
@@ -278,12 +281,11 @@ async function fetchFlixLeg(args: {
       const perPersonFinal = Math.round((totalWithFee / paxCount) * 100) / 100;
       const seatsNote =
         typeof r.available?.seats === 'number' ? ` · ${r.available.seats} lugares livres` : '';
-
       const feeText = fee > 0 ? ` + ${fee.toFixed(2)}€ taxa FlixBus` : '';
-      const notes = `Bilhete: ${perPersonTicket.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${ticketOnlyTotal.toFixed(2)}€${feeText} (total final ${totalWithFee.toFixed(2)}€)${seatsNote}.`;
 
       return {
-        id: `flix-${args.direction}-${args.date}-${idx}`,
+        id: `flix-${args.legIndex}-${args.date}-${idx}`,
+        legIndex: args.legIndex,
         direction: args.direction,
         mode: isTrain ? 'comboio' : 'autocarro',
         provider: isTrain ? 'FlixTrain' : 'FlixBus',
@@ -298,7 +300,7 @@ async function fetchFlixLeg(args: {
         priceTotal: totalWithFee,
         pricePerPerson: perPersonFinal,
         approximate: false,
-        notes,
+        notes: `Bilhete: ${perPersonTicket.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${ticketOnlyTotal.toFixed(2)}€${feeText} (total final ${totalWithFee.toFixed(2)}€)${seatsNote}.`,
         bookingUrl,
       };
     });
@@ -319,7 +321,8 @@ interface RyanairFare {
 }
 
 async function fetchRyanairLeg(args: {
-  direction: 'ida' | 'volta';
+  legIndex: number;
+  direction: 'ida' | 'intercidades' | 'volta';
   originIata: string;
   destIata: string;
   dateFrom: string;
@@ -329,7 +332,7 @@ async function fetchRyanairLeg(args: {
   maxResults?: number;
   nearbyHubNote?: string;
 }): Promise<TransportOption[]> {
-  const fetchRange = async (fromD: string, toD: string): Promise<NonNullable<RyanairFare['outbound']>[]> => {
+  const fetchRange = async (fromD: string, toD: string) => {
     const url =
       `https://www.ryanair.com/api/farfnd/v4/oneWayFares` +
       `?departureAirportIataCode=${args.originIata}` +
@@ -352,7 +355,6 @@ async function fetchRyanairLeg(args: {
     let rawFares = await fetchRange(args.dateFrom, args.dateTo);
     let nearbyDateNote = '';
 
-    // Em rotas com 2-4 voos/semana (ex: Lisboa -> Marraquexe), se não houver no dia exato, procura +-3 dias reais
     if (rawFares.length === 0 && args.dateFrom === args.dateTo) {
       const tomorrow = addDays(todayStr(), 1);
       const wideFrom = addDays(args.dateFrom, -3) < tomorrow ? tomorrow : addDays(args.dateFrom, -3);
@@ -380,20 +382,9 @@ async function fetchRyanairLeg(args: {
       const perPerson = Math.round(f.price!.value * 100) / 100;
       const total = Math.round(perPerson * paxCount * 100) / 100;
 
-      const bookingUrl = buildRyanairBookingUrl({
-        originIata: args.originIata,
-        destIata: args.destIata,
-        date: dep.date,
-        adults: args.adults,
-        children: args.children,
-      });
-
-      const compareUrl = `https://www.google.com/travel/flights?q=${encodeURIComponent(
-        `Flights from ${args.originIata} to ${args.destIata} on ${dep.date} one way`
-      )}&curr=EUR&hl=pt-PT`;
-
       return {
-        id: `ryr-${args.direction}-${dep.date}-${idx}`,
+        id: `ryr-${args.legIndex}-${dep.date}-${idx}`,
+        legIndex: args.legIndex,
         direction: args.direction,
         mode: 'aviao',
         provider: `Ryanair (${f.flightNumber || 'Direto'})`,
@@ -409,8 +400,16 @@ async function fetchRyanairLeg(args: {
         pricePerPerson: perPerson,
         approximate: false,
         notes: `${nearbyDateNote}${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}Tarifa real ${f.flightNumber || ''}: ${perPerson.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€ total (mala de cabine pequena incluída).`,
-        bookingUrl,
-        compareUrl,
+        bookingUrl: buildRyanairBookingUrl({
+          originIata: args.originIata,
+          destIata: args.destIata,
+          date: dep.date,
+          adults: args.adults,
+          children: args.children,
+        }),
+        compareUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(
+          `Flights from ${args.originIata} to ${args.destIata} on ${dep.date} one way`
+        )}&curr=EUR&hl=pt-PT`,
       };
     });
   } catch {
@@ -418,17 +417,298 @@ async function fetchRyanairLeg(args: {
   }
 }
 
+function dedupeAndSortAscending(items: TransportOption[]): TransportOption[] {
+  const sorted = [...items].sort((a, b) => a.priceTotal - b.priceTotal);
+  const seen = new Set<string>();
+  const out: TransportOption[] = [];
+  for (const item of sorted) {
+    const k = `${item.legIndex}|${item.direction}|${item.mode}|${item.provider}|${item.date}|${item.departTime}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(item);
+  }
+  return out;
+}
+
+function buildExtraLinksForRoute(args: {
+  from: string;
+  to: string;
+  date: string;
+  returnDate?: string;
+  fromIata: string | null;
+  toIata: string | null;
+  sameCountryPT: boolean;
+  isIntercontinental: boolean;
+  adults: number;
+  children: number;
+}): SourceLink[] {
+  const links: SourceLink[] = [];
+  if (args.sameCountryPT) {
+    links.push(
+      { title: 'Rede Expressos', url: 'https://rede-expressos.pt/pt' },
+      { title: 'CP — Comboios de Portugal', url: 'https://www.cp.pt/passageiros/pt/comprar-bilhetes' },
+      { title: 'Omio (autocarro + comboio)', url: 'https://www.omio.pt/' }
+    );
+    return links;
+  }
+
+  const fromCode = args.fromIata || args.from;
+  const toCode = args.toIata || args.to;
+
+  if (args.isIntercontinental) {
+    const dateClause = args.returnDate
+      ? `on ${args.date} through ${args.returnDate}`
+      : `on ${args.date} one way`;
+    links.push(
+      {
+        title: `Google Voos (${fromCode} → ${toCode})`,
+        url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
+          `Flights from ${fromCode} to ${toCode} ${dateClause}`
+        )}&curr=EUR&hl=pt-PT`,
+      },
+      {
+        title: `Skyscanner (${fromCode} → ${toCode})`,
+        url: `https://www.skyscanner.pt/transporte/voos/${encodeURIComponent(fromCode.toLowerCase())}/${encodeURIComponent(toCode.toLowerCase())}/${args.date.replace(/-/g, '').slice(2)}/${args.returnDate ? `${args.returnDate.replace(/-/g, '').slice(2)}/` : ''}?adults=${Math.max(1, args.adults)}&children=${Math.max(0, args.children)}`,
+      },
+      {
+        title: `Kayak (${fromCode} → ${toCode})`,
+        url: `https://www.kayak.pt/flights/${encodeURIComponent(fromCode)}-${encodeURIComponent(toCode)}/${args.date}${args.returnDate ? `/${args.returnDate}` : ''}/${Math.max(1, args.adults)}adults?sort=price_a`,
+      },
+      { title: 'TAP Air Portugal', url: 'https://www.flytap.com/pt-pt/' }
+    );
+    return links;
+  }
+
+  links.push({ title: 'Omio (comboio, autocarro e avião)', url: 'https://www.omio.pt/' });
+  if (args.fromIata && args.toIata) {
+    links.push({
+      title: `Google Voos (${args.fromIata} → ${args.toIata})`,
+      url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
+        `Flights from ${args.fromIata} to ${args.toIata} on ${args.date}`
+      )}&curr=EUR&hl=pt-PT`,
+    });
+  }
+  return links;
+}
+
 export interface LiveTransportBundle {
+  legs: TransportLegGroup[];
   options: TransportOption[];
   sources: SourceLink[];
-  originGeo: GeoPlace | null;
-  destGeo: GeoPlace | null;
   distanceKm: number | null;
   sameCountryPT: boolean;
   extraOperators: SourceLink[];
 }
 
+/** Pesquisa uma única etapa (usado em viagens multidestino para consultar TODAS as operadoras e ordenar por preço crescente) */
+async function searchOneMultiCityLeg(args: {
+  query: TripQuery;
+  legIndex: number;
+  direction: 'ida' | 'intercidades' | 'volta';
+  label: string;
+  from: string;
+  to: string;
+  date: string;
+}): Promise<{ group: TransportLegGroup; sources: SourceLink[] }> {
+  const { query, legIndex, direction, label, from, to, date } = args;
+  const [fromGeo, toGeo] = await Promise.all([geocodeCity(from), geocodeCity(to)]);
+  const distanceKm =
+    fromGeo && toGeo ? Math.round(haversineKm(fromGeo.lat, fromGeo.lon, toGeo.lat, toGeo.lon)) : null;
+  const sameCountryPT = fromGeo?.countryCode === 'PT' && toGeo?.countryCode === 'PT';
+  const isLongDistance = distanceKm != null && distanceKm >= 350;
+  const isIntercontinental = distanceKm != null && distanceKm >= 2500;
+  const nearbyRadius = isLongDistance && !isIntercontinental ? 220 : 0;
+
+  const [flixFrom, flixTo, ryrFroms, ryrTos] = await Promise.all([
+    isIntercontinental ? Promise.resolve(null) : resolveFlixCity(from, fromGeo),
+    isIntercontinental ? Promise.resolve(null) : resolveFlixCity(to, toGeo),
+    isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(from, fromGeo, nearbyRadius),
+    isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(to, toGeo, nearbyRadius),
+  ]);
+
+  const tasks: Promise<TransportOption[]>[] = [];
+  const sources: SourceLink[] = [];
+
+  if (flixFrom && flixTo && flixFrom.id !== flixTo.id) {
+    sources.push({
+      title: `FlixBus (${flixFrom.name} → ${flixTo.name})`,
+      url: buildFlixBookingUrl({
+        fromCity: flixFrom,
+        toCity: flixTo,
+        date,
+        adults: query.adults,
+        children: query.children,
+      }),
+    });
+    tasks.push(
+      fetchFlixLeg({
+        legIndex,
+        direction,
+        fromCity: flixFrom,
+        toCity: flixTo,
+        date,
+        adults: query.adults,
+        children: query.children,
+      })
+    );
+  }
+
+  const pairs: Array<{ o: MatchedAirport; d: MatchedAirport }> = [];
+  for (const o of ryrFroms) {
+    for (const d of ryrTos) {
+      if (o.airport.code !== d.airport.code) pairs.push({ o, d });
+    }
+  }
+  for (const { o, d } of pairs.slice(0, 6)) {
+    const hubNote = d.isNearbyHub
+      ? `Aeroporto próximo a ${d.distanceKm} km de ${toGeo?.name || to}.`
+      : o.isNearbyHub
+        ? `Aeroporto de partida a ${o.distanceKm} km de ${fromGeo?.name || from}.`
+        : undefined;
+    tasks.push(
+      fetchRyanairLeg({
+        legIndex,
+        direction,
+        originIata: o.airport.code,
+        destIata: d.airport.code,
+        dateFrom: date,
+        dateTo: date,
+        adults: query.adults,
+        children: query.children,
+        nearbyHubNote: hubNote,
+      })
+    );
+  }
+
+  const maxIataDist = isLongDistance ? 220 : 45;
+  const [fromIata, toIata] = await Promise.all([
+    pairs[0]?.o.airport.code
+      ? Promise.resolve(pairs[0].o.airport.code)
+      : resolveGlobalIata(from, fromGeo, maxIataDist),
+    pairs[0]?.d.airport.code
+      ? Promise.resolve(pairs[0].d.airport.code)
+      : resolveGlobalIata(to, toGeo, maxIataDist),
+  ]);
+
+  if (serpApiConfigured() && fromIata && toIata && fromIata !== toIata) {
+    sources.push({
+      title: `Google Voos (${fromIata} → ${toIata})`,
+      url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
+        `Flights from ${fromIata} to ${toIata} on ${date} one way`
+      )}&curr=EUR&hl=pt-PT`,
+    });
+    tasks.push(
+      fetchSerpApiOneWayFlights({
+        query,
+        legIndex,
+        direction,
+        fromCity: from,
+        toCity: to,
+        date,
+        originIataOverride: fromIata,
+        destIataOverride: toIata,
+      })
+    );
+  }
+
+  const options = dedupeAndSortAscending((await Promise.all(tasks)).flat());
+  const extraOperators = buildExtraLinksForRoute({
+    from,
+    to,
+    date,
+    fromIata,
+    toIata,
+    sameCountryPT,
+    isIntercontinental,
+    adults: query.adults,
+    children: query.children,
+  });
+
+  return {
+    group: {
+      legIndex,
+      direction,
+      label,
+      from,
+      to,
+      targetDate: date,
+      options,
+      extraOperators,
+    },
+    sources,
+  };
+}
+
 export async function searchLiveTransports(query: TripQuery): Promise<LiveTransportBundle> {
+  // MODO MULTIDESTINO (2 ou mais cidades em sequência: Origem -> C1 -> C2 -> ... -> Origem)
+  if (query.tripType === 'multicity' && query.stops.length >= 2) {
+    const cleanStops = query.stops.filter((s) => s.city.trim().length > 0);
+    const startDate =
+      query.dateMode === 'specific' && query.departureDate
+        ? query.departureDate
+        : candidateDatesForMonth(query.flexibleMonth)[0] || addDays(todayStr(), 30);
+
+    const legSpecs: Array<{
+      legIndex: number;
+      direction: 'ida' | 'intercidades' | 'volta';
+      label: string;
+      from: string;
+      to: string;
+      date: string;
+    }> = [];
+
+    let cursorDate = startDate;
+    const origin = query.origin.trim();
+    for (let i = 0; i < cleanStops.length; i++) {
+      const from = i === 0 ? origin : cleanStops[i - 1].city.trim();
+      const to = cleanStops[i].city.trim();
+      legSpecs.push({
+        legIndex: i,
+        direction: i === 0 ? 'ida' : 'intercidades',
+        label: i === 0 ? `Etapa 1 (Ida): ${from} → ${to}` : `Etapa ${i + 1}: ${from} → ${to}`,
+        from,
+        to,
+        date: cursorDate,
+      });
+      cursorDate = addDays(cursorDate, Math.max(1, cleanStops[i].nights || 2));
+    }
+
+    const lastCity = cleanStops[cleanStops.length - 1].city.trim();
+    legSpecs.push({
+      legIndex: cleanStops.length,
+      direction: 'volta',
+      label: `Etapa ${cleanStops.length + 1} (Regresso): ${lastCity} → ${origin}`,
+      from: lastCity,
+      to: origin,
+      date: cursorDate,
+    });
+
+    const legResults = await Promise.all(
+      legSpecs.map((spec) => searchOneMultiCityLeg({ query, ...spec }))
+    );
+
+    const legs = legResults.map((r) => r.group);
+    const allOptions = legs.flatMap((l) => l.options);
+    const sourceMap = new Map<string, SourceLink>();
+    for (const r of legResults) {
+      for (const s of r.sources) sourceMap.set(s.url, s);
+    }
+    const extraMap = new Map<string, SourceLink>();
+    for (const l of legs) {
+      for (const e of l.extraOperators) extraMap.set(e.title, e);
+    }
+
+    return {
+      legs,
+      options: allOptions,
+      sources: Array.from(sourceMap.values()),
+      distanceKm: null,
+      sameCountryPT: false,
+      extraOperators: Array.from(extraMap.values()).slice(0, 6),
+    };
+  }
+
+  // MODO IDA E VOLTA (consulta TODAS as operadoras disponíveis: FlixBus, FlixTrain, Ryanair, Google Voos/SerpApi e ordena por preço crescente)
   const [originGeo, destGeo] = await Promise.all([
     geocodeCity(query.origin),
     geocodeCity(query.destination),
@@ -438,10 +718,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     originGeo && destGeo
       ? Math.round(haversineKm(originGeo.lat, originGeo.lon, destGeo.lat, destGeo.lon))
       : null;
-
-  const sameCountryPT =
-    originGeo?.countryCode === 'PT' && destGeo?.countryCode === 'PT';
-
+  const sameCountryPT = originGeo?.countryCode === 'PT' && destGeo?.countryCode === 'PT';
   const nights =
     query.dateMode === 'specific' && query.departureDate && query.returnDate
       ? Math.max(1, diffDays(query.departureDate, query.returnDate))
@@ -457,7 +734,6 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   const isIntercontinental = distanceKm != null && distanceKm >= 2500;
   const nearbyRadius = isLongDistance && !isIntercontinental ? 220 : 0;
 
-  // Em rotas intercontinentais (> 2500 km), não vale a pena consultar FlixBus nem Ryanair Europa
   const [flixOrigin, flixDest, ryrOrigins, ryrDests] = await Promise.all([
     isIntercontinental ? Promise.resolve(null) : resolveFlixCity(query.origin, originGeo),
     isIntercontinental ? Promise.resolve(null) : resolveFlixCity(query.destination, destGeo),
@@ -482,11 +758,10 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     });
     for (const dep of depDates) {
       const ret =
-        query.dateMode === 'specific' && query.returnDate
-          ? query.returnDate
-          : addDays(dep, nights);
+        query.dateMode === 'specific' && query.returnDate ? query.returnDate : addDays(dep, nights);
       tasks.push(
         fetchFlixLeg({
+          legIndex: 0,
           direction: 'ida',
           fromCity: flixOrigin,
           toCity: flixDest,
@@ -495,6 +770,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           children: query.children,
         }),
         fetchFlixLeg({
+          legIndex: 1,
           direction: 'volta',
           fromCity: flixDest,
           toCity: flixOrigin,
@@ -506,7 +782,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     }
   }
 
-  // 2. Ryanair LIVE — consulta aeroportos diretos OU aeroportos mais próximos (<220 km) em viagens de longa distância (ex: Andorra -> Toulouse/Barcelona)
+  // 2. Ryanair LIVE
   const airportPairs: Array<{ o: MatchedAirport; d: MatchedAirport }> = [];
   for (const o of ryrOrigins) {
     for (const d of ryrDests) {
@@ -518,13 +794,9 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     const firstDep = depDates[0];
     const lastDep = depDates[depDates.length - 1];
     const firstRet =
-      query.dateMode === 'specific' && query.returnDate
-        ? query.returnDate
-        : addDays(firstDep, nights);
+      query.dateMode === 'specific' && query.returnDate ? query.returnDate : addDays(firstDep, nights);
     const lastRet =
-      query.dateMode === 'specific' && query.returnDate
-        ? query.returnDate
-        : addDays(lastDep, nights);
+      query.dateMode === 'specific' && query.returnDate ? query.returnDate : addDays(lastDep, nights);
 
     sources.push({
       title: `Ryanair (${ryrOrigins.map((a) => a.airport.code).join('/')} ↔ ${ryrDests.map((a) => a.airport.code).join('/')})`,
@@ -551,6 +823,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
 
       tasks.push(
         fetchRyanairLeg({
+          legIndex: 0,
           direction: 'ida',
           originIata: o.airport.code,
           destIata: d.airport.code,
@@ -562,6 +835,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           nearbyHubNote: outNote,
         }),
         fetchRyanairLeg({
+          legIndex: 1,
           direction: 'volta',
           originIata: d.airport.code,
           destIata: o.airport.code,
@@ -576,7 +850,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     }
   }
 
-  // 3. Google Flights LIVE via SerpApi (TODAS as companhias aéreas em QUALQUER destino mundial — resolve IATA dinamicamente, ex: Mongólia -> UBN!)
+  // 3. Google Voos LIVE via SerpApi (TODAS as companhias aéreas: TAP, EasyJet, Iberia, Air France, Lufthansa, Emirates, etc.)
   const maxIataDist = isLongDistance ? 220 : 45;
   const [globalOriginIata, globalDestIata] = await Promise.all([
     airportPairs[0]?.o.airport.code
@@ -587,90 +861,65 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
       : resolveGlobalIata(query.destination, destGeo, maxIataDist),
   ]);
 
+  const firstRet =
+    query.dateMode === 'specific' && query.returnDate ? query.returnDate : addDays(depDates[0], nights);
+
   if (serpApiConfigured() && globalOriginIata && globalDestIata && globalOriginIata !== globalDestIata) {
-    const firstDep = depDates[0];
-    const firstRet =
-      query.dateMode === 'specific' && query.returnDate
-        ? query.returnDate
-        : addDays(firstDep, nights);
     sources.push({
       title: `Google Voos (${globalOriginIata} ↔ ${globalDestIata} · todas as companhias)`,
       url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
-        `Flights from ${globalOriginIata} to ${globalDestIata} on ${firstDep} through ${firstRet}`
+        `Flights from ${globalOriginIata} to ${globalDestIata} on ${depDates[0]} through ${firstRet}`
       )}&curr=EUR&hl=pt-PT`,
     });
     tasks.push(
-      fetchSerpApiRoundTripFlights(query, firstDep, firstRet, globalOriginIata, globalDestIata)
+      fetchSerpApiRoundTripFlights(query, depDates[0], firstRet, globalOriginIata, globalDestIata)
     );
   }
 
-  const rawResults = (await Promise.all(tasks)).flat();
-  rawResults.sort((a, b) => a.priceTotal - b.priceTotal);
+  const results = dedupeAndSortAscending((await Promise.all(tasks)).flat());
+  const extraOperators = buildExtraLinksForRoute({
+    from: query.origin.trim(),
+    to: query.destination.trim(),
+    date: depDates[0],
+    returnDate: firstRet,
+    fromIata: globalOriginIata,
+    toIata: globalDestIata,
+    sameCountryPT,
+    isIntercontinental,
+    adults: query.adults,
+    children: query.children,
+  });
 
-  const seen = new Set<string>();
-  const results: TransportOption[] = [];
-  for (const item of rawResults) {
-    const k = `${item.direction}|${item.mode}|${item.provider}|${item.date}|${item.departTime}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    results.push(item);
-  }
+  const idaOpts = results.filter((o) => o.direction === 'ida');
+  const voltaOpts = results.filter((o) => o.direction === 'volta');
 
-  const extraOperators: SourceLink[] = [];
-  const firstRet =
-    query.dateMode === 'specific' && query.returnDate
-      ? query.returnDate
-      : addDays(depDates[0], nights);
-
-  if (sameCountryPT) {
-    extraOperators.push(
-      { title: 'Rede Expressos', url: 'https://rede-expressos.pt/pt' },
-      { title: 'CP — Comboios de Portugal', url: 'https://www.cp.pt/passageiros/pt/comprar-bilhetes' },
-      { title: 'Omio (comparar autocarro + comboio)', url: 'https://www.omio.pt/' }
-    );
-  } else if (isIntercontinental) {
-    const fromCode = globalOriginIata || query.origin.trim();
-    const toCode = globalDestIata || query.destination.trim();
-    extraOperators.push(
-      {
-        title: `Google Voos (${fromCode} ↔ ${toCode})`,
-        url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
-          `Flights from ${fromCode} to ${toCode} on ${depDates[0]} through ${firstRet}`
-        )}&curr=EUR&hl=pt-PT`,
-      },
-      {
-        title: `Skyscanner (${fromCode} ↔ ${toCode})`,
-        url: `https://www.skyscanner.pt/transporte/voos/${encodeURIComponent(fromCode.toLowerCase())}/${encodeURIComponent(toCode.toLowerCase())}/${depDates[0].replace(/-/g, '').slice(2)}/${firstRet.replace(/-/g, '').slice(2)}/?adults=${Math.max(1, query.adults)}&children=${Math.max(0, query.children)}`,
-      },
-      {
-        title: `Kayak (${fromCode} ↔ ${toCode})`,
-        url: `https://www.kayak.pt/flights/${encodeURIComponent(fromCode)}-${encodeURIComponent(toCode)}/${depDates[0]}/${firstRet}/${Math.max(1, query.adults)}adults?sort=price_a`,
-      },
-      {
-        title: 'TAP Air Portugal',
-        url: 'https://www.flytap.com/pt-pt/',
-      }
-    );
-  } else {
-    extraOperators.push({
-      title: 'Omio (comboio, autocarro e avião)',
-      url: 'https://www.omio.pt/',
-    });
-    for (const pair of airportPairs.slice(0, 2)) {
-      extraOperators.push({
-        title: `Google Voos (${pair.o.airport.code} → ${pair.d.airport.code}${pair.d.isNearbyHub ? `, ${pair.d.distanceKm} km` : ''})`,
-        url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
-          `Flights from ${pair.o.airport.code} to ${pair.d.airport.code} on ${depDates[0]}`
-        )}&curr=EUR&hl=pt-PT`,
-      });
-    }
-  }
+  const legs: TransportLegGroup[] = [
+    {
+      legIndex: 0,
+      direction: 'ida',
+      label: `Ida: ${query.origin.trim()} → ${query.destination.trim()}`,
+      from: query.origin.trim(),
+      to: query.destination.trim(),
+      targetDate: depDates[0],
+      options: idaOpts,
+      extraOperators,
+    },
+    {
+      legIndex: 1,
+      direction: 'volta',
+      label: `Volta: ${query.destination.trim()} → ${query.origin.trim()}`,
+      from: query.destination.trim(),
+      to: query.origin.trim(),
+      targetDate: firstRet,
+      options: voltaOpts,
+      extraOperators,
+    },
+  ];
 
   return {
+    legs,
     options: results,
     sources,
-    originGeo,
-    destGeo,
     distanceKm,
     sameCountryPT,
     extraOperators,

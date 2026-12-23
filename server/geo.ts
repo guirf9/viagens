@@ -7,7 +7,7 @@ export interface GeoPlace {
   lon: number;
 }
 
-const UA = { 'User-Agent': 'RotaIA/1.0 (https://github.com/rotaia; contact@rotaia.local)' };
+const UA = { 'User-Agent': 'Fairtryp/1.0 (https://fairtryp.com)' };
 
 const geoCache = new Map<string, GeoPlace | null>([
   ['lisboa', { name: 'Lisboa', countryCode: 'PT', country: 'Portugal', lat: 38.7167, lon: -9.1333 }],

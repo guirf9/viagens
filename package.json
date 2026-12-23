@@ -1,5 +1,5 @@
 {
-  "name": "viagens-ia",
+  "name": "fairtryp",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -8,13 +8,18 @@
     "dev:client": "vite",
     "dev:server": "tsx watch server/index.ts",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "cf:dev": "npx wrangler dev",
+    "cf:deploy": "npm run build && npx wrangler deploy",
+    "cf:db:init": "npx wrangler d1 execute fairtryp-db --remote --file=cloudflare/schema.sql"
   },
   "dependencies": {
+    "@types/leaflet": "^1.9.23",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "jspdf": "^4.2.1",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.469.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
@@ -28,6 +33,7 @@
     "concurrently": "^9.1.2",
     "tsx": "^4.19.2",
     "typescript": "~5.7.2",
-    "vite": "^6.0.7"
+    "vite": "^6.0.7",
+    "wrangler": "^4.177.0"
   }
 }

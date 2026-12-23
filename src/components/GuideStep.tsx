@@ -2,9 +2,11 @@ import React from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   Compass,
   Download,
   ExternalLink,
+  Heart,
   Lightbulb,
   MapPin,
   RotateCcw,
@@ -22,11 +24,25 @@ const KIND_LABEL: Record<GuideItemKind, string> = {
 
 interface Props {
   guide: TripGuide;
+  isSavedFavorite: boolean;
+  savingFavorite: boolean;
+  isLoggedIn: boolean;
+  onSaveFavorite: () => void;
+  onOpenProfile: () => void;
   onBack: () => void;
   onRestart: () => void;
 }
 
-export const GuideStep: React.FC<Props> = ({ guide, onBack, onRestart }) => (
+export const GuideStep: React.FC<Props> = ({
+  guide,
+  isSavedFavorite,
+  savingFavorite,
+  isLoggedIn,
+  onSaveFavorite,
+  onOpenProfile,
+  onBack,
+  onRestart,
+}) => (
   <div className="step-panel">
     <div className="step-heading">
       <h2>{guide.title}</h2>
@@ -37,6 +53,25 @@ export const GuideStep: React.FC<Props> = ({ guide, onBack, onRestart }) => (
       <button type="button" className="btn btn-primary" onClick={() => downloadGuidePdf(guide)}>
         <Download size={17} /> Descarregar guia completo em PDF
       </button>
+      {isSavedFavorite ? (
+        <button type="button" className="btn btn-secondary" onClick={onOpenProfile}>
+          <Check size={16} color="#1c7c54" /> Guardada nos favoritos · Ver perfil
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={savingFavorite}
+          onClick={onSaveFavorite}
+        >
+          <Heart size={16} color="#d46528" />{' '}
+          {savingFavorite
+            ? 'A guardar…'
+            : isLoggedIn
+              ? 'Guardar viagem nos favoritos'
+              : 'Entrar para guardar nos favoritos'}
+        </button>
+      )}
       <span className="hint-text">{guide.sourceNote}</span>
     </div>
 
@@ -46,7 +81,7 @@ export const GuideStep: React.FC<Props> = ({ guide, onBack, onRestart }) => (
           <Compass size={18} style={{ verticalAlign: '-3px', marginRight: '6px' }} />
           Sobre o destino
         </h3>
-        <p style={{ margin: 0, fontSize: '0.93rem', lineHeight: 1.6, color: '#334455' }}>
+        <p style={{ margin: 0, fontSize: '0.93rem', lineHeight: 1.6, color: '#334455', whiteSpace: 'pre-line' }}>
           {guide.cityOverview}
         </p>
       </div>
@@ -118,9 +153,9 @@ export const GuideStep: React.FC<Props> = ({ guide, onBack, onRestart }) => (
           Pontos turísticos detalhados ({guide.attractions.length})
         </h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
-          {guide.attractions.map((a) => (
+          {guide.attractions.map((a, idx) => (
             <div
-              key={a.name}
+              key={`${a.city || ''}-${a.name}-${idx}`}
               style={{
                 border: '1px solid #e3dcd0',
                 borderRadius: '12px',
@@ -128,8 +163,9 @@ export const GuideStep: React.FC<Props> = ({ guide, onBack, onRestart }) => (
                 background: '#fcfbf9',
               }}
             >
-              <div style={{ fontWeight: 700, fontSize: '0.94rem', marginBottom: '4px' }}>
+              <div style={{ fontWeight: 700, fontSize: '0.94rem', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                 {a.name}
+                {a.city && <span className="pill pill-amber">{a.city}</span>}
               </div>
               <div style={{ fontSize: '0.75rem', color: '#d46528', fontWeight: 600, marginBottom: '6px' }}>
                 {[a.category, a.distanceKm != null ? `${a.distanceKm} km do centro` : null]

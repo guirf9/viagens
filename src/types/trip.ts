@@ -1,8 +1,18 @@
 export type DateMode = 'specific' | 'flexible';
+export type TripType = 'roundtrip' | 'multicity';
+
+export interface TripStop {
+  id: string;
+  city: string;
+  nights: number;
+}
 
 export interface TripQuery {
+  tripType: TripType;
   origin: string;
   destination: string;
+  /** Usado quando tripType === 'multicity' (2 ou mais cidades em sequência) */
+  stops: TripStop[];
   dateMode: DateMode;
   departureDate: string;
   returnDate: string;
@@ -16,24 +26,20 @@ export type TransportMode = 'aviao' | 'autocarro' | 'comboio' | 'ferry' | 'outro
 
 export interface TransportOption {
   id: string;
-  direction: 'ida' | 'volta';
+  legIndex: number;
+  direction: 'ida' | 'intercidades' | 'volta';
   mode: TransportMode;
   provider: string;
   from: string;
   to: string;
-  /** Data de partida (YYYY-MM-DD) */
   date: string;
   departTime: string;
-  /** Data de chegada (YYYY-MM-DD) – pode ser o dia seguinte (autocarro noturno) */
   arriveDate: string;
   arriveTime: string;
   durationLabel: string;
   stopsLabel: string;
-  /** Preço total para todo o grupo, em EUR */
   priceTotal: number;
-  /** Preço por pessoa, em EUR */
   pricePerPerson?: number;
-  /** true quando horário/preço são aproximados e devem ser confirmados no site */
   approximate: boolean;
   notes?: string;
   bookingUrl: string;
@@ -53,15 +59,27 @@ export interface SearchMeta {
   sources: SourceLink[];
 }
 
+export interface TransportLegGroup {
+  legIndex: number;
+  direction: 'ida' | 'intercidades' | 'volta';
+  label: string;
+  from: string;
+  to: string;
+  targetDate: string;
+  options: TransportOption[];
+  extraOperators: SourceLink[];
+}
+
 export interface TransportSearchResult extends SearchMeta {
-  /** Noites da viagem em datas flexíveis (ou calculadas nas datas exatas) */
   nights: number;
+  legs: TransportLegGroup[];
   options: TransportOption[];
   extraOperators?: SourceLink[];
 }
 
 export interface LodgingOption {
   id: string;
+  city: string;
   name: string;
   kind: string;
   stars: number | null;
@@ -76,27 +94,38 @@ export interface LodgingOption {
   availableConfirmed?: boolean;
   roomsCount?: number;
   providerName?: string;
+  imageUrl?: string;
+  lat?: number;
+  lon?: number;
   directHotelUrl?: string;
   bookingUrl: string;
 }
 
-export interface LodgingSearchRequest {
-  query: TripQuery;
-  outbound: TransportOption;
-  inbound: TransportOption;
-}
-
-export interface LodgingSearchResult extends SearchMeta {
+export interface LodgingCityGroup {
+  city: string;
   checkIn: string;
   checkOut: string;
   nights: number;
-  roomsCount: number;
+  centerLat?: number;
+  centerLon?: number;
   options: LodgingOption[];
-  extraPlatforms?: SourceLink[];
+  extraPlatforms: SourceLink[];
 }
 
-export interface GuideRequest extends LodgingSearchRequest {
-  lodging: LodgingOption;
+export interface LodgingSearchRequest {
+  query: TripQuery;
+  selectedTransports: TransportOption[];
+}
+
+export interface LodgingSearchResult extends SearchMeta {
+  roomsCount: number;
+  cities: LodgingCityGroup[];
+}
+
+export interface GuideRequest {
+  query: TripQuery;
+  selectedTransports: TransportOption[];
+  selectedLodgings: LodgingOption[];
 }
 
 export type GuideItemKind = 'transporte' | 'alojamento' | 'atividade' | 'refeicao' | 'aviso';
@@ -111,10 +140,12 @@ export interface GuideItem {
 export interface GuideDay {
   date: string;
   heading: string;
+  city?: string;
   items: GuideItem[];
 }
 
 export interface GuideAttraction {
+  city?: string;
   name: string;
   description: string;
   category?: string;
@@ -136,4 +167,24 @@ export interface TripGuide {
   source: DataSource;
   sourceNote: string;
   costs: { transport: number; lodging: number | null };
+}
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  createdAt?: string;
+}
+
+export interface SavedFavoriteTrip {
+  id: string;
+  createdAt: string;
+  title: string;
+  routeLabel: string;
+  datesLabel: string;
+  totalPrice: number;
+  query: TripQuery;
+  selectedTransports: TransportOption[];
+  selectedLodgings: LodgingOption[];
+  guide: TripGuide;
 }

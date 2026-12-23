@@ -1,10 +1,10 @@
 import { addDays, diffDays } from '../src/utils/dates.js';
-import type { LodgingOption, SourceLink, TripQuery } from '../src/types/trip.js';
-import { normalizeText } from './geo.js';
+import type { LodgingCityGroup, LodgingOption, SourceLink, TripQuery } from '../src/types/trip.js';
+import { geocodeCity, normalizeText } from './geo.js';
 import { lodgingLink } from './links.js';
 import { fetchSerpApiHotels, serpApiConfigured } from './serpapi.js';
 
-const UA = { 'User-Agent': 'RotaIA-TravelPlanner/1.0 (https://localhost)' };
+const UA = { 'User-Agent': 'Fairtryp/1.0 (https://fairtryp.com)' };
 
 const TRIPADVISOR_LOCATION_KEYS: Record<string, string> = {
   // Portugal
@@ -43,7 +43,7 @@ const TRIPADVISOR_LOCATION_KEYS: Record<string, string> = {
   chaves: 'g315901',
   mafra: 'g189159',
   ericeira: 'g189159',
-  // Europa & Mundo
+  // Europa
   andorra: 'g190391',
   'andorra la vella': 'g190392',
   'andorra-a-velha': 'g190392',
@@ -112,7 +112,7 @@ const TRIPADVISOR_LOCATION_KEYS: Record<string, string> = {
   malta: 'g190311',
   istambul: 'g293974',
   istanbul: 'g293974',
-  // Intercontinental (Américas, África, Médio Oriente, Ásia, Oceânia)
+  // Intercontinental
   'nova iorque': 'g60763',
   'new york': 'g60763',
   miami: 'g34438',
@@ -167,10 +167,10 @@ const TRIPADVISOR_LOCATION_KEYS: Record<string, string> = {
 const dynamicKeyCache = new Map<string, string | null>();
 
 async function fetchWikidataTripAdvisorId(qid: string): Promise<string | null> {
-  const wdRes = await fetch(
-    `https://www.wikidata.org/wiki/Special:EntityData/${qid}.json`,
-    { headers: UA, signal: AbortSignal.timeout(6000) }
-  );
+  const wdRes = await fetch(`https://www.wikidata.org/wiki/Special:EntityData/${qid}.json`, {
+    headers: UA,
+    signal: AbortSignal.timeout(6000),
+  });
   if (!wdRes.ok) return null;
   const wdJson = (await wdRes.json()) as {
     entities?: Record<
@@ -187,13 +187,12 @@ async function fetchWikidataTripAdvisorId(qid: string): Promise<string | null> {
   const taId = claims?.P3134?.[0]?.mainsnak?.datavalue?.value;
   if (taId && /^\d+$/.test(taId)) return `g${taId}`;
 
-  // Se for um país/região sem P3134 direto (ex: Andorra), usa a capital (P36)
   const capitalId = claims?.P36?.[0]?.mainsnak?.datavalue?.value?.id;
   if (capitalId && capitalId !== qid) {
-    const capRes = await fetch(
-      `https://www.wikidata.org/wiki/Special:EntityData/${capitalId}.json`,
-      { headers: UA, signal: AbortSignal.timeout(6000) }
-    );
+    const capRes = await fetch(`https://www.wikidata.org/wiki/Special:EntityData/${capitalId}.json`, {
+      headers: UA,
+      signal: AbortSignal.timeout(6000),
+    });
     if (capRes.ok) {
       const capJson = (await capRes.json()) as {
         entities?: Record<
@@ -247,6 +246,8 @@ interface XoteloHotel {
   key: string;
   accommodation_type?: string;
   url?: string;
+  image?: string;
+  geo?: { latitude?: number; longitude?: number };
   review_summary?: { rating?: number; count?: number };
 }
 
@@ -326,22 +327,22 @@ export function buildPlatformLinks(args: {
   ];
 }
 
-export interface LiveLodgingBundle {
-  options: LodgingOption[];
+export interface LiveCityLodgingBundle {
+  group: LodgingCityGroup;
   sources: SourceLink[];
-  extraPlatforms: SourceLink[];
   roomsCount: number;
   livePricesFound: boolean;
 }
 
-export async function searchLiveLodging(args: {
+export async function searchLiveCityLodging(args: {
   query: TripQuery;
+  city: string;
   checkIn: string;
   checkOut: string;
   nights: number;
-}): Promise<LiveLodgingBundle> {
+}): Promise<LiveCityLodgingBundle> {
   const { query, checkIn, checkOut, nights } = args;
-  const city = query.destination.trim();
+  const city = args.city.trim();
   const adults = Math.max(1, query.adults);
   const children = Math.max(0, query.children);
   const totalGuests = adults + children;
@@ -349,131 +350,129 @@ export async function searchLiveLodging(args: {
 
   const extraPlatforms = buildPlatformLinks({ city, checkIn, checkOut, query });
   const sources: SourceLink[] = [];
-  const allConfirmed: LodgingOption[] = [];
 
-  // 1. Google Hotels via SerpApi (se SERPAPI_KEY configurada — inclui Booking, Airbnb, Vrbo, Expedia, Agoda, Hostelworld)
-  const serpTask = serpApiConfigured()
-    ? fetchSerpApiHotels({ query, checkIn, checkOut, nights })
-    : Promise.resolve({ options: [], sources: [] });
+  const [cityGeo, serpResult, locationKey] = await Promise.all([
+    geocodeCity(city),
+    serpApiConfigured()
+      ? fetchSerpApiHotels({ query, city, checkIn, checkOut, nights })
+      : Promise.resolve({ options: [], sources: [] }),
+    resolveTripAdvisorKey(city),
+  ]);
 
-  // 2. Xotelo LIVE (compara Booking.com, Agoda, Expedia, Hotels.com, Vio, Trip.com, ZenHotels, StayForLong)
-  const locationKey = await resolveTripAdvisorKey(city);
-  const xoteloTask = (async () => {
-    if (!locationKey) return [];
+  let xoteloOptions: LodgingOption[] = [];
+  if (locationKey) {
     try {
       const listUrl = `https://data.xotelo.com/api/list?location_key=${locationKey}&offset=0&limit=24&sort=best_value`;
       const listRes = await fetch(listUrl, { headers: UA, signal: AbortSignal.timeout(7000) });
-      if (!listRes.ok) return [];
-      const listJson = (await listRes.json()) as { result?: { list?: XoteloHotel[] } };
-      const candidates = (listJson.result?.list || []).slice(0, 22);
+      if (listRes.ok) {
+        const listJson = (await listRes.json()) as { result?: { list?: XoteloHotel[] } };
+        const candidates = (listJson.result?.list || []).slice(0, 22);
 
-      // Divide estadias > 27 noites em blocos consecutivos (a API de tarifas limita cada pedido a < 1 mês)
-      const chunks: Array<{ ci: string; co: string; n: number }> = [];
-      let cursor = checkIn;
-      while (cursor < checkOut) {
-        const rem = diffDays(cursor, checkOut);
-        const span = Math.min(27, rem);
-        const next = addDays(cursor, span);
-        chunks.push({ ci: cursor, co: next, n: span });
-        cursor = next;
-      }
+        const chunks: Array<{ ci: string; co: string; n: number }> = [];
+        let cursor = checkIn;
+        while (cursor < checkOut) {
+          const rem = diffDays(cursor, checkOut);
+          const span = Math.min(27, rem);
+          const next = addDays(cursor, span);
+          chunks.push({ ci: cursor, co: next, n: span });
+          cursor = next;
+        }
 
-      const priced = await Promise.all(
-        candidates.map(async (h): Promise<LodgingOption | null> => {
-          try {
-            // Verifica disponibilidade REAL em todos os blocos para estas datas, nº de adultos e nº de quartos
-            const chunkResults = await Promise.all(
-              chunks.map(async (ch) => {
-                const rateUrl =
-                  `https://data.xotelo.com/api/rates?hotel_key=${encodeURIComponent(h.key)}` +
-                  `&chk_in=${ch.ci}&chk_out=${ch.co}&currency=EUR&adults=${adults}&rooms=${rooms}`;
-                const rRes = await fetch(rateUrl, { headers: UA, signal: AbortSignal.timeout(6500) });
-                if (!rRes.ok) return null;
-                const rJson = (await rRes.json()) as { result?: { rates?: XoteloRate[] } };
-                const validRates = (rJson.result?.rates || [])
-                  .filter((r) => typeof r.rate === 'number' && r.rate > 0)
-                  .sort((a, b) => a.rate - b.rate);
-                if (validRates.length === 0) return null;
-                return { best: validRates[0], validRates, nights: ch.n };
-              })
-            );
+        const priced = await Promise.all(
+          candidates.map(async (h): Promise<LodgingOption | null> => {
+            try {
+              const chunkResults = await Promise.all(
+                chunks.map(async (ch) => {
+                  const rateUrl =
+                    `https://data.xotelo.com/api/rates?hotel_key=${encodeURIComponent(h.key)}` +
+                    `&chk_in=${ch.ci}&chk_out=${ch.co}&currency=EUR&adults=${adults}&rooms=${rooms}`;
+                  const rRes = await fetch(rateUrl, { headers: UA, signal: AbortSignal.timeout(6500) });
+                  if (!rRes.ok) return null;
+                  const rJson = (await rRes.json()) as { result?: { rates?: XoteloRate[] } };
+                  const validRates = (rJson.result?.rates || [])
+                    .filter((r) => typeof r.rate === 'number' && r.rate > 0)
+                    .sort((a, b) => a.rate - b.rate);
+                  if (validRates.length === 0) return null;
+                  return { best: validRates[0], validRates, nights: ch.n };
+                })
+              );
 
-            if (chunkResults.some((c) => c === null)) return null;
-            const okChunks = chunkResults as Array<{ best: XoteloRate; validRates: XoteloRate[]; nights: number }>;
+              if (chunkResults.some((c) => c === null)) return null;
+              const okChunks = chunkResults as Array<{
+                best: XoteloRate;
+                validRates: XoteloRate[];
+                nights: number;
+              }>;
 
-            const groupPriceTotal = okChunks.reduce(
-              (sum, c) => sum + Math.round(c.best.rate) * rooms * c.nights,
-              0
-            );
-            const groupPricePerNight = Math.round(groupPriceTotal / Math.max(1, nights));
-            const roomNightRate = Math.round(groupPricePerNight / rooms);
-            const best = okChunks[0].best;
-            const validRates = okChunks[0].validRates;
+              const groupPriceTotal = okChunks.reduce(
+                (sum, c) => sum + Math.round(c.best.rate) * rooms * c.nights,
+                0
+              );
+              const groupPricePerNight = Math.round(groupPriceTotal / Math.max(1, nights));
+              const roomNightRate = Math.round(groupPricePerNight / rooms);
+              const best = okChunks[0].best;
+              const validRates = okChunks[0].validRates;
 
-            const rating10 =
-              typeof h.review_summary?.rating === 'number' && h.review_summary.rating > 0
-                ? Math.round(h.review_summary.rating * 2 * 10) / 10
-                : null;
+              const rating10 =
+                typeof h.review_summary?.rating === 'number' && h.review_summary.rating > 0
+                  ? Math.round(h.review_summary.rating * 2 * 10) / 10
+                  : null;
 
-            const bookingUrl = lodgingLink({
-              name: h.name,
-              city,
-              checkIn,
-              checkOut,
-              query,
-            });
+              const bookingUrl = lodgingLink({ name: h.name, city, checkIn, checkOut, query });
+              const comparedSummary = validRates
+                .slice(0, 4)
+                .map((r) => `${r.name}: ${Math.round(r.rate * rooms)}€/noite`)
+                .join(' · ');
 
-            const comparedSummary = validRates
-              .slice(0, 4)
-              .map((r) => `${r.name}: ${Math.round(r.rate * rooms)}€/noite`)
-              .join(' · ');
+              const roomBreakdown =
+                rooms > 1
+                  ? `${roomNightRate}€/quarto × ${rooms} quartos = ${groupPricePerNight}€/noite (${totalGuests} hóspedes)`
+                  : `${groupPricePerNight}€/noite (1 quarto · ${totalGuests} ${totalGuests === 1 ? 'hóspede' : 'hóspedes'})`;
 
-            const roomBreakdown =
-              rooms > 1
-                ? `${roomNightRate}€/quarto × ${rooms} quartos = ${groupPricePerNight}€/noite (${totalGuests} hóspedes)`
-                : `${groupPricePerNight}€/noite (1 quarto · ${totalGuests} ${totalGuests === 1 ? 'hóspede' : 'hóspedes'})`;
+              const longStayNote =
+                chunks.length > 1
+                  ? ` Estadia longa (${nights} noites) verificada em ${chunks.length} blocos consecutivos.`
+                  : '';
 
-            const longStayNote =
-              chunks.length > 1
-                ? ` Estadia longa (${nights} noites) verificada em ${chunks.length} blocos consecutivos.`
+              const reviewsNote = h.review_summary?.count
+                ? ` (${h.review_summary.count} avaliações)`
                 : '';
 
-            const reviewsNote = h.review_summary?.count
-              ? ` (${h.review_summary.count} avaliações)`
-              : '';
+              return {
+                id: `xotelo-${city}-${h.key}`,
+                city,
+                name: h.name,
+                kind: translateAccommType(h.accommodation_type),
+                stars: null,
+                area: `${city}${reviewsNote}`,
+                pricePerNight: groupPricePerNight,
+                priceTotal: groupPriceTotal,
+                checkInTime: h.accommodation_type?.toLowerCase().includes('hostel') ? '14:00' : '15:00',
+                checkOutTime: '11:00',
+                rating: rating10,
+                approximate: false,
+                availableConfirmed: true,
+                roomsCount: rooms,
+                providerName: best.name,
+                imageUrl: h.image || undefined,
+                lat: h.geo?.latitude,
+                lon: h.geo?.longitude,
+                directHotelUrl: h.url || undefined,
+                notes: `Disponível confirmado: ${roomBreakdown}.${longStayNote} Comparado: ${comparedSummary}.`,
+                bookingUrl,
+              };
+            } catch {
+              return null;
+            }
+          })
+        );
 
-            return {
-              id: `xotelo-${h.key}`,
-              name: h.name,
-              kind: translateAccommType(h.accommodation_type),
-              stars: null,
-              area: `${city}${reviewsNote}`,
-              pricePerNight: groupPricePerNight,
-              priceTotal: groupPriceTotal,
-              checkInTime: h.accommodation_type?.toLowerCase().includes('hostel') ? '14:00' : '15:00',
-              checkOutTime: '11:00',
-              rating: rating10,
-              approximate: false,
-              availableConfirmed: true,
-              roomsCount: rooms,
-              providerName: best.name,
-              directHotelUrl: h.url || undefined,
-              notes: `Disponível confirmado: ${roomBreakdown}.${longStayNote} Comparado: ${comparedSummary}.`,
-              bookingUrl,
-            };
-          } catch {
-            return null;
-          }
-        })
-      );
-
-      return priced.filter((x): x is LodgingOption => x !== null);
+        xoteloOptions = priced.filter((x): x is LodgingOption => x !== null);
+      }
     } catch {
-      return [];
+      xoteloOptions = [];
     }
-  })();
-
-  const [serpResult, xoteloOptions] = await Promise.all([serpTask, xoteloTask]);
+  }
 
   sources.push(...serpResult.sources);
   if (xoteloOptions.length > 0) {
@@ -483,24 +482,58 @@ export async function searchLiveLodging(args: {
     });
   }
 
-  // Funde resultados (Google Hotels + Xotelo), mantendo o preço mais baixo se o mesmo hotel aparecer em ambos
+  // Funde Google Hotels + Xotelo preservando fotos, coordenadas GPS e menor preço!
   const byName = new Map<string, LodgingOption>();
   for (const opt of [...serpResult.options, ...xoteloOptions]) {
     const key = normalizeText(opt.name);
     const existing = byName.get(key);
-    if (!existing || (opt.priceTotal ?? Infinity) < (existing.priceTotal ?? Infinity)) {
+    if (!existing) {
       byName.set(key, opt);
+    } else if ((opt.priceTotal ?? Infinity) < (existing.priceTotal ?? Infinity)) {
+      byName.set(key, {
+        ...opt,
+        imageUrl: opt.imageUrl || existing.imageUrl,
+        lat: opt.lat ?? existing.lat,
+        lon: opt.lon ?? existing.lon,
+        directHotelUrl: opt.directHotelUrl || existing.directHotelUrl,
+      });
+    } else {
+      byName.set(key, {
+        ...existing,
+        imageUrl: existing.imageUrl || opt.imageUrl,
+        lat: existing.lat ?? opt.lat,
+        lon: existing.lon ?? opt.lon,
+        directHotelUrl: existing.directHotelUrl || opt.directHotelUrl,
+      });
     }
   }
-  allConfirmed.push(...byName.values());
-  allConfirmed.sort((a, b) => (a.priceTotal ?? Infinity) - (b.priceTotal ?? Infinity));
 
-  const top6 = allConfirmed.slice(0, 6);
+  const top6 = Array.from(byName.values())
+    .sort((a, b) => (a.priceTotal ?? Infinity) - (b.priceTotal ?? Infinity))
+    .slice(0, 6);
+
+  const coords = top6.filter((h) => typeof h.lat === 'number' && typeof h.lon === 'number');
+  const centerLat =
+    coords.length > 0
+      ? coords.reduce((s, h) => s + h.lat!, 0) / coords.length
+      : cityGeo?.lat;
+  const centerLon =
+    coords.length > 0
+      ? coords.reduce((s, h) => s + h.lon!, 0) / coords.length
+      : cityGeo?.lon;
 
   return {
-    options: top6,
+    group: {
+      city,
+      checkIn,
+      checkOut,
+      nights,
+      centerLat,
+      centerLon,
+      options: top6,
+      extraPlatforms,
+    },
     sources,
-    extraPlatforms,
     roomsCount: rooms,
     livePricesFound: top6.length > 0,
   };

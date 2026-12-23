@@ -1,43 +1,138 @@
 import type {
+  AuthUser,
   GuideRequest,
+  LodgingOption,
   LodgingSearchRequest,
   LodgingSearchResult,
+  SavedFavoriteTrip,
   SourceLink,
+  TransportOption,
   TransportSearchResult,
   TripGuide,
   TripQuery,
 } from './types/trip';
 
+const TOKEN_STORAGE_KEY = 'fairtryp_auth_token';
+
+export function getStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    else localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore storage quota/privacy mode errors
+  }
+}
+
 export class ApiError extends Error {
+  status: number;
   links: SourceLink[];
-  constructor(message: string, links: SourceLink[] = []) {
+  constructor(message: string, status = 500, links: SourceLink[] = []) {
     super(message);
+    this.status = status;
     this.links = links;
   }
 }
 
-async function post<T>(url: string, body: unknown): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'DELETE', url: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const token = getStoredToken();
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
   let res: Response;
   try {
     res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError('Não foi possível contactar o servidor. Verifique se está a correr (npm run dev).');
+    throw new ApiError('Não foi possível contactar o servidor Fairtryp. Verifique a ligação ou se o servidor está ativo.', 0);
   }
+
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as { error?: string; links?: SourceLink[] };
-    throw new ApiError(data.error || `Erro do servidor (${res.status}).`, data.links || []);
+    throw new ApiError(data.error || `Erro do servidor (${res.status}).`, res.status, data.links || []);
   }
   return (await res.json()) as T;
 }
 
+/* ---- Viagens ---- */
 export const searchTransport = (query: TripQuery) =>
-  post<TransportSearchResult>('/api/transport/search', { query });
+  request<TransportSearchResult>('POST', '/api/transport/search', { query });
 
 export const searchLodging = (req: LodgingSearchRequest) =>
-  post<LodgingSearchResult>('/api/lodging/search', req);
+  request<LodgingSearchResult>('POST', '/api/lodging/search', req);
 
-export const createGuide = (req: GuideRequest) => post<TripGuide>('/api/guide', req);
+export const createGuide = (req: GuideRequest) =>
+  request<TripGuide>('POST', '/api/guide', req);
+
+/* ---- Autenticação ---- */
+export const registerUser = async (payload: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<{ token: string; user: AuthUser }> => {
+  const data = await request<{ token: string; user: AuthUser }>('POST', '/api/auth/register', payload);
+  setStoredToken(data.token);
+  return data;
+};
+
+export const loginUser = async (payload: {
+  email: string;
+  password: string;
+}): Promise<{ token: string; user: AuthUser }> => {
+  const data = await request<{ token: string; user: AuthUser }>('POST', '/api/auth/login', payload);
+  setStoredToken(data.token);
+  return data;
+};
+
+export const fetchMe = async (): Promise<AuthUser | null> => {
+  if (!getStoredToken()) return null;
+  try {
+    const data = await request<{ user: AuthUser }>('GET', '/api/auth/me');
+    return data.user;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      setStoredToken(null);
+      return null;
+    }
+    return null;
+  }
+};
+
+export const logoutUser = (): void => {
+  setStoredToken(null);
+};
+
+/* ---- Viagens Favoritas ---- */
+export const listFavorites = async (): Promise<SavedFavoriteTrip[]> => {
+  const data = await request<{ favorites: SavedFavoriteTrip[] }>('GET', '/api/favorites');
+  return data.favorites;
+};
+
+export const saveFavoriteTrip = async (payload: {
+  title: string;
+  routeLabel: string;
+  datesLabel: string;
+  totalPrice: number;
+  query: TripQuery;
+  selectedTransports: TransportOption[];
+  selectedLodgings: LodgingOption[];
+  guide: TripGuide;
+}): Promise<SavedFavoriteTrip> => {
+  const data = await request<{ favorite: SavedFavoriteTrip }>('POST', '/api/favorites', payload);
+  return data.favorite;
+};
+
+export const deleteFavoriteTrip = async (id: string): Promise<void> => {
+  await request<{ ok: boolean }>('DELETE', `/api/favorites/${encodeURIComponent(id)}`);
+};

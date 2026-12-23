@@ -1,6 +1,6 @@
 import { geocodeCity, haversineKm, normalizeText } from './geo.js';
 
-const UA = { 'User-Agent': 'RotaIA/1.0 (https://github.com/rotaia; contact@rotaia.local)' };
+const UA = { 'User-Agent': 'Fairtryp/1.0 (https://fairtryp.com)' };
 
 export interface RealAttraction {
   name: string;

@@ -1,9 +1,8 @@
 import type { SourceLink } from '../src/types/trip.js';
-
-const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+import { getEnv } from './env.js';
 
 export function geminiConfigured(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY);
+  return Boolean(getEnv('GEMINI_API_KEY'));
 }
 
 function extractJson(text: string): unknown {
@@ -34,7 +33,8 @@ export async function askGeminiJson<T>(
   prompt: string,
   grounded: boolean
 ): Promise<{ data: T; sources: SourceLink[] }> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = getEnv('GEMINI_API_KEY');
+  const model = getEnv('GEMINI_MODEL') || 'gemini-2.5-flash';
   if (!apiKey) throw new Error('GEMINI_API_KEY não configurada');
 
   const body: Record<string, unknown> = {
@@ -50,7 +50,7 @@ export async function askGeminiJson<T>(
 
   try {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },

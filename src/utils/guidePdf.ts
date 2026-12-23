@@ -94,12 +94,13 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(235, 210, 190);
-  doc.text('ROTAIA - GUIA PERSONALIZADO DE VIAGEM', M, 13);
+  doc.text('FAIRTRYP (fairtryp.com) - GUIA PERSONALIZADO DE VIAGEM', M, 13);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(22);
+  doc.setFontSize(20);
   doc.setTextColor(255, 255, 255);
-  doc.text(clean(guide.title), M, 25);
+  const titleLines = doc.splitTextToSize(clean(guide.title), contentW) as string[];
+  doc.text(titleLines[0] || '', M, 25);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
@@ -107,7 +108,7 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
   doc.text(clean(guide.subtitle), M, 35);
   y = 56;
 
-  /* ---- SOBRE A CIDADE ---- */
+  /* ---- SOBRE O DESTINO ---- */
   if (guide.cityOverview) {
     sectionHeader('Sobre o destino');
     writeParagraph(guide.cityOverview, M, contentW, 9.8, 'normal', INK, 4.8);
@@ -120,12 +121,15 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
     doc.splitTextToSize(clean(`- ${l}`), contentW - 8) as string[]
   );
   const boxH = summaryLines.length * 4.7 + 8;
-  ensure(boxH);
-  doc.setFillColor(247, 244, 239);
-  doc.setDrawColor(227, 220, 208);
-  doc.roundedRect(M, y - 4, contentW, boxH, 2.5, 2.5, 'FD');
+  ensure(Math.min(boxH, 120));
+  if (y + boxH <= H - 18) {
+    doc.setFillColor(247, 244, 239);
+    doc.setDrawColor(227, 220, 208);
+    doc.roundedRect(M, y - 4, contentW, boxH, 2.5, 2.5, 'FD');
+  }
   y += 1.5;
   for (const line of summaryLines) {
+    ensure(5);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.4);
     doc.setTextColor(...INK);
@@ -217,11 +221,12 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
     y += 3;
   }
 
-  /* ---- PONTOS TURÍSTICOS DA CIDADE ---- */
+  /* ---- PONTOS TURÍSTICOS ---- */
   if (guide.attractions.length > 0) {
     sectionHeader('Guia completo de pontos turisticos');
     for (const attr of guide.attractions) {
       const header = [
+        attr.city ? `[${attr.city}]` : null,
         attr.name,
         attr.category ? `(${attr.category})` : null,
         attr.distanceKm != null ? `- ${attr.distanceKm} km do centro` : null,
@@ -242,7 +247,7 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
   if (guide.gettingAround || guide.foodAndDrink) {
     sectionHeader('Informacao pratica local');
     if (guide.gettingAround) {
-      writeParagraph('Como circular na cidade:', M, contentW, 10, 'bold', NAVY, 4.8);
+      writeParagraph('Como circular:', M, contentW, 10, 'bold', NAVY, 4.8);
       writeParagraph(guide.gettingAround, M + 2, contentW - 2, 9.2, 'normal', INK, 4.5);
       y += 3;
     }
@@ -287,7 +292,7 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(135, 142, 150);
-    doc.text(clean(`RotaIA - ${guide.title}`), M, H - 8);
+    doc.text(clean(`Fairtryp (fairtryp.com) - ${guide.title}`), M, H - 8);
     doc.text(`Pagina ${p} de ${total}`, W - M, H - 8, { align: 'right' });
   }
 
@@ -301,5 +306,5 @@ export function downloadGuidePdf(guide: TripGuide): void {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
-  buildGuidePdf(guide).save(`${slug || 'guia-de-viagem'}.pdf`);
+  buildGuidePdf(guide).save(`fairtryp-${slug || 'guia-de-viagem'}.pdf`);
 }
