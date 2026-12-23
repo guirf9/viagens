@@ -65,6 +65,7 @@ const ALLOWED_REDIRECT_HOSTS = [
   'welcomepickups.com',
   'kiwi.com',
   'tp.media',
+  'tpx.gr',
   'travelpayouts.com',
   'awin1.com',
 ];
@@ -207,23 +208,59 @@ export function buildContextualExtras(args: {
     });
   }
 
-  // 3. eSIM de dados móveis (Airalo) — mostrado automaticamente quando há destino fora do roaming UE/EEE!
+  // 3. eSIM de dados móveis (Airalo + Yesim com 20% desconto YESIMX)
+  // Mostrado em destinos fora do roaming UE/EEE, ou em viagens internacionais de avião (ex.: viajantes de fora da UE a visitar a Europa)
+  const hasFlight = args.transports.some((t) => t.mode === 'aviao');
+  const airaloUrl = getEnv('AFFILIATE_AIRALO_URL')?.trim() || 'https://airalo.tpx.gr/PXBW2MAh';
+  const yesimUrl = getEnv('AFFILIATE_YESIM_URL')?.trim() || 'https://yesim.tpx.gr/vzD375z0';
+
   if (nonEuCity) {
-    const airaloUrl = `https://www.airalo.com/`;
     extras.push({
       kind: 'esim',
       badge: 'Fora do roaming UE',
-      title: `eSIM de internet em ${nonEuCity.country || nonEuCity.name}`,
-      description: `Evite tarifas caras de roaming em ${nonEuCity.country || nonEuCity.name}: instale um eSIM em 2 minutos antes de embarcar e aterre já com dados móveis.`,
-      ctaLabel: 'Ver planos eSIM (Airalo)',
+      title: `Airalo eSIM em ${nonEuCity.country || nonEuCity.name}`,
+      description: `Evite tarifas caras de roaming em ${nonEuCity.country || nonEuCity.name}: instale o eSIM em 2 minutos antes de embarcar e aterre já com internet.`,
+      ctaLabel: 'Ver planos Airalo eSIM',
       partner: 'Airalo',
       city: nonEuCity.name,
+      url: airaloUrl,
+    });
+    extras.push({
+      kind: 'esim',
+      badge: '20% OFF · Código YESIMX',
+      promoCode: 'YESIMX',
+      title: `Yesim eSIM em ${nonEuCity.country || nonEuCity.name} (-20%)`,
+      description: `Obtenha 20% de desconto na primeira compra com o código promocional YESIMX. Dados móveis ilimitados ou por pacote sem trocar de cartão SIM.`,
+      ctaLabel: 'Ativar 20% na Yesim',
+      partner: 'Yesim',
+      city: nonEuCity.name,
+      url: yesimUrl,
+    });
+  } else if (hasFlight) {
+    extras.push({
+      kind: 'esim',
+      badge: '20% OFF · Código YESIMX',
+      promoCode: 'YESIMX',
+      title: `eSIM para viagem (Yesim -20% / Airalo)`,
+      description: `Viaja de fora da UE ou precisa de dados extra em ${mainCity?.name || 'viagem'}? Use o código YESIMX na Yesim para 20% de desconto na 1.ª compra.`,
+      ctaLabel: 'Ativar 20% na Yesim',
+      partner: 'Yesim',
+      city: mainCity?.name,
+      url: yesimUrl,
+    });
+    extras.push({
+      kind: 'esim',
+      badge: 'eSIM global',
+      title: `Airalo eSIM (${mainCity?.country || mainCity?.name || 'Europa'})`,
+      description: `Compare também os planos eSIM da Airalo com ativação imediata no telemóvel em mais de 200 destinos.`,
+      ctaLabel: 'Ver planos Airalo',
+      partner: 'Airalo',
+      city: mainCity?.name,
       url: airaloUrl,
     });
   }
 
   // 4. Transfer aeroporto / Aluguer de carro (DiscoverCars / Welcome Pickups) quando há voo em aeroporto secundário, chegada noturna ou ilha/costa
-  const hasFlight = args.transports.some((t) => t.mode === 'aviao');
   const hasSecondaryAirport = args.transports.some(
     (t) =>
       SECONDARY_AIRPORTS.test(t.from) ||

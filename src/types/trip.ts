@@ -178,6 +178,7 @@ export type GuideExtraKind = 'atividades' | 'seguro' | 'esim' | 'transfer';
 export interface GuideExtra {
   kind: GuideExtraKind;
   badge?: string;
+  promoCode?: string;
   title: string;
   description: string;
   ctaLabel: string;

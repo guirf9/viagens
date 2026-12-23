@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   Car,
   Check,
   Compass,
+  Copy,
   Download,
   ExternalLink,
   Heart,
@@ -48,6 +49,17 @@ export const GuideStep: React.FC<Props> = ({
   onRestart,
 }) => {
   const { t, lang } = useI18n();
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  const handleCopyCode = (code: string) => {
+    try {
+      void navigator.clipboard.writeText(code);
+    } catch {
+      // fallback silently
+    }
+    setCopiedCode(code);
+    setTimeout(() => setCopiedCode((cur) => (cur === code ? null : cur)), 2500);
+  };
 
   const kindLabel: Record<GuideItemKind, string> = {
     transporte: t.kindTransporte,
@@ -273,6 +285,23 @@ export const GuideStep: React.FC<Props> = ({
                 </div>
                 <div className="extra-title">{ex.title}</div>
                 <p className="extra-desc">{ex.description}</p>
+                {ex.promoCode && (
+                  <button
+                    type="button"
+                    className="promo-copy-btn"
+                    onClick={() => handleCopyCode(ex.promoCode!)}
+                  >
+                    {copiedCode === ex.promoCode ? (
+                      <>
+                        <Check size={13} /> Código <strong>{ex.promoCode}</strong> copiado!
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} /> Código promo: <strong>{ex.promoCode}</strong>
+                      </>
+                    )}
+                  </button>
+                )}
                 <a
                   href={ex.url}
                   target="_blank"

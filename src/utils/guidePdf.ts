@@ -293,6 +293,9 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
       const header = ex.badge ? `${ex.title} [${ex.badge}]` : ex.title;
       writeParagraph(header, M, contentW, 9.6, 'bold', NAVY, 4.5);
       writeParagraph(ex.description, M + 2, contentW - 2, 8.6, 'normal', MUTED, 4.1);
+      if (ex.promoCode) {
+        writeParagraph(`Codigo promocional: ${ex.promoCode}`, M + 2, contentW - 2, 8.8, 'bold', [28, 124, 84], 4.2);
+      }
       const tracked = trackedAbsoluteLink({
         url: ex.url,
         partner: ex.partner,

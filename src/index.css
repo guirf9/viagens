@@ -2116,3 +2116,25 @@ h1, h2, h3 {
   font-size: 0.8rem;
   text-decoration: none;
 }
+
+
+.promo-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1.5px dashed #1c7c54;
+  background: var(--green-bg);
+  color: #154d35;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.promo-copy-btn:hover {
+  background: #dff3e8;
+}
