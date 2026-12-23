@@ -13,6 +13,7 @@ import { fmtTemplate } from '../i18n/translations';
 import type { LodgingOption, LodgingSearchResult, TripQuery } from '../types/trip';
 import { trackPartnerClick } from '../utils/affiliateLink';
 import { LodgingMap } from './LodgingMap';
+import { ShareTripBar } from './ShareTripBar';
 import { SourceBanner } from './shared';
 
 interface Props {
@@ -96,23 +97,36 @@ export const LodgingStep: React.FC<Props> = ({
     }
   };
 
+  const routeLabel = isMultiCity
+    ? `${query.origin} → ${result.cities.map((c) => c.city).join(' → ')}`
+    : `${query.origin} → ${activeGroup.city}`;
+  const combinedTotal = transportTotal + lodgingTotal;
+
   return (
     <div className="step-panel">
-      <div className="step-heading">
-        <h2>
-          {isMultiCity
-            ? fmtTemplate(t.lodgingInCities, { n: result.cities.length })
-            : fmtTemplate(t.lodgingIn, { city: activeGroup.city })}
-        </h2>
-        <p>
-          {isMultiCity
-            ? t.lodgingMultiSub
-            : fmtTemplate(t.lodgingSingleSub, {
-                in: formatDate(activeGroup.checkIn),
-                out: formatDate(activeGroup.checkOut),
-                nights: activeNightsText,
-              })}
-        </p>
+      <div className="step-heading step-heading-row">
+        <div>
+          <h2>
+            {isMultiCity
+              ? fmtTemplate(t.lodgingInCities, { n: result.cities.length })
+              : fmtTemplate(t.lodgingIn, { city: activeGroup.city })}
+          </h2>
+          <p>
+            {isMultiCity
+              ? t.lodgingMultiSub
+              : fmtTemplate(t.lodgingSingleSub, {
+                  in: formatDate(activeGroup.checkIn),
+                  out: formatDate(activeGroup.checkOut),
+                  nights: activeNightsText,
+                })}
+          </p>
+        </div>
+        <ShareTripBar
+          query={query}
+          routeLabel={routeLabel}
+          priceLabel={combinedTotal > 0 ? formatMoney(combinedTotal) : null}
+          compact
+        />
       </div>
 
       <SourceBanner meta={result} />

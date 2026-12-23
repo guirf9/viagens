@@ -22,6 +22,7 @@ import type {
 } from '../types/trip';
 import { addDays, diffDays } from '../utils/dates';
 import { trackPartnerClick } from '../utils/affiliateLink';
+import { ShareTripBar } from './ShareTripBar';
 import { SourceBanner } from './shared';
 
 const ModeIcon: React.FC<{ mode: TransportMode; size?: number }> = ({ mode, size = 18 }) => {
@@ -451,17 +452,31 @@ export const TransportStep: React.FC<Props> = ({
 
   return (
     <div className="step-panel">
-      <div className="step-heading">
-        <h2>
-          {t.transportsHeading}: {routeTitle}
-        </h2>
-        <p>
-          {isMultiCity
-            ? fmtTemplate(t.transportsSubMulticity, { n: result.legs.length })
-            : isOneWay
-              ? t.transportsSubOneway
-              : t.transportsSubRoundtrip}
-        </p>
+      <div className="step-heading step-heading-row">
+        <div>
+          <h2>
+            {t.transportsHeading}: {routeTitle}
+          </h2>
+          <p>
+            {isMultiCity
+              ? fmtTemplate(t.transportsSubMulticity, { n: result.legs.length })
+              : isOneWay
+                ? t.transportsSubOneway
+                : t.transportsSubRoundtrip}
+          </p>
+        </div>
+        <ShareTripBar
+          query={query}
+          routeLabel={routeTitle}
+          priceLabel={
+            totalPrice > 0
+              ? formatMoney(totalPrice)
+              : modeSummaries[0]
+                ? formatMoney(modeSummaries[0].totalPrice)
+                : null
+          }
+          compact
+        />
       </div>
 
       <SourceBanner meta={result} />

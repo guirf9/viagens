@@ -2138,3 +2138,108 @@ h1, h2, h3 {
 .promo-copy-btn:hover {
   background: #dff3e8;
 }
+
+/* Share Trip Bar & Shared Link Banner */
+.step-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.share-trip-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.share-trip-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.share-btn-whatsapp {
+  background: #1b8a4b;
+  color: #fff;
+  border: 1px solid #15733d;
+  padding: 7px 12px;
+  font-size: 0.82rem;
+  text-decoration: none;
+}
+
+.share-btn-whatsapp:hover {
+  background: #15733d;
+  color: #fff;
+}
+
+.share-btn-copy {
+  padding: 7px 12px;
+  font-size: 0.82rem;
+}
+
+.share-trip-bar.compact .share-btn-whatsapp,
+.share-trip-bar.compact .share-btn-copy {
+  padding: 6px 11px;
+  font-size: 0.78rem;
+}
+
+.share-guide-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: #f4f9fc;
+  border: 1px solid #cfe5f2;
+}
+
+.shared-trip-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: #f0f9fc;
+  border: 1.5px solid #0cafd5;
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.shared-trip-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.shared-trip-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-icon-close {
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  padding: 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.btn-icon-close:hover {
+  background: rgba(15, 36, 64, 0.08);
+  color: var(--ink);
+}

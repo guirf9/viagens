@@ -19,11 +19,14 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
-import type { AuthUser, GuideExtraKind, GuideItemKind, TripGuide } from '../types/trip';
+import type { AuthUser, GuideExtraKind, GuideItemKind, TripGuide, TripQuery } from '../types/trip';
 import { trackPartnerClick } from '../utils/affiliateLink';
 import { downloadGuidePdf } from '../utils/guidePdf';
+import { buildShareUrl } from '../utils/shareTrip';
+import { ShareTripBar } from './ShareTripBar';
 
 interface Props {
+  query: TripQuery;
   guide: TripGuide;
   user: AuthUser | null;
   routeLabel?: string;
@@ -37,6 +40,7 @@ interface Props {
 }
 
 export const GuideStep: React.FC<Props> = ({
+  query,
   guide,
   user,
   routeLabel,
@@ -48,7 +52,7 @@ export const GuideStep: React.FC<Props> = ({
   onBack,
   onRestart,
 }) => {
-  const { t, lang } = useI18n();
+  const { t, lang, formatMoney } = useI18n();
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const handleCopyCode = (code: string) => {
@@ -69,8 +73,12 @@ export const GuideStep: React.FC<Props> = ({
     aviso: t.kindAviso,
   };
 
+  const totalTripPrice =
+    Math.round(((guide.costs.transport ?? 0) + (guide.costs.lodging ?? 0)) * 100) / 100;
+  const prodShareUrl = buildShareUrl(query, lang, true);
+
   const handleDownload = () => {
-    downloadGuidePdf(guide, { user, lang, routeLabel });
+    downloadGuidePdf(guide, { user, lang, routeLabel, shareUrl: prodShareUrl });
   };
 
   const renderExtraIcon = (kind: GuideExtraKind) => {
@@ -111,6 +119,14 @@ export const GuideStep: React.FC<Props> = ({
           </button>
         )}
         <span className="hint-text">{guide.sourceNote}</span>
+      </div>
+
+      <div className="share-guide-strip">
+        <ShareTripBar
+          query={query}
+          routeLabel={routeLabel || guide.title}
+          priceLabel={totalTripPrice > 0 ? formatMoney(totalTripPrice) : null}
+        />
       </div>
 
       {guide.cityOverview && (

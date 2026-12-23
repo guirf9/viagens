@@ -274,6 +274,12 @@ export interface Translations {
   errorDestinationRequired: string;
   errorReturnAfterDep: string;
   errorMulticityStops: string;
+  shareTrip: string;
+  shareWhatsApp: string;
+  shareCopyLink: string;
+  shareCopied: string;
+  shareTripBannerTitle: string;
+  shareTripBannerCta: string;
 }
 
 const pt: Translations = {
@@ -538,6 +544,12 @@ const pt: Translations = {
   errorDestinationRequired: 'Indique o destino.',
   errorReturnAfterDep: 'A data de regresso tem de ser depois da data de ida.',
   errorMulticityStops: 'Em viagens multidestino, preencha pelo menos 2 cidades de destino.',
+  shareTrip: 'Partilhar viagem',
+  shareWhatsApp: 'WhatsApp',
+  shareCopyLink: 'Copiar link',
+  shareCopied: 'Link copiado!',
+  shareTripBannerTitle: 'Viagem partilhada pronta a pesquisar',
+  shareTripBannerCta: 'Pesquisar preços agora',
 };
 
 const en: Translations = {
@@ -793,6 +805,12 @@ const en: Translations = {
   errorDestinationRequired: 'Please enter a destination.',
   errorReturnAfterDep: 'Return date must be after departure date.',
   errorMulticityStops: 'For multi-city trips, enter at least 2 destination cities.',
+  shareTrip: 'Share trip',
+  shareWhatsApp: 'WhatsApp',
+  shareCopyLink: 'Copy link',
+  shareCopied: 'Link copied!',
+  shareTripBannerTitle: 'Shared trip ready to search',
+  shareTripBannerCta: 'Search live prices now',
 };
 
 const es: Translations = {
@@ -975,6 +993,12 @@ const es: Translations = {
   errorDestinationRequired: 'Indica el destino.',
   errorReturnAfterDep: 'La fecha de regreso debe ser posterior a la ida.',
   errorMulticityStops: 'En viajes multidestino, indica al menos 2 ciudades.',
+  shareTrip: 'Compartir viaje',
+  shareWhatsApp: 'WhatsApp',
+  shareCopyLink: 'Copiar enlace',
+  shareCopied: '¡Enlace copiado!',
+  shareTripBannerTitle: 'Viaje compartido listo para buscar',
+  shareTripBannerCta: 'Buscar precios ahora',
 };
 
 const fr: Translations = {
@@ -1079,6 +1103,12 @@ const fr: Translations = {
   supportSuccessBody: 'Nous avons bien reçu votre message sur support@fairtryp.com et répondrons à {email}.',
   liveSearchHeader: 'Recherche en ligne en temps réel',
   sourcesConsulted: 'Sources consultées :',
+  shareTrip: 'Partager le voyage',
+  shareWhatsApp: 'WhatsApp',
+  shareCopyLink: 'Copier le lien',
+  shareCopied: 'Lien copié !',
+  shareTripBannerTitle: 'Voyage partagé prêt à rechercher',
+  shareTripBannerCta: 'Voir les prix maintenant',
 };
 
 const de: Translations = {
@@ -1183,6 +1213,12 @@ const de: Translations = {
   supportSuccessBody: 'Wir haben deine Nachricht unter support@fairtryp.com erhalten und antworten an {email}.',
   liveSearchHeader: 'Live-Onlinesuche',
   sourcesConsulted: 'Geprüfte Quellen:',
+  shareTrip: 'Reise teilen',
+  shareWhatsApp: 'WhatsApp',
+  shareCopyLink: 'Link kopieren',
+  shareCopied: 'Link kopiert!',
+  shareTripBannerTitle: 'Geteilte Reise bereit zur Suche',
+  shareTripBannerCta: 'Live-Preise jetzt suchen',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Translations> = { pt, en, es, fr, de };

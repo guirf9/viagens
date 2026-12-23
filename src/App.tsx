@@ -6,8 +6,11 @@ import {
   LifeBuoy,
   LogIn,
   LogOut,
+  Search,
+  Share2,
   User,
   UserPlus,
+  X,
 } from 'lucide-react';
 import {
   ApiError,
@@ -44,6 +47,7 @@ import type {
   TripQuery,
 } from './types/trip';
 import { addDays } from './utils/dates';
+import { parseSharedTripFromUrl } from './utils/shareTrip';
 
 type Loading = null | 'transport' | 'lodging' | 'guide';
 type ViewMode = 'planner' | 'profile' | 'support';
@@ -56,7 +60,13 @@ export function App() {
 
   const [view, setView] = useState<ViewMode>('planner');
   const [step, setStep] = useState(1);
-  const [query, setQuery] = useState<TripQuery>(defaultQuery);
+  const [initialShare] = useState(() =>
+    typeof window !== 'undefined'
+      ? parseSharedTripFromUrl(window.location.search, defaultQuery())
+      : { query: defaultQuery(), isShared: false, sharedLang: undefined }
+  );
+  const [query, setQuery] = useState<TripQuery>(initialShare.query);
+  const [showSharedBanner, setShowSharedBanner] = useState<boolean>(initialShare.isShared);
   const [transport, setTransport] = useState<TransportSearchResult | null>(null);
   const [selectedTransports, setSelectedTransports] = useState<Record<number, TransportOption>>({});
   const [lodging, setLodging] = useState<LodgingSearchResult | null>(null);
@@ -96,6 +106,14 @@ export function App() {
     lodging: { title: t.loadingLodgingTitle, detail: t.loadingLodgingDetail },
     guide: { title: t.loadingGuideTitle, detail: t.loadingGuideDetail },
   };
+
+  // Aplica idioma vindo de URL partilhada (?lang=...)
+  useEffect(() => {
+    if (initialShare.sharedLang) {
+      setLang(initialShare.sharedLang);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Restaura sessão ao abrir a app
   useEffect(() => {
@@ -276,6 +294,7 @@ export function App() {
 
     setError(null);
     setErrorLinks([]);
+    setShowSharedBanner(false);
     setLoading('transport');
     try {
       const result = await searchTransport(cleanQuery);
@@ -834,12 +853,42 @@ export function App() {
             ) : (
               <>
                 {step === 1 && (
-                  <SearchStep
-                    value={query}
-                    onChange={setQuery}
-                    onSubmit={() => void handleSearchTransport()}
-                    loading={false}
-                  />
+                  <>
+                    {showSharedBanner && (
+                      <div className="shared-trip-banner" role="status">
+                        <div className="shared-trip-banner-main">
+                          <Share2 size={17} color="#0cafd5" />
+                          <div>
+                            <strong>{t.shareTripBannerTitle}:</strong> {buildRouteLabel()}
+                          </div>
+                        </div>
+                        <div className="shared-trip-banner-actions">
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ padding: '7px 14px', fontSize: '0.84rem' }}
+                            onClick={() => void handleSearchTransport()}
+                          >
+                            <Search size={14} /> {t.shareTripBannerCta}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-icon-close"
+                            aria-label="Fechar"
+                            onClick={() => setShowSharedBanner(false)}
+                          >
+                            <X size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <SearchStep
+                      value={query}
+                      onChange={setQuery}
+                      onSubmit={() => void handleSearchTransport()}
+                      loading={false}
+                    />
+                  </>
                 )}
                 {step === 2 && transport && (
                   <TransportStep
@@ -867,6 +916,7 @@ export function App() {
                 )}
                 {step === 4 && guide && (
                   <GuideStep
+                    query={query}
                     guide={guide}
                     user={user}
                     routeLabel={buildRouteLabel()}

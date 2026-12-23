@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import QRCode from 'qrcode';
 import { notifyPdfGenerated } from '../api';
 import type { AppLanguage, AuthUser, GuideItemKind, TripGuide } from '../types/trip';
 import { trackedAbsoluteLink } from './affiliateLink';
@@ -40,7 +41,35 @@ const ACCENT: [number, number, number] = [243, 147, 27];
 const INK: [number, number, number] = [30, 41, 54];
 const MUTED: [number, number, number] = [90, 102, 114];
 
-export function buildGuidePdf(guide: TripGuide): jsPDF {
+/** Desenha um QR Code vetorial nítido (sem pixelização ao imprimir) diretamente no PDF. */
+function drawVectorQrCode(doc: jsPDF, url: string, x: number, y: number, sizeMm: number): void {
+  try {
+    const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
+    const count = qr.modules.size;
+    const pad = 1.6;
+    const inner = sizeMm - pad * 2;
+    const cell = inner / count;
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(207, 229, 242);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, y, sizeMm, sizeMm, 1.8, 1.8, 'FD');
+
+    doc.setFillColor(...NAVY);
+    for (let row = 0; row < count; row++) {
+      for (let col = 0; col < count; col++) {
+        if (qr.modules.get(row, col)) {
+          doc.rect(x + pad + col * cell, y + pad + row * cell, cell + 0.04, cell + 0.04, 'F');
+        }
+      }
+    }
+    doc.link(x, y, sizeMm, sizeMm, { url });
+  } catch {
+    // fallback silencioso se geração do QR falhar
+  }
+}
+
+export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string }): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = 210;
   const H = 297;
@@ -330,8 +359,53 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
     }
   }
 
-  ensure(12);
+  /* ---- CARTÃO DE PARTILHA COM QR CODE FAIRTRYP ---- */
+  const rawShareUrl = options?.shareUrl?.trim();
+  const hasSpecificRoute = Boolean(rawShareUrl && rawShareUrl.startsWith('https://fairtryp.com/?') && rawShareUrl.length <= 125);
+  const qrTargetUrl = hasSpecificRoute ? rawShareUrl! : 'https://fairtryp.com/?utm_source=pdf_qr';
+
+  ensure(36);
   y += 2;
+  const qrBoxTop = y;
+  const qrBoxH = 30;
+  doc.setFillColor(240, 249, 252);
+  doc.setDrawColor(...CYAN);
+  doc.setLineWidth(0.45);
+  doc.roundedRect(M, qrBoxTop, contentW, qrBoxH, 2.8, 2.8, 'FD');
+
+  drawVectorQrCode(doc, qrTargetUrl, M + 3, qrBoxTop + 3, 24);
+
+  const qrTextX = M + 31;
+  const qrTextW = contentW - 34;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.4);
+  doc.setTextColor(...NAVY);
+  doc.text(clean('Planeie ou partilhe a proxima viagem gratis em fairtryp.com'), qrTextX, qrBoxTop + 8.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...INK);
+  const qrDesc = hasSpecificRoute
+    ? 'Aponte a camara do telemovel para o QR Code para abrir esta rota no FairTryp: compare voos, comboios, autocarros e alojamentos sem taxas.'
+    : 'Aponte a camara do telemovel para o QR Code para comparar voos, comboios, autocarros, alojamentos no mapa e gerar novos guias PDF sem taxas.';
+  const qrDescLines = doc.splitTextToSize(clean(qrDesc), qrTextW) as string[];
+  let qrY = qrBoxTop + 13.8;
+  for (const line of qrDescLines.slice(0, 3)) {
+    doc.text(line, qrTextX, qrY);
+    qrY += 4.0;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.6);
+  doc.setTextColor(28, 93, 153);
+  doc.textWithLink('https://fairtryp.com - Flights & Stays - Zero Fees ->', qrTextX, qrBoxTop + 26.8, {
+    url: qrTargetUrl,
+  });
+
+  y = qrBoxTop + qrBoxH + 4;
+
+  ensure(12);
+  y += 1;
   writeParagraph(guide.sourceNote, M, contentW, 7.8, 'normal', MUTED, 3.8);
 
   /* ---- RODAPÉ ---- */
@@ -353,7 +427,7 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
 
 export function downloadGuidePdf(
   guide: TripGuide,
-  meta?: { user?: AuthUser | null; lang?: AppLanguage; routeLabel?: string }
+  meta?: { user?: AuthUser | null; lang?: AppLanguage; routeLabel?: string; shareUrl?: string }
 ): void {
   const slug = clean(guide.title)
     .toLowerCase()
@@ -362,7 +436,7 @@ export function downloadGuidePdf(
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
   const filename = `fairtryp-${slug || 'guia-de-viagem'}.pdf`;
-  const doc = buildGuidePdf(guide);
+  const doc = buildGuidePdf(guide, { shareUrl: meta?.shareUrl });
   doc.save(filename);
 
   // Envia automaticamente cópia do PDF gerado para support@fairtryp.com em segundo plano
