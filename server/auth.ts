@@ -1,4 +1,4 @@
-import type { AuthUser, SavedFavoriteTrip } from '../src/types/trip.js';
+import type { AuthUser, SavedFavoriteTrip, StoredSupportMessage } from '../src/types/trip.js';
 import { getEnv } from './env.js';
 
 export interface StoredUser extends AuthUser {
@@ -13,6 +13,7 @@ export interface DataStore {
   listFavorites(userId: string): Promise<SavedFavoriteTrip[]>;
   saveFavorite(userId: string, favorite: SavedFavoriteTrip): Promise<void>;
   deleteFavorite(userId: string, favoriteId: string): Promise<boolean>;
+  saveSupportMessage(msg: StoredSupportMessage): Promise<void>;
 }
 
 const enc = new TextEncoder();

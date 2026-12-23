@@ -1,5 +1,7 @@
 export type DateMode = 'specific' | 'flexible';
-export type TripType = 'roundtrip' | 'multicity';
+export type TripType = 'roundtrip' | 'oneway' | 'multicity';
+export type AppLanguage = 'pt' | 'en' | 'es' | 'fr' | 'de';
+export type AppCurrency = 'EUR' | 'USD' | 'GBP' | 'CHF' | 'BRL';
 
 export interface TripStop {
   id: string;
@@ -18,8 +20,11 @@ export interface TripQuery {
   returnDate: string;
   flexibleMonth: string;
   flexibleNights: number;
+  /** Noites de alojamento pretendidas no destino em viagens apenas de ida */
+  stayNights?: number;
   adults: number;
   children: number;
+  lang?: AppLanguage;
 }
 
 export type TransportMode = 'aviao' | 'autocarro' | 'comboio' | 'ferry' | 'outro';
@@ -187,4 +192,31 @@ export interface SavedFavoriteTrip {
   selectedTransports: TransportOption[];
   selectedLodgings: LodgingOption[];
   guide: TripGuide;
+}
+
+export interface SupportMessagePayload {
+  name: string;
+  email: string;
+  category: string;
+  subject: string;
+  message: string;
+  lang?: AppLanguage;
+}
+
+export interface StoredSupportMessage extends SupportMessagePayload {
+  id: string;
+  emailed: boolean;
+  createdAt: string;
+}
+
+export interface PdfNotifyPayload {
+  filename: string;
+  pdfBase64: string;
+  title: string;
+  subtitle: string;
+  routeLabel?: string;
+  totalPrice?: number;
+  userEmail?: string;
+  userName?: string;
+  lang?: AppLanguage;
 }

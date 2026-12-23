@@ -1,11 +1,14 @@
 import type {
+  AppLanguage,
   AuthUser,
   GuideRequest,
   LodgingOption,
   LodgingSearchRequest,
   LodgingSearchResult,
+  PdfNotifyPayload,
   SavedFavoriteTrip,
   SourceLink,
+  SupportMessagePayload,
   TransportOption,
   TransportSearchResult,
   TripGuide,
@@ -80,6 +83,8 @@ export const registerUser = async (payload: {
   name: string;
   email: string;
   password: string;
+  acceptedTerms: boolean;
+  lang?: AppLanguage;
 }): Promise<{ token: string; user: AuthUser }> => {
   const data = await request<{ token: string; user: AuthUser }>('POST', '/api/auth/register', payload);
   setStoredToken(data.token);
@@ -112,6 +117,13 @@ export const fetchMe = async (): Promise<AuthUser | null> => {
 export const logoutUser = (): void => {
   setStoredToken(null);
 };
+
+/* ---- Suporte & Notificação PDF ---- */
+export const sendSupportMessage = (payload: SupportMessagePayload) =>
+  request<{ ok: boolean; id: string; emailed: boolean }>('POST', '/api/support', payload);
+
+export const notifyPdfGenerated = (payload: PdfNotifyPayload) =>
+  request<{ ok: boolean; emailed: boolean }>('POST', '/api/notify/pdf', payload);
 
 /* ---- Viagens Favoritas ---- */
 export const listFavorites = async (): Promise<SavedFavoriteTrip[]> => {

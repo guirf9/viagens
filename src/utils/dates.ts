@@ -1,123 +1,132 @@
-const DAY_MS = 86400000;
+import type { AppLanguage } from '../types/trip';
 
-const MONTHS = [
-  'janeiro',
-  'fevereiro',
-  'marco',
-  'abril',
-  'maio',
-  'junho',
-  'julho',
-  'agosto',
-  'setembro',
-  'outubro',
-  'novembro',
-  'dezembro',
-];
-
-export function parseDate(s: string): Date {
-  return new Date(`${s}T00:00:00Z`);
-}
-
-export function toDateStr(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
-export function addDays(s: string, n: number): string {
-  return toDateStr(new Date(parseDate(s).getTime() + n * DAY_MS));
-}
-
-export function diffDays(a: string, b: string): number {
-  return Math.round((parseDate(b).getTime() - parseDate(a).getTime()) / DAY_MS);
-}
-
-export function weekdayOf(s: string): number {
-  return parseDate(s).getUTCDay();
-}
+const LOCALE_MAP: Record<AppLanguage, string> = {
+  pt: 'pt-PT',
+  en: 'en-GB',
+  es: 'es-ES',
+  fr: 'fr-FR',
+  de: 'de-DE',
+};
 
 export function todayStr(): string {
-  return toDateStr(new Date());
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 export function isDateStr(s: unknown): s is string {
-  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(parseDate(s).getTime());
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 }
 
 export function isTimeStr(s: unknown): s is string {
-  return typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+  return typeof s === 'string' && /^\d{2}:\d{2}$/.test(s);
 }
 
-export function toMinutes(time: string): number {
-  const [h, m] = time.split(':').map(Number);
-  return h * 60 + m;
+export function addDays(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
 }
 
-export function fromMinutes(total: number): string {
-  const t = ((total % 1440) + 1440) % 1440;
-  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+export function diffDays(a: string, b: string): number {
+  const [ay, am, ad] = a.split('-').map(Number);
+  const [by, bm, bd] = b.split('-').map(Number);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86_400_000);
 }
 
-/** Soma minutos a uma data/hora e devolve a nova data/hora (passa para o dia seguinte se necessário). */
-export function addMinutesTo(date: string, time: string, minutes: number): { date: string; time: string } {
-  const total = toMinutes(time) + minutes;
-  const dayShift = Math.floor(total / 1440);
-  return { date: addDays(date, dayShift), time: fromMinutes(total) };
-}
-
-/** Interpreta "Maio 2027 (Verão)" -> { year: 2027, month: 4 } */
-export function parseMonthLabel(label: string): { year: number; month: number } | null {
-  const norm = label
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-  const month = MONTHS.findIndex((m) => norm.includes(m));
-  const yearMatch = norm.match(/(20\d{2})/);
-  if (month < 0 || !yearMatch) return null;
-  return { year: Number(yearMatch[1]), month };
-}
-
-/** Datas de partida candidatas dentro do mês (meio da semana e fim de semana) para comparar preços. */
-export function candidateDatesForMonth(label: string): string[] {
-  const parsed = parseMonthLabel(label);
-  if (!parsed) return [];
-  const { year, month } = parsed;
-  const targets: Array<{ weekday: number; from: number }> = [
-    { weekday: 2, from: 2 }, // 1ª terça
-    { weekday: 4, from: 9 }, // quinta da 2ª semana
-    { weekday: 6, from: 16 }, // sábado da 3ª semana
-    { weekday: 3, from: 22 }, // quarta da 4ª semana
-  ];
-  const today = todayStr();
-  const out: string[] = [];
-  for (const t of targets) {
-    for (let day = t.from; day < t.from + 7; day++) {
-      const d = new Date(Date.UTC(year, month, day));
-      if (d.getUTCMonth() !== month) break;
-      if (d.getUTCDay() === t.weekday) {
-        const s = toDateStr(d);
-        if (s > today) out.push(s);
-        break;
-      }
-    }
-  }
-  return out;
-}
-
-export function formatDatePt(s: string): string {
-  return parseDate(s).toLocaleDateString('pt-PT', {
+export function formatDateLocale(dateStr: string, lang: AppLanguage = 'pt'): string {
+  if (!isDateStr(dateStr)) return dateStr;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12));
+  return new Intl.DateTimeFormat(LOCALE_MAP[lang] || 'pt-PT', {
     weekday: 'short',
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
     timeZone: 'UTC',
-  });
+  }).format(dt);
 }
 
-export function formatDayHeading(s: string): string {
-  return parseDate(s).toLocaleDateString('pt-PT', {
+export function formatDatePt(dateStr: string): string {
+  return formatDateLocale(dateStr, 'pt');
+}
+
+export function formatDayHeadingLocale(dateStr: string, lang: AppLanguage = 'pt'): string {
+  if (!isDateStr(dateStr)) return dateStr;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12));
+  const raw = new Intl.DateTimeFormat(LOCALE_MAP[lang] || 'pt-PT', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     timeZone: 'UTC',
-  });
+  }).format(dt);
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+export function formatDayHeading(dateStr: string): string {
+  return formatDayHeadingLocale(dateStr, 'pt');
+}
+
+export function toMinutes(hm: string): number {
+  const [h, m] = hm.split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+export function fromMinutes(total: number): string {
+  const clamped = ((total % 1440) + 1440) % 1440;
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+const MONTH_LOOKUP: Record<string, number> = {
+  // PT
+  janeiro: 1, fevereiro: 2, marco: 3, março: 3, abril: 4, maio: 5, junho: 6,
+  julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12,
+  // EN
+  january: 1, february: 2, march: 3, april: 4, may: 5, june: 6,
+  july: 7, august: 8, september: 9, october: 10, november: 11, december: 12,
+  // ES
+  enero: 1, febrero: 2, mayo: 5, junio: 6, julio: 7, septiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
+  // FR
+  janvier: 1, fevrier: 2, février: 2, mars: 3, avril: 4, mai: 5, juin: 6,
+  juillet: 7, aout: 8, août: 8, septembre: 9, octobre: 10, novembre: 11, decembre: 12, décembre: 12,
+  // DE
+  januar: 1, februar: 2, maerz: 3, märz: 3, juni: 6, juli: 7, oktober: 10, dezember: 12,
+};
+
+/** Devolve 4–5 datas de partida candidatas dentro de um mês flexível (suporta PT/EN/ES/FR/DE, ex: "Fevereiro 2027", "March 2027"). */
+export function candidateDatesForMonth(monthLabel: string): string[] {
+  const clean = (monthLabel || '').trim().toLowerCase();
+  const yearMatch = clean.match(/\b(20\d{2})\b/);
+  const year = yearMatch ? Number(yearMatch[1]) : new Date().getFullYear();
+
+  let month = 0;
+  for (const [name, num] of Object.entries(MONTH_LOOKUP)) {
+    if (clean.includes(name)) {
+      month = num;
+      break;
+    }
+  }
+  if (!month) {
+    const numMatch = clean.match(/\b(0?[1-9]|1[0-2])\b/);
+    month = numMatch ? Number(numMatch[1]) : new Date().getMonth() + 2;
+  }
+
+  const today = todayStr();
+  const minDate = addDays(today, 2);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const sampleDays = [3, 8, 14, 20, 26].filter((d) => d <= daysInMonth);
+  const out: string[] = [];
+  for (const day of sampleDays) {
+    const s = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    if (s >= minDate) out.push(s);
+  }
+  if (out.length === 0) {
+    out.push(addDays(today, 14), addDays(today, 21), addDays(today, 28));
+  }
+  return out;
 }

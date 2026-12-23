@@ -8,10 +8,11 @@ import {
   MapPin,
   Star,
 } from 'lucide-react';
+import { useI18n } from '../i18n';
+import { fmtTemplate } from '../i18n/translations';
 import type { LodgingOption, LodgingSearchResult, TripQuery } from '../types/trip';
-import { formatDatePt } from '../utils/dates';
 import { LodgingMap } from './LodgingMap';
-import { SourceBanner, eur } from './shared';
+import { SourceBanner } from './shared';
 
 interface Props {
   query: TripQuery;
@@ -43,7 +44,7 @@ const HotelPhoto: React.FC<{ imageUrl?: string; name: string; city: string }> = 
     <div className="hotel-thumb">
       <img
         src={imageUrl}
-        alt={`Fotografia de ${name}`}
+        alt={name}
         loading="lazy"
         referrerPolicy="no-referrer"
         onError={() => setBroken(true)}
@@ -61,6 +62,7 @@ export const LodgingStep: React.FC<Props> = ({
   onBack,
   onContinue,
 }) => {
+  const { t, formatMoney, formatDate } = useI18n();
   const [activeCityIdx, setActiveCityIdx] = useState(0);
   const [focusedHotelId, setFocusedHotelId] = useState<string | null>(null);
 
@@ -76,6 +78,10 @@ export const LodgingStep: React.FC<Props> = ({
     (sum, c) => sum + (selectedByCity[c.city]?.priceTotal ?? 0),
     0
   );
+
+  const guests = query.adults + query.children;
+  const guestsText = `${guests} ${guests === 1 ? t.personSingular : t.personPlural}`;
+  const activeNightsText = `${activeGroup.nights} ${activeGroup.nights === 1 ? t.nightSingular : t.nightPlural}`;
 
   const handleViewOnMap = (hotel: LodgingOption, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -94,22 +100,17 @@ export const LodgingStep: React.FC<Props> = ({
       <div className="step-heading">
         <h2>
           {isMultiCity
-            ? `Alojamento nas ${result.cities.length} cidades`
-            : `Alojamento em ${activeGroup.city}`}
+            ? fmtTemplate(t.lodgingInCities, { n: result.cities.length })
+            : fmtTemplate(t.lodgingIn, { city: activeGroup.city })}
         </h2>
         <p>
-          {isMultiCity ? (
-            <>
-              Escolha 1 alojamento em cada cidade. Em baixo pode ver todos no mapa interativo e clicar nos pins de preço
-              para abrir cada alojamento.
-            </>
-          ) : (
-            <>
-              Check-in a <strong>{formatDatePt(activeGroup.checkIn)}</strong> · check-out a{' '}
-              <strong>{formatDatePt(activeGroup.checkOut)}</strong> ({activeGroup.nights}{' '}
-              {activeGroup.nights === 1 ? 'noite' : 'noites'}) · as datas seguem os transportes que escolheu.
-            </>
-          )}
+          {isMultiCity
+            ? t.lodgingMultiSub
+            : fmtTemplate(t.lodgingSingleSub, {
+                in: formatDate(activeGroup.checkIn),
+                out: formatDate(activeGroup.checkOut),
+                nights: activeNightsText,
+              })}
         </p>
       </div>
 
@@ -118,7 +119,7 @@ export const LodgingStep: React.FC<Props> = ({
       {isMultiCity && (
         <div className="card" style={{ padding: '14px 18px', boxShadow: 'var(--shadow-sm)' }}>
           <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: '10px' }}>
-            Cidades da viagem ({chosenCount}/{result.cities.length} alojamentos escolhidos)
+            {fmtTemplate(t.citiesChosen, { done: chosenCount, total: result.cities.length })}
           </div>
           <div className="leg-tabs" role="tablist">
             {result.cities.map((group, idx) => {
@@ -141,16 +142,16 @@ export const LodgingStep: React.FC<Props> = ({
                       {sel ? <Check size={13} style={{ verticalAlign: '-2px' }} /> : null} {group.city}
                     </strong>
                     <span className="leg-tab-date">
-                      {group.nights} {group.nights === 1 ? 'noite' : 'noites'}
+                      {group.nights} {group.nights === 1 ? t.nightSingular : t.nightPlural}
                     </span>
                   </span>
                   <span className="leg-tab-route">
-                    {formatDatePt(group.checkIn)} → {formatDatePt(group.checkOut)}
+                    {formatDate(group.checkIn)} → {formatDate(group.checkOut)}
                   </span>
                   <span className="leg-tab-price">
                     {sel
-                      ? `${sel.name.slice(0, 22)}${sel.name.length > 22 ? '…' : ''} · ${sel.priceTotal != null ? eur(sel.priceTotal) : ''}`
-                      : `${group.options.length} opções disponíveis`}
+                      ? `${sel.name.slice(0, 22)}${sel.name.length > 22 ? '…' : ''} · ${sel.priceTotal != null ? formatMoney(sel.priceTotal) : ''}`
+                      : fmtTemplate(t.optionsCount, { n: group.options.length })}
                   </span>
                 </button>
               );
@@ -161,16 +162,19 @@ export const LodgingStep: React.FC<Props> = ({
 
       {isMultiCity && (
         <div className="hint-text" style={{ margin: 0, fontWeight: 600 }}>
-          A mostrar <strong>{activeGroup.city}</strong>: check-in {formatDatePt(activeGroup.checkIn)} → check-out{' '}
-          {formatDatePt(activeGroup.checkOut)} ({activeGroup.nights} {activeGroup.nights === 1 ? 'noite' : 'noites'}).
+          {fmtTemplate(t.showingCity, {
+            city: activeGroup.city,
+            in: formatDate(activeGroup.checkIn),
+            out: formatDate(activeGroup.checkOut),
+            nights: activeNightsText,
+          })}
         </div>
       )}
 
       {activeGroup.extraPlatforms && activeGroup.extraPlatforms.length > 0 && (
         <div className="action-bar top" style={{ marginBottom: 0 }}>
           <span className="hint-text" style={{ fontWeight: 600 }}>
-            Pesquisar também em {activeGroup.city} ({query.adults + query.children}{' '}
-            {query.adults + query.children === 1 ? 'pessoa' : 'pessoas'}):
+            {fmtTemplate(t.searchAlsoIn, { city: activeGroup.city, guests: guestsText })}
           </span>
           {activeGroup.extraPlatforms.map((plat) => (
             <a
@@ -188,12 +192,9 @@ export const LodgingStep: React.FC<Props> = ({
       )}
 
       {activeGroup.options.length === 0 ? (
-        <div className="empty">
-          Não foram encontrados alojamentos automáticos disponíveis em {activeGroup.city} para estas datas. Use os links
-          das plataformas acima para reservar diretamente.
-        </div>
+        <div className="empty">{fmtTemplate(t.noAutoLodging, { city: activeGroup.city })}</div>
       ) : (
-        <div className="option-list" role="radiogroup" aria-label={`Opções de alojamento em ${activeGroup.city}`}>
+        <div className="option-list" role="radiogroup" aria-label={activeGroup.city}>
           {activeGroup.options.map((o) => {
             const isSel = selectedByCity[activeGroup.city]?.id === o.id;
             const gmapsUrl =
@@ -235,9 +236,9 @@ export const LodgingStep: React.FC<Props> = ({
                     <div className="option-title">
                       {o.name}
                       {cheapest != null && o.priceTotal === cheapest && (
-                        <span className="pill pill-green">Mais barato</span>
+                        <span className="pill pill-green">{t.cheapest}</span>
                       )}
-                      {o.availableConfirmed && <span className="pill pill-green">Disponível</span>}
+                      {o.availableConfirmed && <span className="pill pill-green">{t.available}</span>}
                     </div>
                     <div className="option-meta">
                       {o.kind}
@@ -250,7 +251,7 @@ export const LodgingStep: React.FC<Props> = ({
                       ) : null}
                     </div>
                     <div className="option-meta">
-                      Check-in a partir das <strong>{o.checkInTime}</strong> · check-out até às{' '}
+                      {t.checkInFrom} <strong>{o.checkInTime}</strong> · {t.checkOutUntil}{' '}
                       <strong>{o.checkOutTime}</strong>
                     </div>
                     {o.notes && <div className="option-meta">{o.notes}</div>}
@@ -261,14 +262,10 @@ export const LodgingStep: React.FC<Props> = ({
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        Ir direto para reserva ({o.providerName || 'Booking.com'}) <ExternalLink size={12} />
+                        {t.goDirectBooking} ({o.providerName || 'Booking.com'}) <ExternalLink size={12} />
                       </a>
-                      <button
-                        type="button"
-                        className="link-btn"
-                        onClick={(e) => handleViewOnMap(o, e)}
-                      >
-                        <MapPin size={13} /> Ver no mapa
+                      <button type="button" className="link-btn" onClick={(e) => handleViewOnMap(o, e)}>
+                        <MapPin size={13} /> {t.viewOnMap}
                       </button>
                       <a
                         href={gmapsUrl}
@@ -285,7 +282,7 @@ export const LodgingStep: React.FC<Props> = ({
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          Ver ofertas <ExternalLink size={12} />
+                          {t.viewOffers} <ExternalLink size={12} />
                         </a>
                       )}
                     </div>
@@ -296,16 +293,16 @@ export const LodgingStep: React.FC<Props> = ({
                     <>
                       <div className="price-value">
                         {o.approximate ? '~' : ''}
-                        {eur(o.priceTotal)}
+                        {formatMoney(o.priceTotal)}
                       </div>
                       <div className="price-sub">
-                        {o.pricePerNight != null ? `${eur(o.pricePerNight)}/noite` : ''}
-                        {o.roomsCount && o.roomsCount > 1 ? ` (${o.roomsCount} quartos)` : ''}
+                        {o.pricePerNight != null ? `${formatMoney(o.pricePerNight)}${t.perNight}` : ''}
+                        {o.roomsCount && o.roomsCount > 1 ? ` (${o.roomsCount} ${t.roomsWord})` : ''}
                         {o.providerName ? ` · ${o.providerName}` : ''}
                       </div>
                     </>
                   ) : (
-                    <div className="price-sub">Preço no site</div>
+                    <div className="price-sub">{t.priceOnSite}</div>
                   )}
                   <div className={`radio-dot ${isSel ? 'on' : ''}`} />
                 </div>
@@ -315,7 +312,6 @@ export const LodgingStep: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Mapa interativo no fim da página de alojamentos com pin de preço clicável para a página do alojamento */}
       <LodgingMap
         city={activeGroup.city}
         options={activeGroup.options}
@@ -328,25 +324,24 @@ export const LodgingStep: React.FC<Props> = ({
 
       <div className="action-bar sticky-bar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>
-          <ArrowLeft size={16} /> Alterar transportes
+          <ArrowLeft size={16} /> {t.changeTransports}
         </button>
         <div className="action-summary">
           {allCitiesSelected ? (
             <span>
-              Alojamento ({chosenCount} {chosenCount === 1 ? 'cidade' : 'cidades'}):{' '}
-              <strong>{eur(lodgingTotal)}</strong> · Total viagem:{' '}
-              <strong>{eur(transportTotal + lodgingTotal)}</strong>
+              {t.lodgingLabel}: <strong>{formatMoney(lodgingTotal)}</strong> · {t.tripTotalLabel}:{' '}
+              <strong>{formatMoney(transportTotal + lodgingTotal)}</strong>
             </span>
           ) : (
             <span>
               {isMultiCity
-                ? `Escolhidos ${chosenCount} de ${result.cities.length} alojamentos`
-                : 'Escolha um dos 6 alojamentos para gerar o guia em PDF'}
+                ? fmtTemplate(t.chosenLodgingsCount, { done: chosenCount, total: result.cities.length })
+                : t.chooseLodgingHint}
             </span>
           )}
         </div>
         <button type="button" className="btn btn-primary" disabled={!allCitiesSelected} onClick={onContinue}>
-          <FileText size={16} /> Gerar guia de viagem
+          <FileText size={16} /> {t.generateGuideBtn}
         </button>
       </div>
     </div>

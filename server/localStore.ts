@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { SavedFavoriteTrip } from '../src/types/trip.js';
+import type { SavedFavoriteTrip, StoredSupportMessage } from '../src/types/trip.js';
 import type { DataStore, StoredUser } from './auth.js';
 
 interface DbShape {
   users: StoredUser[];
   favorites: Record<string, SavedFavoriteTrip[]>;
+  supportMessages: StoredSupportMessage[];
 }
 
 const DB_PATH = path.resolve(process.cwd(), '.data', 'fairtryp-db.json');
@@ -17,9 +18,10 @@ async function readDb(): Promise<DbShape> {
     return {
       users: Array.isArray(parsed.users) ? parsed.users : [],
       favorites: parsed.favorites && typeof parsed.favorites === 'object' ? parsed.favorites : {},
+      supportMessages: Array.isArray(parsed.supportMessages) ? parsed.supportMessages : [],
     };
   } catch {
-    return { users: [], favorites: {} };
+    return { users: [], favorites: {}, supportMessages: [] };
   }
 }
 
@@ -66,5 +68,11 @@ export const localStore: DataStore = {
     db.favorites[userId] = next;
     await writeDb(db);
     return true;
+  },
+
+  async saveSupportMessage(msg: StoredSupportMessage): Promise<void> {
+    const db = await readDb();
+    db.supportMessages.unshift(msg);
+    await writeDb(db);
   },
 };

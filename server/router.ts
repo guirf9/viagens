@@ -1,11 +1,19 @@
 import type {
   GuideRequest,
   LodgingSearchRequest,
+  PdfNotifyPayload,
   SavedFavoriteTrip,
+  StoredSupportMessage,
+  SupportMessagePayload,
   TransportOption,
   TripQuery,
 } from '../src/types/trip.js';
 import { diffDays, isDateStr, isTimeStr } from '../src/utils/dates.js';
+import {
+  evaluatePasswordRules,
+  isValidDisplayName,
+  isValidEmail,
+} from '../src/utils/validation.js';
 import { buildGuide, SearchNotFoundError, searchLodging, searchTransport } from './agent.js';
 import {
   extractBearerToken,
@@ -17,6 +25,13 @@ import {
   type DataStore,
 } from './auth.js';
 import { geminiConfigured } from './gemini.js';
+import {
+  createConsoleEmailSender,
+  sendNewAccountEmail,
+  sendPdfGeneratedEmail,
+  sendSupportEmail,
+  type EmailSender,
+} from './mailer.js';
 import { serpApiConfigured } from './serpapi.js';
 
 export interface ApiResponse {
@@ -39,6 +54,12 @@ function validQuery(q: unknown): q is TripQuery {
   }
 
   if (!t.destination?.trim()) return false;
+
+  if (t.tripType === 'oneway') {
+    if (t.dateMode === 'specific') return isDateStr(t.departureDate);
+    return Boolean(t.flexibleMonth);
+  }
+
   if (t.dateMode === 'specific') {
     return isDateStr(t.departureDate) && isDateStr(t.returnDate) && diffDays(t.departureDate, t.returnDate) >= 1;
   }
@@ -68,14 +89,16 @@ function validTransport(o: unknown): o is TransportOption {
 function validLodgingReq(body: unknown): body is LodgingSearchRequest {
   if (!body || typeof body !== 'object') return false;
   const b = body as LodgingSearchRequest;
-  if (!validQuery(b.query) || !Array.isArray(b.selectedTransports) || b.selectedTransports.length < 2) {
+  if (!validQuery(b.query) || !Array.isArray(b.selectedTransports)) {
     return false;
   }
+  const minLegs = b.query.tripType === 'oneway' ? 1 : 2;
+  if (b.selectedTransports.length < minLegs) return false;
   return b.selectedTransports.every(validTransport);
 }
 
 /**
- * Router universal agnóstico de plataforma — usado tanto no Express local como no Cloudflare Worker (fairtryp.com)!
+ * Router universal agnóstico de plataforma — usado no Express local e no Cloudflare Worker (fairtryp.com).
  */
 export async function handleApiRequest(args: {
   method: string;
@@ -83,8 +106,16 @@ export async function handleApiRequest(args: {
   body: unknown;
   authHeader?: string | null;
   store: DataStore;
+  mailer?: EmailSender;
+  waitUntil?: (promise: Promise<unknown>) => void;
 }): Promise<ApiResponse> {
   const { method, pathname, body, authHeader, store } = args;
+  const mailer = args.mailer || createConsoleEmailSender();
+  const runBg = (p: Promise<unknown>) => {
+    const safe = p.catch((err) => console.error('Background task error:', err));
+    if (args.waitUntil) args.waitUntil(safe);
+    else void safe;
+  };
 
   if (method === 'GET' && pathname === '/api/health') {
     return {
@@ -100,19 +131,44 @@ export async function handleApiRequest(args: {
     };
   }
 
-  /* ---- AUTH: REGISTAR / LOGIN / PERFIL ---- */
+  /* ---- AUTH: REGISTAR (COM REGRAS + EMAIL PARA support@fairtryp.com) / LOGIN / PERFIL ---- */
   if (method === 'POST' && pathname === '/api/auth/register') {
-    const b = (body || {}) as { name?: string; email?: string; password?: string };
+    const b = (body || {}) as {
+      name?: string;
+      email?: string;
+      password?: string;
+      acceptedTerms?: boolean;
+      lang?: string;
+    };
     const name = (b.name || '').trim();
     const email = (b.email || '').trim().toLowerCase();
     const password = b.password || '';
+    const acceptedTerms = b.acceptedTerms === true;
 
-    if (name.length < 2) return { status: 400, body: { error: 'Indique o seu nome (mínimo 2 caracteres).' } };
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return { status: 400, body: { error: 'Indique um email válido.' } };
+    if (!isValidDisplayName(name)) {
+      return {
+        status: 400,
+        body: { error: 'Indique um nome válido com pelo menos 2 letras (2–80 caracteres).' },
+      };
     }
-    if (password.length < 6) {
-      return { status: 400, body: { error: 'A palavra-passe deve ter pelo menos 6 caracteres.' } };
+    if (!isValidEmail(email)) {
+      return { status: 400, body: { error: 'Indique um endereço de email válido.' } };
+    }
+    const pw = evaluatePasswordRules(password);
+    if (!pw.allValid) {
+      return {
+        status: 400,
+        body: {
+          error:
+            'A palavra-passe deve cumprir todas as regras: mínimo 8 caracteres, 1 maiúscula, 1 minúscula, 1 número e 1 caráter especial.',
+        },
+      };
+    }
+    if (!acceptedTerms) {
+      return {
+        status: 400,
+        body: { error: 'Tem de aceitar as Regras de Utilização e Política de Privacidade da FairTryp para criar conta.' },
+      };
     }
 
     const existing = await store.findUserByEmail(email);
@@ -131,6 +187,10 @@ export async function handleApiRequest(args: {
     await store.createUser(user);
     const publicUser = { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt };
     const token = await signAuthToken(publicUser);
+
+    // Envia notificação de nova conta criada para support@fairtryp.com (sem bloquear o registo)
+    runBg(sendNewAccountEmail(mailer, publicUser, b.lang || 'pt'));
+
     return { status: 201, body: { token, user: publicUser } };
   }
 
@@ -155,6 +215,92 @@ export async function handleApiRequest(args: {
     return {
       status: 200,
       body: { user: { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt } },
+    };
+  }
+
+  /* ---- SUPORTE -> ENVIA EMAIL PARA support@fairtryp.com ---- */
+  if (method === 'POST' && pathname === '/api/support') {
+    const b = (body || {}) as Partial<SupportMessagePayload>;
+    const name = (b.name || '').trim();
+    const email = (b.email || '').trim().toLowerCase();
+    const category = (b.category || 'Geral').trim().slice(0, 80);
+    const subject = (b.subject || '').trim().slice(0, 160);
+    const message = (b.message || '').trim().slice(0, 5000);
+    const lang = b.lang || 'pt';
+
+    if (!isValidDisplayName(name)) {
+      return { status: 400, body: { error: 'Indique o seu nome (mínimo 2 letras).' } };
+    }
+    if (!isValidEmail(email)) {
+      return { status: 400, body: { error: 'Indique um email válido para podermos responder.' } };
+    }
+    if (subject.length < 3) {
+      return { status: 400, body: { error: 'Indique o assunto (mínimo 3 caracteres).' } };
+    }
+    if (message.length < 10) {
+      return { status: 400, body: { error: 'Escreva a sua mensagem (mínimo 10 caracteres).' } };
+    }
+
+    const id = generateId('sup');
+    const createdAt = new Date().toISOString();
+    const cleanPayload: SupportMessagePayload = { name, email, category, subject, message, lang };
+    const delivery = await sendSupportEmail(mailer, cleanPayload, id);
+
+    const record: StoredSupportMessage = {
+      ...cleanPayload,
+      id,
+      emailed: delivery.delivered,
+      createdAt,
+    };
+    await store.saveSupportMessage(record);
+
+    return {
+      status: 201,
+      body: {
+        ok: true,
+        id,
+        emailed: delivery.delivered,
+        error: delivery.delivered ? undefined : delivery.error,
+      },
+    };
+  }
+
+  /* ---- NOTIFICAÇÃO DE PDF GERADO -> ENVIA COM PDF ANEXADO PARA support@fairtryp.com ---- */
+  if (method === 'POST' && pathname === '/api/notify/pdf') {
+    const b = (body || {}) as Partial<PdfNotifyPayload>;
+    const pdfBase64 = (b.pdfBase64 || '').trim();
+    const title = (b.title || 'Guia de Viagem FairTryp').trim().slice(0, 180);
+    const subtitle = (b.subtitle || '').trim().slice(0, 240);
+    const filename = (b.filename || 'fairtryp-guia.pdf').trim().slice(0, 120);
+
+    if (!pdfBase64 || pdfBase64.length < 100 || pdfBase64.length > 10_000_000) {
+      return { status: 400, body: { error: 'Ficheiro PDF inválido ou demasiado grande.' } };
+    }
+
+    // Se vier autenticado, identifica o utilizador automaticamente
+    let userEmail = b.userEmail;
+    let userName = b.userName;
+    const tokenPayload = await verifyAuthToken(extractBearerToken(authHeader));
+    if (tokenPayload) {
+      userEmail = tokenPayload.email;
+      userName = tokenPayload.name;
+    }
+
+    const delivery = await sendPdfGeneratedEmail(mailer, {
+      filename,
+      pdfBase64,
+      title,
+      subtitle,
+      routeLabel: b.routeLabel,
+      totalPrice: b.totalPrice,
+      userEmail,
+      userName,
+      lang: b.lang || 'pt',
+    });
+
+    return {
+      status: 200,
+      body: { ok: true, emailed: delivery.delivered, messageId: delivery.messageId },
     };
   }
 

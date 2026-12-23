@@ -2,8 +2,9 @@ import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { ExternalLink, MapPin } from 'lucide-react';
+import { useI18n } from '../i18n';
+import { fmtTemplate } from '../i18n/translations';
 import type { LodgingOption } from '../types/trip';
-import { eur } from './shared';
 
 interface Props {
   city: string;
@@ -32,6 +33,7 @@ export const LodgingMap: React.FC<Props> = ({
   focusedId,
   cheapestPrice,
 }) => {
+  const { t, formatMoney } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
@@ -44,7 +46,6 @@ export const LodgingMap: React.FC<Props> = ({
       Number.isFinite(o.lon)
   );
 
-  // Inicializa / reconstrói mapa sempre que mudam as opções ou a cidade
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -79,10 +80,10 @@ export const LodgingMap: React.FC<Props> = ({
 
       const labelText =
         hotel.priceTotal != null
-          ? eur(hotel.priceTotal)
+          ? formatMoney(hotel.priceTotal)
           : hotel.pricePerNight != null
-            ? `${eur(hotel.pricePerNight)}/n`
-            : 'Ver preço';
+            ? `${formatMoney(hotel.pricePerNight)}${t.perNight}`
+            : t.priceOnSite;
 
       const pinClass = [
         'price-pin',
@@ -115,11 +116,11 @@ export const LodgingMap: React.FC<Props> = ({
           <div class="map-tooltip-body">
             <div class="map-tooltip-name">${escapeHtml(hotel.name)}</div>
             <div class="map-tooltip-meta">
-              ${hotel.priceTotal != null ? `<strong>${escapeHtml(eur(hotel.priceTotal))}</strong> total` : 'Ver preço'}
-              ${hotel.pricePerNight != null ? ` · ${escapeHtml(eur(hotel.pricePerNight))}/noite` : ''}
+              ${hotel.priceTotal != null ? `<strong>${escapeHtml(formatMoney(hotel.priceTotal))}</strong>` : escapeHtml(t.priceOnSite)}
+              ${hotel.pricePerNight != null ? ` · ${escapeHtml(formatMoney(hotel.pricePerNight))}${escapeHtml(t.perNight)}` : ''}
               ${hotel.rating ? ` · ★ ${hotel.rating.toFixed(1)}` : ''}
             </div>
-            <div class="map-tooltip-cta">Clique no pin para abrir a página do alojamento ↗</div>
+            <div class="map-tooltip-cta">${escapeHtml(t.mapTooltipCta)}</div>
           </div>
         </div>
       `;
@@ -131,7 +132,6 @@ export const LodgingMap: React.FC<Props> = ({
         className: 'fairtryp-map-tooltip',
       });
 
-      // Clicar no pin leva diretamente para a página do alojamento numa nova tab
       marker.on('click', () => {
         window.open(hotel.bookingUrl, '_blank', 'noopener,noreferrer');
       });
@@ -146,7 +146,6 @@ export const LodgingMap: React.FC<Props> = ({
       map.setView([geoOptions[0].lat, geoOptions[0].lon], 15);
     }
 
-    // Garante que os tiles se ajustam corretamente após o layout estabilizar
     const timer = setTimeout(() => {
       map.invalidateSize();
     }, 150);
@@ -157,9 +156,8 @@ export const LodgingMap: React.FC<Props> = ({
       mapRef.current = null;
       markersRef.current.clear();
     };
-  }, [city, options, centerLat, centerLon, selectedId, focusedId, cheapestPrice]);
+  }, [city, options, centerLat, centerLon, selectedId, focusedId, cheapestPrice, formatMoney, t]);
 
-  // Quando o utilizador clica em "Ver no mapa" num cartão, centra o mapa nesse pin e abre o tooltip
   useEffect(() => {
     if (!focusedId || !mapRef.current) return;
     const target = geoOptions.find((o) => o.id === focusedId);
@@ -177,31 +175,29 @@ export const LodgingMap: React.FC<Props> = ({
         <div>
           <h3>
             <MapPin size={18} color="#d46528" style={{ verticalAlign: '-3px', marginRight: '6px' }} />
-            Mapa dos alojamentos em {city}
+            {fmtTemplate(t.mapTitle, { city })}
           </h3>
           <p>
-            Cada pin mostra a localização real e o preço total da estadia.{' '}
-            <strong>Clique em qualquer pin para ir diretamente para a página do alojamento.</strong>
+            {t.mapSub} <strong>{t.mapClickHint}</strong>
           </p>
         </div>
         <div className="map-legend">
-          <span className="legend-dot cheapest" /> Mais barato
-          <span className="legend-dot selected" /> Selecionado
+          <span className="legend-dot cheapest" /> {t.cheapest}
+          <span className="legend-dot selected" /> {t.mapSelected}
         </div>
       </div>
 
       {geoOptions.length > 0 ? (
-        <div ref={containerRef} className="lodging-map-canvas" aria-label={`Mapa de alojamentos em ${city}`} />
+        <div ref={containerRef} className="lodging-map-canvas" aria-label={fmtTemplate(t.mapTitle, { city })} />
       ) : (
         <div className="empty" style={{ margin: '12px 0 0' }}>
-          As coordenadas exatas destes alojamentos não foram devolvidas pelas plataformas, mas pode abrir a localização de
-          cada um diretamente no Google Maps ou na página de reserva.
+          {t.mapNoCoords}
         </div>
       )}
 
       {geoOptions.length < options.length && geoOptions.length > 0 && (
         <div className="hint-text" style={{ marginTop: '10px' }}>
-          A mostrar {geoOptions.length} de {options.length} alojamentos com coordenadas GPS confirmadas.{' '}
+          {fmtTemplate(t.mapShowingPartial, { shown: geoOptions.length, total: options.length })}{' '}
           {options
             .filter((o) => o.lat == null || o.lon == null)
             .map((o) => (

@@ -1,7 +1,8 @@
 import { setRuntimeEnv } from '../server/env.js';
+import type { EmailDeliveryResult, EmailSender, OutgoingEmail } from '../server/mailer.js';
 import { handleApiRequest } from '../server/router.js';
 import { createD1Store } from './d1Store.js';
-import type { WorkerEnv } from './types.js';
+import type { WorkerEnv, WorkerExecutionContext } from './types.js';
 
 function corsHeaders(origin: string | null): Record<string, string> {
   const allowed =
@@ -19,8 +20,54 @@ function corsHeaders(origin: string | null): Record<string, string> {
   };
 }
 
+function createCloudflareEmailSender(env: WorkerEnv): EmailSender {
+  const primaryTo = env.SUPPORT_EMAIL_TO || 'support@fairtryp.com';
+  const fallbackTo = env.SUPPORT_EMAIL_FALLBACK || 'gf26231@gmail.com';
+
+  return {
+    async send(email: OutgoingEmail): Promise<EmailDeliveryResult> {
+      if (!env.EMAIL) {
+        return { delivered: false, error: 'Binding send_email (EMAIL) não configurado.' };
+      }
+
+      const sendTo = async (recipient: string, subjectPrefix = ''): Promise<EmailDeliveryResult> => {
+        const res = await env.EMAIL!.send({
+          from: { email: 'noreply@fairtryp.com', name: 'FairTryp' },
+          to: recipient,
+          replyTo: email.replyTo,
+          subject: `${subjectPrefix}${email.subject}`,
+          html: email.html,
+          text: email.text,
+          attachments: email.attachments,
+        });
+        return { delivered: true, recipient, messageId: res?.messageId };
+      };
+
+      try {
+        return await sendTo(email.to || primaryTo);
+      } catch (firstErr) {
+        // No plano Free do Cloudflare, Email Routing envia gratuitamente para endereços de destino verificados
+        // (ex.: gf26231@gmail.com, que é o destino de reencaminhamento de support@fairtryp.com).
+        const target = email.to || primaryTo;
+        if (fallbackTo && fallbackTo.toLowerCase() !== target.toLowerCase()) {
+          try {
+            return await sendTo(fallbackTo, `[${target}] `);
+          } catch (secondErr) {
+            const msg = secondErr instanceof Error ? secondErr.message : String(secondErr);
+            console.error('Cloudflare Email send failed (fallback):', msg);
+            return { delivered: false, error: msg };
+          }
+        }
+        const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        console.error('Cloudflare Email send failed:', msg);
+        return { delivered: false, error: msg };
+      }
+    },
+  };
+}
+
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(request: Request, env: WorkerEnv, ctx?: WorkerExecutionContext): Promise<Response> {
     setRuntimeEnv({
       SERPAPI_KEY: env.SERPAPI_KEY,
       GEMINI_API_KEY: env.GEMINI_API_KEY,
@@ -32,7 +79,6 @@ export default {
     const origin = request.headers.get('Origin');
 
     // Servir /api/* diretamente em TODOS os domínios (fairtryp.com, www.fairtryp.com e *.workers.dev)
-    // Nunca fazer redirect 301 em /api/* porque browsers bloqueiam redirects cross-origin em POST/fetch.
     if (url.pathname.startsWith('/api/')) {
       const headers = corsHeaders(origin);
 
@@ -69,6 +115,8 @@ export default {
           body,
           authHeader: request.headers.get('Authorization'),
           store: createD1Store(env.DB),
+          mailer: createCloudflareEmailSender(env),
+          waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
         });
 
         return new Response(JSON.stringify(result.body), {

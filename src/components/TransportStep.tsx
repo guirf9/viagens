@@ -11,6 +11,8 @@ import {
   Sparkles,
   Train,
 } from 'lucide-react';
+import { useI18n } from '../i18n';
+import { fmtTemplate } from '../i18n/translations';
 import type {
   TransportLegGroup,
   TransportMode,
@@ -18,16 +20,8 @@ import type {
   TransportSearchResult,
   TripQuery,
 } from '../types/trip';
-import { addDays, diffDays, formatDatePt } from '../utils/dates';
-import { SourceBanner, eur } from './shared';
-
-const MODE_LABEL: Record<TransportMode, string> = {
-  aviao: 'Avião',
-  autocarro: 'Autocarro',
-  comboio: 'Comboio',
-  ferry: 'Ferry',
-  outro: 'Outro',
-};
+import { addDays, diffDays } from '../utils/dates';
+import { SourceBanner } from './shared';
 
 const ModeIcon: React.FC<{ mode: TransportMode; size?: number }> = ({ mode, size = 18 }) => {
   if (mode === 'aviao') return <Plane size={size} />;
@@ -36,75 +30,6 @@ const ModeIcon: React.FC<{ mode: TransportMode; size?: number }> = ({ mode, size
   if (mode === 'ferry') return <Ship size={size} />;
   return <Navigation size={size} />;
 };
-
-const OptionCard: React.FC<{
-  opt: TransportOption;
-  selected: boolean;
-  cheapest: boolean;
-  cheapestInMode: boolean;
-  onSelect: () => void;
-}> = ({ opt, selected, cheapest, cheapestInMode, onSelect }) => (
-  <div
-    className={`option-card ${selected ? 'selected' : ''}`}
-    role="radio"
-    aria-checked={selected}
-    tabIndex={0}
-    onClick={onSelect}
-    onKeyDown={(e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        onSelect();
-      }
-    }}
-  >
-    <div className="option-main">
-      <div className={`mode-badge mode-${opt.mode}`}>
-        <ModeIcon mode={opt.mode} size={15} />
-        {MODE_LABEL[opt.mode]}
-      </div>
-      <div className="option-body">
-        <div className="option-title">
-          {opt.provider}
-          {cheapest ? (
-            <span className="pill pill-green">Mais barata</span>
-          ) : cheapestInMode ? (
-            <span className="pill pill-amber">Mais barata em {MODE_LABEL[opt.mode]}</span>
-          ) : null}
-        </div>
-        <div className="option-times">
-          <strong>{opt.departTime}</strong> {opt.from} <span className="arrow">→</span> <strong>{opt.arriveTime}</strong>{' '}
-          {opt.to}
-          {opt.arriveDate !== opt.date && <span className="pill pill-amber">chega a {formatDatePt(opt.arriveDate)}</span>}
-        </div>
-        <div className="option-meta">
-          {formatDatePt(opt.date)} · {opt.durationLabel} · {opt.stopsLabel}
-        </div>
-        {opt.notes && <div className="option-meta">{opt.notes}</div>}
-        <div className="option-links">
-          <a href={opt.bookingUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
-            Ir direto para {opt.provider} <ExternalLink size={12} />
-          </a>
-          {opt.compareUrl && (
-            <a href={opt.compareUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
-              Comparar no Google Voos <ExternalLink size={12} />
-            </a>
-          )}
-        </div>
-      </div>
-    </div>
-    <div className="option-price">
-      <div className="price-value">
-        {opt.approximate ? '~' : ''}
-        {eur(opt.priceTotal)}
-      </div>
-      <div className="price-sub">
-        total do grupo
-        {opt.pricePerPerson != null ? ` (${eur(opt.pricePerPerson)}/pessoa)` : ''}
-      </div>
-      <div className={`radio-dot ${selected ? 'on' : ''}`} />
-    </div>
-  </div>
-);
 
 interface Props {
   query: TripQuery;
@@ -125,10 +50,20 @@ export const TransportStep: React.FC<Props> = ({
   onBack,
   onContinue,
 }) => {
+  const { t, formatMoney, formatDate } = useI18n();
   const [modeFilter, setModeFilter] = useState<TransportMode | 'todos'>('todos');
   const [activeLegIdx, setActiveLegIdx] = useState(0);
 
-  const isMultiCity = result.legs.length > 2 || query.tripType === 'multicity';
+  const modeLabel: Record<TransportMode, string> = {
+    aviao: t.modeAviao,
+    autocarro: t.modeAutocarro,
+    comboio: t.modeComboio,
+    ferry: t.modeFerry,
+    outro: t.modeOutro,
+  };
+
+  const isOneWay = query.tripType === 'oneway' || result.legs.length === 1;
+  const isMultiCity = !isOneWay && (result.legs.length > 2 || query.tripType === 'multicity');
   const totalGuests = Math.max(1, query.adults + query.children);
 
   const modes = useMemo(
@@ -136,9 +71,28 @@ export const TransportStep: React.FC<Props> = ({
     [result.options]
   );
 
-  // Para ida e volta (2 etapas), calcula o melhor preço real por meio de transporte disponível
-  const roundTripModeSummaries = useMemo(() => {
-    if (isMultiCity || result.legs.length !== 2) return [];
+  // Resumo por meio de transporte para Ida e Volta OU Apenas Ida
+  const modeSummaries = useMemo(() => {
+    if (isMultiCity) return [];
+    if (isOneWay && result.legs[0]) {
+      const sorted = [...result.legs[0].options].sort((a, b) => a.priceTotal - b.priceTotal);
+      return modes
+        .map((m) => {
+          const bestOut = sorted.find((o) => o.mode === m) || null;
+          if (!bestOut) return null;
+          return {
+            mode: m,
+            bestOut,
+            bestIn: null as TransportOption | null,
+            totalPrice: bestOut.priceTotal,
+            pairNights: null as number | null,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null)
+        .sort((a, b) => a.totalPrice - b.totalPrice);
+    }
+
+    if (result.legs.length !== 2) return [];
     const allOut = [...result.legs[0].options].sort((a, b) => a.priceTotal - b.priceTotal);
     const allIn = [...result.legs[1].options].sort((a, b) => a.priceTotal - b.priceTotal);
     return modes
@@ -175,15 +129,14 @@ export const TransportStep: React.FC<Props> = ({
           bestIn = mIns[0];
         }
 
-        const roundTrip = (bestOut?.priceTotal ?? 0) + (bestIn?.priceTotal ?? 0);
+        const totalPrice = (bestOut?.priceTotal ?? 0) + (bestIn?.priceTotal ?? 0);
         const pairNights = bestOut && bestIn ? diffDays(bestOut.arriveDate, bestIn.date) : null;
-        return { mode: m, bestOut, bestIn, roundTrip, pairNights };
+        return { mode: m, bestOut, bestIn, totalPrice, pairNights };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
-      .sort((a, b) => a.roundTrip - b.roundTrip);
-  }, [isMultiCity, result.legs, modes, result.nights]);
+      .sort((a, b) => a.totalPrice - b.totalPrice);
+  }, [isMultiCity, isOneWay, result.legs, modes, result.nights]);
 
-  // Seleciona automaticamente o mais barato em todas as etapas (respeitando datas válidas)
   const handleSelectCheapestAll = () => {
     const next: Record<number, TransportOption> = {};
     for (const leg of result.legs) {
@@ -193,7 +146,7 @@ export const TransportStep: React.FC<Props> = ({
         next[0] = sorted[0];
       } else {
         const prev = next[leg.legIndex - 1];
-        if (!isMultiCity && query.dateMode === 'flexible' && prev) {
+        if (!isMultiCity && !isOneWay && query.dateMode === 'flexible' && prev) {
           const target = addDays(prev.date, result.nights);
           const exact = sorted.find((o) => o.date === target && diffDays(prev.arriveDate, o.date) >= 1);
           next[leg.legIndex] = exact || sorted.find((o) => diffDays(prev.arriveDate, o.date) >= 1) || sorted[0];
@@ -207,10 +160,9 @@ export const TransportStep: React.FC<Props> = ({
     onSelectAll(next);
   };
 
-  // Opções de uma etapa SEMPRE estritamente ordenadas por preço crescente
   const getLegOptions = (leg: TransportLegGroup): TransportOption[] => {
     let base = [...leg.options].sort((a, b) => a.priceTotal - b.priceTotal);
-    if (!isMultiCity && leg.legIndex === 1 && query.dateMode === 'flexible' && selectedByLeg[0]) {
+    if (!isMultiCity && !isOneWay && leg.legIndex === 1 && query.dateMode === 'flexible' && selectedByLeg[0]) {
       const target = addDays(selectedByLeg[0].date, result.nights);
       const matching = base.filter((o) => o.date === target);
       if (matching.length > 0) base = matching;
@@ -221,25 +173,23 @@ export const TransportStep: React.FC<Props> = ({
     return base;
   };
 
-  // Permite adicionar manualmente um transporte numa etapa sem tarifas automáticas (multidestino)
   const makeManualLegFallback = (leg: TransportLegGroup): TransportOption => ({
     id: `manual-leg-${leg.legIndex}`,
     legIndex: leg.legIndex,
     direction: leg.direction,
     mode: 'outro',
-    provider: 'Reserva externa (link direto)',
+    provider: 'Reserva externa',
     from: leg.from,
     to: leg.to,
     date: leg.targetDate,
     departTime: '10:00',
     arriveDate: leg.targetDate,
     arriveTime: '13:00',
-    durationLabel: 'Conforme reserva',
-    stopsLabel: 'Externo',
+    durationLabel: '—',
+    stopsLabel: '—',
     priceTotal: 0,
     pricePerPerson: 0,
     approximate: false,
-    notes: 'Use um dos links diretos acima para reservar esta etapa e continuar para o alojamento e guia PDF.',
     bookingUrl: leg.extraOperators[0]?.url || 'https://www.omio.pt/',
   });
 
@@ -250,21 +200,24 @@ export const TransportStep: React.FC<Props> = ({
   const allLegsSelected = selectedList.length === result.legs.length;
 
   const sequenceError = useMemo(() => {
+    if (isOneWay) return null;
     for (let i = 0; i < result.legs.length - 1; i++) {
       const a = selectedByLeg[i];
       const b = selectedByLeg[i + 1];
       if (a && b && diffDays(a.arriveDate, b.date) < 1) {
-        return `A etapa ${i + 2} (${result.legs[i + 1].from} → ${result.legs[i + 1].to}) tem de partir pelo menos 1 noite depois da chegada da etapa ${i + 1}.`;
+        return `${t.stageWord} ${i + 2} (${result.legs[i + 1].from} → ${result.legs[i + 1].to}) ≥ 1 ${t.nightSingular} after ${t.stageWord} ${i + 1}.`;
       }
     }
     return null;
-  }, [result.legs, selectedByLeg]);
+  }, [isOneWay, result.legs, selectedByLeg, t]);
 
   const totalPrice = selectedList.reduce((s, o) => s + o.priceTotal, 0);
 
   const routeTitle = isMultiCity
     ? `${query.origin} → ${query.stops.map((s) => s.city).join(' → ')} → ${query.origin}`
-    : `${query.origin} ↔ ${query.destination}`;
+    : isOneWay
+      ? `${query.origin} → ${query.destination}`
+      : `${query.origin} ↔ ${query.destination}`;
 
   const renderLegColumn = (leg: TransportLegGroup) => {
     const opts = getLegOptions(leg);
@@ -274,26 +227,29 @@ export const TransportStep: React.FC<Props> = ({
       if (!cheapestByMode.has(o.mode)) cheapestByMode.set(o.mode, o.priceTotal);
     }
     const sel = selectedByLeg[leg.legIndex];
-    const waitingFlexibleOut = !isMultiCity && leg.legIndex === 1 && query.dateMode === 'flexible' && !selectedByLeg[0];
+    const waitingFlexibleOut =
+      !isMultiCity && !isOneWay && leg.legIndex === 1 && query.dateMode === 'flexible' && !selectedByLeg[0];
 
     return (
       <section key={leg.legIndex}>
         <h3 className="list-title">
           {leg.label}{' '}
           <span>
-            {leg.from} → {leg.to} · {formatDatePt(leg.targetDate)}
+            {leg.from} → {leg.to} · {formatDate(leg.targetDate)}
           </span>
         </h3>
         {waitingFlexibleOut ? (
-          <p className="empty">
-            Escolha primeiro a ida: a volta mostra automaticamente os dias com {result.nights} noites de estadia.
-          </p>
+          <p className="empty">{fmtTemplate(t.waitFlexibleOut, { n: result.nights })}</p>
         ) : opts.length === 0 ? (
           <div className="empty">
             <p style={{ margin: '0 0 10px' }}>
               {leg.options.length === 0
-                ? `Sem tarifas automáticas encontradas nesta etapa (${leg.from} → ${leg.to}) para ${formatDatePt(leg.targetDate)}.`
-                : 'Sem opções para o filtro de meio de transporte escolhido.'}
+                ? fmtTemplate(t.noAutoFares, {
+                    from: leg.from,
+                    to: leg.to,
+                    date: formatDate(leg.targetDate),
+                  })
+                : t.noOptionsFilter}
             </p>
             {leg.extraOperators.length > 0 && (
               <div className="chip-row" style={{ marginBottom: '10px' }}>
@@ -318,29 +274,101 @@ export const TransportStep: React.FC<Props> = ({
                 style={{ padding: '7px 12px', fontSize: '0.8rem' }}
                 onClick={() => onSelectLeg(leg.legIndex, makeManualLegFallback(leg))}
               >
-                {sel?.id === `manual-leg-${leg.legIndex}`
-                  ? '✓ Etapa marcada como reserva externa'
-                  : 'Vou reservar esta etapa à parte (continuar para alojamento)'}
+                {sel?.id === `manual-leg-${leg.legIndex}` ? t.bookedExternalDone : t.bookExternalBtn}
               </button>
             )}
           </div>
         ) : (
-          <div className="option-list" role="radiogroup" aria-label={`Opções ${leg.label}`}>
-            {opts.map((o) => (
-              <OptionCard
-                key={o.id}
-                opt={o}
-                selected={sel?.id === o.id}
-                cheapest={o.priceTotal === cheapestPrice}
-                cheapestInMode={o.priceTotal === cheapestByMode.get(o.mode)}
-                onSelect={() => {
-                  onSelectLeg(leg.legIndex, o);
-                  if (isMultiCity && leg.legIndex + 1 < result.legs.length && !selectedByLeg[leg.legIndex + 1]) {
-                    setActiveLegIdx(leg.legIndex + 1);
-                  }
-                }}
-              />
-            ))}
+          <div className="option-list" role="radiogroup" aria-label={leg.label}>
+            {opts.map((o) => {
+              const selected = sel?.id === o.id;
+              const cheapest = o.priceTotal === cheapestPrice;
+              const cheapestInMode = o.priceTotal === cheapestByMode.get(o.mode);
+              return (
+                <div
+                  key={o.id}
+                  className={`option-card ${selected ? 'selected' : ''}`}
+                  role="radio"
+                  aria-checked={selected}
+                  tabIndex={0}
+                  onClick={() => {
+                    onSelectLeg(leg.legIndex, o);
+                    if (isMultiCity && leg.legIndex + 1 < result.legs.length && !selectedByLeg[leg.legIndex + 1]) {
+                      setActiveLegIdx(leg.legIndex + 1);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectLeg(leg.legIndex, o);
+                    }
+                  }}
+                >
+                  <div className="option-main">
+                    <div className={`mode-badge mode-${o.mode}`}>
+                      <ModeIcon mode={o.mode} size={15} />
+                      {modeLabel[o.mode]}
+                    </div>
+                    <div className="option-body">
+                      <div className="option-title">
+                        {o.provider}
+                        {cheapest ? (
+                          <span className="pill pill-green">{t.cheapest}</span>
+                        ) : cheapestInMode ? (
+                          <span className="pill pill-amber">
+                            {fmtTemplate(t.cheapestInMode, { mode: modeLabel[o.mode] })}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="option-times">
+                        <strong>{o.departTime}</strong> {o.from} <span className="arrow">→</span>{' '}
+                        <strong>{o.arriveTime}</strong> {o.to}
+                        {o.arriveDate !== o.date && (
+                          <span className="pill pill-amber">
+                            {t.arrivesOn} {formatDate(o.arriveDate)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="option-meta">
+                        {formatDate(o.date)} · {o.durationLabel} · {o.stopsLabel}
+                      </div>
+                      {o.notes && <div className="option-meta">{o.notes}</div>}
+                      <div className="option-links">
+                        <a
+                          href={o.bookingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {t.goDirectTo} {o.provider} <ExternalLink size={12} />
+                        </a>
+                        {o.compareUrl && (
+                          <a
+                            href={o.compareUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {t.compareGoogleFlights} <ExternalLink size={12} />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="option-price">
+                    <div className="price-value">
+                      {o.approximate ? '~' : ''}
+                      {formatMoney(o.priceTotal)}
+                    </div>
+                    <div className="price-sub">
+                      {t.groupTotal}
+                      {o.pricePerPerson != null ? ` (${formatMoney(o.pricePerPerson)}${t.perPerson})` : ''}
+                    </div>
+                    <div className={`radio-dot ${selected ? 'on' : ''}`} />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
@@ -352,22 +380,24 @@ export const TransportStep: React.FC<Props> = ({
   return (
     <div className="step-panel">
       <div className="step-heading">
-        <h2>Transportes: {routeTitle}</h2>
+        <h2>
+          {t.transportsHeading}: {routeTitle}
+        </h2>
         <p>
-          Todas as operadoras disponíveis ordenadas por <strong>preço crescente</strong> (do mais barato para o mais caro).{' '}
           {isMultiCity
-            ? `Escolha 1 transporte em cada uma das ${result.legs.length} etapas.`
-            : 'Escolha uma ida e uma volta.'}
+            ? fmtTemplate(t.transportsSubMulticity, { n: result.legs.length })
+            : isOneWay
+              ? t.transportsSubOneway
+              : t.transportsSubRoundtrip}
         </p>
       </div>
 
       <SourceBanner meta={result} />
 
-      {/* Resumo por meio de transporte em Ida e Volta */}
-      {!isMultiCity && roundTripModeSummaries.length > 0 && (
+      {!isMultiCity && modeSummaries.length > 0 && (
         <div className="card" style={{ padding: '16px 20px', boxShadow: 'var(--shadow-sm)' }}>
           <div style={{ fontWeight: 700, fontSize: '0.92rem', marginBottom: '10px' }}>
-            Melhor preço real por meio de transporte disponível (ida + volta)
+            {isOneWay ? t.bestPriceByModeOneway : t.bestPriceByMode}
           </div>
           <div
             style={{
@@ -376,19 +406,21 @@ export const TransportStep: React.FC<Props> = ({
               gap: '10px',
             }}
           >
-            {roundTripModeSummaries.map((s, idx) => {
-              const isModeSelected = Boolean(
-                selectedByLeg[0] &&
-                  selectedByLeg[1] &&
-                  selectedByLeg[0].id === s.bestOut?.id &&
-                  selectedByLeg[1].id === s.bestIn?.id
-              );
+            {modeSummaries.map((s, idx) => {
+              const isModeSelected = isOneWay
+                ? Boolean(selectedByLeg[0] && selectedByLeg[0].id === s.bestOut?.id)
+                : Boolean(
+                    selectedByLeg[0] &&
+                      selectedByLeg[1] &&
+                      selectedByLeg[0].id === s.bestOut?.id &&
+                      selectedByLeg[1].id === s.bestIn?.id
+                  );
               return (
                 <div
                   key={s.mode}
                   style={{
                     border: isModeSelected
-                      ? '2px solid #112233'
+                      ? '2px solid #0f2440'
                       : idx === 0
                         ? '1.5px solid #1c7c54'
                         : '1px solid #e3dcd0',
@@ -403,30 +435,37 @@ export const TransportStep: React.FC<Props> = ({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                     <span className={`mode-badge mode-${s.mode}`}>
                       <ModeIcon mode={s.mode} size={15} />
-                      {MODE_LABEL[s.mode]}
+                      {modeLabel[s.mode]}
                     </span>
-                    {idx === 0 && <span className="pill pill-green">Mais barato</span>}
+                    {idx === 0 && <span className="pill pill-green">{t.cheapest}</span>}
                   </div>
                   <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>
-                    {eur(s.roundTrip)}{' '}
+                    {formatMoney(s.totalPrice)}{' '}
                     <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#516170' }}>
-                      ({eur(Math.round((s.roundTrip / totalGuests) * 100) / 100)}/pessoa)
+                      ({formatMoney(Math.round((s.totalPrice / totalGuests) * 100) / 100)}
+                      {t.perPerson})
                     </span>
                   </div>
                   <div style={{ fontSize: '0.78rem', color: '#516170' }}>
                     {s.bestOut?.provider || s.bestIn?.provider} · {s.bestOut?.durationLabel || s.bestIn?.durationLabel}
-                    {s.pairNights != null ? ` · ${s.pairNights} ${s.pairNights === 1 ? 'noite' : 'noites'}` : ''}
+                    {s.pairNights != null
+                      ? ` · ${s.pairNights} ${s.pairNights === 1 ? t.nightSingular : t.nightPlural}`
+                      : ''}
                   </div>
-                  {s.bestOut && s.bestIn && (
+                  {s.bestOut && (isOneWay || s.bestIn) && (
                     <button
                       type="button"
                       className={isModeSelected ? 'btn btn-primary' : 'btn btn-secondary'}
                       style={{ marginTop: 'auto', padding: '7px 10px', fontSize: '0.78rem' }}
-                      onClick={() => onSelectAll({ 0: s.bestOut!, 1: s.bestIn! })}
+                      onClick={() =>
+                        isOneWay
+                          ? onSelectAll({ 0: s.bestOut! })
+                          : onSelectAll({ 0: s.bestOut!, 1: s.bestIn! })
+                      }
                     >
                       {isModeSelected
-                        ? `✓ ${MODE_LABEL[s.mode]} selecionado`
-                        : `Selecionar ${MODE_LABEL[s.mode].toLowerCase()} mais barato`}
+                        ? fmtTemplate(t.selectedMode, { mode: modeLabel[s.mode] })
+                        : fmtTemplate(t.selectCheapestMode, { mode: modeLabel[s.mode].toLowerCase() })}
                     </button>
                   )}
                 </div>
@@ -436,16 +475,24 @@ export const TransportStep: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Barra rápida + Separadores de Etapas em Multidestino */}
       {isMultiCity && (
         <div className="card" style={{ padding: '16px 20px', boxShadow: 'var(--shadow-sm)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '10px',
+              marginBottom: '12px',
+            }}
+          >
             <div>
               <strong style={{ fontSize: '0.95rem' }}>
-                Etapas da viagem ({selectedList.length}/{result.legs.length} escolhidas)
+                {fmtTemplate(t.stagesTitle, { done: selectedList.length, total: result.legs.length })}
               </strong>
               <div className="hint-text" style={{ margin: '2px 0 0' }}>
-                Escolha a opção mais conveniente em cada percurso ou selecione automaticamente a mais barata em todas.
+                {t.stagesHint}
               </div>
             </div>
             <button
@@ -454,7 +501,7 @@ export const TransportStep: React.FC<Props> = ({
               style={{ padding: '8px 14px', fontSize: '0.83rem' }}
               onClick={handleSelectCheapestAll}
             >
-              <Sparkles size={15} /> Selecionar mais barata em todas as etapas
+              <Sparkles size={15} /> {t.selectCheapestAll}
             </button>
           </div>
           <div className="leg-tabs" role="tablist">
@@ -472,15 +519,18 @@ export const TransportStep: React.FC<Props> = ({
                 >
                   <span className="leg-tab-head">
                     <strong>
-                      {sel ? <Check size={13} style={{ verticalAlign: '-2px' }} /> : null} Etapa {leg.legIndex + 1}
+                      {sel ? <Check size={13} style={{ verticalAlign: '-2px' }} /> : null} {t.stageWord}{' '}
+                      {leg.legIndex + 1}
                     </strong>
-                    <span className="leg-tab-date">{formatDatePt(leg.targetDate)}</span>
+                    <span className="leg-tab-date">{formatDate(leg.targetDate)}</span>
                   </span>
                   <span className="leg-tab-route">
                     {leg.from} → {leg.to}
                   </span>
                   <span className="leg-tab-price">
-                    {sel ? `${sel.provider.split(' ')[0]} · ${eur(sel.priceTotal)}` : `${leg.options.length} opções`}
+                    {sel
+                      ? `${sel.provider.split(' ')[0]} · ${formatMoney(sel.priceTotal)}`
+                      : fmtTemplate(t.optionsCount, { n: leg.options.length })}
                   </span>
                 </button>
               );
@@ -492,7 +542,7 @@ export const TransportStep: React.FC<Props> = ({
       {result.extraOperators && result.extraOperators.length > 0 && (
         <div className="action-bar top" style={{ marginBottom: 0 }}>
           <span className="hint-text" style={{ fontWeight: 600 }}>
-            Consultar também outras operadoras nesta rota:
+            {t.otherOperators}
           </span>
           {result.extraOperators.map((op) => (
             <a
@@ -515,7 +565,7 @@ export const TransportStep: React.FC<Props> = ({
           className={`chip ${modeFilter === 'todos' ? 'chip-active' : ''}`}
           onClick={() => setModeFilter('todos')}
         >
-          Todos os meios (preço crescente)
+          {t.allModesAscending}
         </button>
         {modes.map((m) => (
           <button
@@ -524,13 +574,15 @@ export const TransportStep: React.FC<Props> = ({
             className={`chip ${modeFilter === m ? 'chip-active' : ''}`}
             onClick={() => setModeFilter(m)}
           >
-            {MODE_LABEL[m]}
+            {modeLabel[m]}
           </button>
         ))}
       </div>
 
       {isMultiCity ? (
         currentMultiLeg ? renderLegColumn(currentMultiLeg) : null
+      ) : isOneWay ? (
+        <div>{renderLegColumn(result.legs[0])}</div>
       ) : (
         <div className="two-col">{result.legs.map((leg) => renderLegColumn(leg))}</div>
       )}
@@ -539,17 +591,21 @@ export const TransportStep: React.FC<Props> = ({
 
       <div className="action-bar sticky-bar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>
-          <ArrowLeft size={16} /> Alterar viagem
+          <ArrowLeft size={16} /> {t.changeTrip}
         </button>
         <div className="action-summary">
           {allLegsSelected ? (
             <span>
-              Total transportes ({selectedList.length} {selectedList.length === 1 ? 'etapa' : 'etapas'}):{' '}
-              <strong>{eur(totalPrice)}</strong>
+              {t.transportsTotal}: <strong>{formatMoney(totalPrice)}</strong>
             </span>
+          ) : isOneWay ? (
+            <span>{t.chooseOutboundToContinue}</span>
           ) : (
             <span>
-              Escolhidas {selectedList.length} de {result.legs.length} etapas para continuar
+              {fmtTemplate(t.chooseStagesToContinue, {
+                done: selectedList.length,
+                total: result.legs.length,
+              })}
             </span>
           )}
         </div>
@@ -559,7 +615,7 @@ export const TransportStep: React.FC<Props> = ({
           disabled={!allLegsSelected || Boolean(sequenceError)}
           onClick={onContinue}
         >
-          Procurar alojamento <ArrowRight size={16} />
+          {t.searchLodgingBtn} <ArrowRight size={16} />
         </button>
       </div>
     </div>

@@ -3,14 +3,16 @@ import express from 'express';
 import cors from 'cors';
 import { handleApiRequest } from './router.js';
 import { localStore } from './localStore.js';
+import { createConsoleEmailSender } from './mailer.js';
 import { serpApiConfigured } from './serpapi.js';
 import { geminiConfigured } from './gemini.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
+const localMailer = createConsoleEmailSender();
 
 app.use(cors());
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '12mb' }));
 
 app.all('/api/*', async (req, res) => {
   try {
@@ -20,6 +22,7 @@ app.all('/api/*', async (req, res) => {
       body: req.body,
       authHeader: req.headers.authorization,
       store: localStore,
+      mailer: localMailer,
     });
     res.status(result.status).json(result.body);
   } catch (err) {

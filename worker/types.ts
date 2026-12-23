@@ -13,9 +13,43 @@ export interface AssetsFetcher {
   fetch(input: Request | string): Promise<Response>;
 }
 
+export interface CfEmailAddress {
+  email: string;
+  name: string;
+}
+
+export interface CfEmailAttachment {
+  content: string;
+  filename: string;
+  type: string;
+  disposition: 'attachment' | 'inline';
+}
+
+export interface CfEmailMessageBuilder {
+  to: string | CfEmailAddress | Array<string | CfEmailAddress>;
+  from: string | CfEmailAddress;
+  replyTo?: string | CfEmailAddress;
+  subject: string;
+  html?: string;
+  text?: string;
+  attachments?: CfEmailAttachment[];
+  headers?: Record<string, string>;
+}
+
+export interface SendEmailBinding {
+  send(message: CfEmailMessageBuilder): Promise<{ messageId?: string }>;
+}
+
+export interface WorkerExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
 export interface WorkerEnv {
   DB: D1Database;
   ASSETS?: AssetsFetcher;
+  EMAIL?: SendEmailBinding;
+  SUPPORT_EMAIL_TO?: string;
+  SUPPORT_EMAIL_FALLBACK?: string;
   SERPAPI_KEY?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;

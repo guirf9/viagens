@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { Lock, Mail, User, X } from 'lucide-react';
+import { Check, Circle, Lock, Mail, ShieldCheck, User, X } from 'lucide-react';
 import { loginUser, registerUser } from '../api';
+import { useI18n } from '../i18n';
 import type { AuthUser } from '../types/trip';
+import { evaluatePasswordRules, isValidDisplayName, isValidEmail } from '../utils/validation';
 
 interface Props {
   initialMode: 'login' | 'register';
@@ -16,21 +18,56 @@ export const AuthModal: React.FC<Props> = ({
   onClose,
   onAuthenticated,
 }) => {
+  const { t, lang } = useI18n();
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [showTermsBox, setShowTermsBox] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const pwRules = evaluatePasswordRules(password);
+  const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
+  const canRegister =
+    isValidDisplayName(name) &&
+    isValidEmail(email) &&
+    pwRules.allValid &&
+    passwordsMatch &&
+    acceptedTerms;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (mode === 'register') {
+      if (!pwRules.allValid) {
+        setError(t.rulesHeading);
+        return;
+      }
+      if (!passwordsMatch) {
+        setError(t.rulePasswordsMismatch);
+        return;
+      }
+      if (!acceptedTerms) {
+        setError(t.ruleAcceptTerms);
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       const res =
         mode === 'register'
-          ? await registerUser({ name: name.trim(), email: email.trim(), password })
+          ? await registerUser({
+              name: name.trim(),
+              email: email.trim(),
+              password,
+              acceptedTerms,
+              lang,
+            })
           : await loginUser({ email: email.trim(), password });
       onAuthenticated(res.user);
     } catch (err) {
@@ -40,12 +77,19 @@ export const AuthModal: React.FC<Props> = ({
     }
   };
 
+  const renderRule = (ok: boolean, label: string) => (
+    <li className={`rule-item ${ok ? 'ok' : ''}`}>
+      {ok ? <Check size={13} /> : <Circle size={11} />}
+      <span>{label}</span>
+    </li>
+  );
+
   return (
     <div
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label={mode === 'login' ? 'Iniciar sessão na FairTryp' : 'Criar conta na FairTryp'}
+      aria-label={mode === 'login' ? t.authWelcomeBack : t.authCreateTitle}
       onClick={onClose}
     >
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
@@ -58,11 +102,8 @@ export const AuthModal: React.FC<Props> = ({
                 <span className="brand-tryp">Tryp</span>
               </span>
             </div>
-            <h2>{mode === 'login' ? 'Bem-vindo de volta' : 'Criar conta FairTryp'}</h2>
-            <p>
-              {contextMessage ||
-                'Guarde viagens completas (transportes, alojamentos e guia PDF) nos favoritos do seu perfil.'}
-            </p>
+            <h2>{mode === 'login' ? t.authWelcomeBack : t.authCreateTitle}</h2>
+            <p>{contextMessage || t.authDefaultSub}</p>
           </div>
           <button type="button" className="modal-close" aria-label="Fechar" onClick={onClose}>
             <X size={18} />
@@ -79,7 +120,7 @@ export const AuthModal: React.FC<Props> = ({
               setError(null);
             }}
           >
-            Entrar
+            {t.authLoginTab}
           </button>
           <button
             type="button"
@@ -90,7 +131,7 @@ export const AuthModal: React.FC<Props> = ({
               setError(null);
             }}
           >
-            Registar
+            {t.authRegisterTab}
           </button>
         </div>
 
@@ -100,12 +141,12 @@ export const AuthModal: React.FC<Props> = ({
           </div>
         )}
 
-        <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
           {mode === 'register' && (
             <div className="field">
               <label htmlFor="auth-name">
                 <User size={13} style={{ verticalAlign: '-2px', marginRight: '4px' }} />
-                Nome
+                {t.authNameLabel}
               </label>
               <input
                 id="auth-name"
@@ -113,6 +154,7 @@ export const AuthModal: React.FC<Props> = ({
                 type="text"
                 required
                 minLength={2}
+                maxLength={80}
                 placeholder="Ex: Guilherme Ferreira"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -123,7 +165,7 @@ export const AuthModal: React.FC<Props> = ({
           <div className="field">
             <label htmlFor="auth-email">
               <Mail size={13} style={{ verticalAlign: '-2px', marginRight: '4px' }} />
-              Email
+              {t.authEmailLabel}
             </label>
             <input
               id="auth-email"
@@ -140,27 +182,93 @@ export const AuthModal: React.FC<Props> = ({
           <div className="field">
             <label htmlFor="auth-password">
               <Lock size={13} style={{ verticalAlign: '-2px', marginRight: '4px' }} />
-              Palavra-passe
+              {t.authPasswordLabel}
             </label>
             <input
               id="auth-password"
               className="input"
               type="password"
               required
-              minLength={6}
+              minLength={mode === 'register' ? 8 : 6}
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              placeholder="Mínimo 6 caracteres"
+              placeholder={t.authPasswordPlaceholder}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
 
-          <button type="submit" className="btn btn-primary" disabled={submitting} style={{ marginTop: '6px' }}>
+          {mode === 'register' && (
+            <>
+              <div className="rules-box">
+                <div className="rules-head">
+                  <ShieldCheck size={14} color="#0f2440" /> {t.rulesHeading}
+                </div>
+                <ul className="rules-list">
+                  {renderRule(pwRules.minLength, t.ruleMin8)}
+                  {renderRule(pwRules.hasUpper, t.ruleUpper)}
+                  {renderRule(pwRules.hasLower, t.ruleLower)}
+                  {renderRule(pwRules.hasNumber, t.ruleNumber)}
+                  {renderRule(pwRules.hasSpecial, t.ruleSpecial)}
+                </ul>
+              </div>
+
+              <div className="field">
+                <label htmlFor="auth-password-confirm">
+                  <Lock size={13} style={{ verticalAlign: '-2px', marginRight: '4px' }} />
+                  {t.authConfirmPasswordLabel}
+                </label>
+                <input
+                  id="auth-password-confirm"
+                  className="input"
+                  type="password"
+                  required
+                  autoComplete="new-password"
+                  placeholder={t.authConfirmPlaceholder}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+                {confirmPassword.length > 0 && (
+                  <div className={`match-hint ${passwordsMatch ? 'ok' : 'bad'}`}>
+                    {passwordsMatch ? `✓ ${t.rulePasswordsMatch}` : `✕ ${t.rulePasswordsMismatch}`}
+                  </div>
+                )}
+              </div>
+
+              <div className="terms-check-wrap">
+                <label className="terms-check-label">
+                  <input
+                    type="checkbox"
+                    checked={acceptedTerms}
+                    onChange={(e) => setAcceptedTerms(e.target.checked)}
+                    required
+                  />
+                  <span>
+                    {t.ruleAcceptTerms}{' '}
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => setShowTermsBox((v) => !v)}
+                    >
+                      ({showTermsBox ? t.ruleHideTerms : t.ruleViewTerms})
+                    </button>
+                  </span>
+                </label>
+                {showTermsBox && <div className="terms-summary">{t.termsBody}</div>}
+              </div>
+            </>
+          )}
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={submitting || (mode === 'register' && !canRegister)}
+            style={{ marginTop: '4px' }}
+          >
             {submitting
-              ? 'A processar…'
+              ? t.authProcessing
               : mode === 'login'
-                ? 'Entrar na minha conta'
-                : 'Criar conta gratuita'}
+                ? t.authLoginBtn
+                : t.authRegisterBtn}
           </button>
         </form>
       </div>

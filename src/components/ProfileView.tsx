@@ -10,10 +10,9 @@ import {
   Plane,
   Trash2,
 } from 'lucide-react';
+import { useI18n } from '../i18n';
 import type { AuthUser, SavedFavoriteTrip } from '../types/trip';
-import { formatDatePt } from '../utils/dates';
 import { downloadGuidePdf } from '../utils/guidePdf';
-import { eur } from './shared';
 
 interface Props {
   user: AuthUser;
@@ -34,6 +33,7 @@ export const ProfileView: React.FC<Props> = ({
   onBackToPlanner,
   onLogout,
 }) => {
+  const { t, lang, formatMoney, formatDate } = useI18n();
   const initials = user.name
     .split(/\s+/)
     .slice(0, 2)
@@ -53,46 +53,43 @@ export const ProfileView: React.FC<Props> = ({
             <div className="chip-row" style={{ marginTop: '6px' }}>
               <span className="pill pill-green">
                 <Heart size={11} style={{ verticalAlign: '-1px', marginRight: '3px' }} />
-                {favorites.length} {favorites.length === 1 ? 'viagem guardada' : 'viagens guardadas'}
+                {favorites.length} {favorites.length === 1 ? t.savedTripSingular : t.savedTripPlural}
               </span>
             </div>
           </div>
         </div>
         <div className="profile-header-actions">
           <button type="button" className="btn btn-secondary" onClick={onBackToPlanner}>
-            <ArrowLeft size={16} /> Voltar ao planeador
+            <ArrowLeft size={16} /> {t.backToPlanner}
           </button>
           <button type="button" className="btn btn-secondary" onClick={onLogout}>
-            <LogOut size={16} /> Sair
+            <LogOut size={16} /> {t.navLogout}
           </button>
         </div>
       </div>
 
       <div className="step-heading">
-        <h2>As suas viagens favoritas</h2>
-        <p>
-          Cada viagem guardada conserva os transportes escolhidos, os alojamentos com links diretos e o guia completo em PDF.
-        </p>
+        <h2>{t.yourFavoritesTitle}</h2>
+        <p>{t.yourFavoritesSub}</p>
       </div>
 
       {loadingFavorites ? (
         <div className="card loading-panel">
           <div className="spinner" />
           <div>
-            <strong>A carregar favoritos…</strong>
-            <p>A obter as suas viagens guardadas.</p>
+            <strong>{t.loadingFavorites}</strong>
+            <p>{t.loadingFavoritesSub}</p>
           </div>
         </div>
       ) : favorites.length === 0 ? (
         <div className="card summary-card" style={{ textAlign: 'center', padding: '36px 24px' }}>
           <img src="/logo-mark.png" alt="FairTryp" style={{ width: '54px', height: '54px', marginBottom: '10px' }} />
-          <h3 style={{ marginBottom: '6px' }}>Ainda não tem viagens guardadas</h3>
+          <h3 style={{ marginBottom: '6px' }}>{t.noFavoritesTitle}</h3>
           <p className="hint-text" style={{ maxWidth: '460px', margin: '0 auto 18px' }}>
-            Pesquise os seus transportes e alojamentos no planeador FairTryp, gere o guia em PDF e clique em{' '}
-            <strong>Guardar nos favoritos</strong> para manter tudo organizado aqui.
+            {t.noFavoritesSub}
           </p>
           <button type="button" className="btn btn-primary" onClick={onBackToPlanner}>
-            Planear primeira viagem
+            {t.planFirstTrip}
           </button>
         </div>
       ) : (
@@ -104,29 +101,29 @@ export const ProfileView: React.FC<Props> = ({
                   <div className="favorite-title">{fav.title}</div>
                   <div className="favorite-route">{fav.routeLabel}</div>
                   <div className="option-meta">
-                    {fav.datesLabel} · Guardada a {formatDatePt(fav.createdAt.slice(0, 10))}
+                    {fav.datesLabel} · {t.savedOn} {formatDate(fav.createdAt.slice(0, 10))}
                   </div>
                 </div>
                 <div className="favorite-price-box">
-                  <div className="price-value">{eur(fav.totalPrice)}</div>
-                  <div className="price-sub">total estimado</div>
+                  <div className="price-value">{formatMoney(fav.totalPrice)}</div>
+                  <div className="price-sub">{t.estimatedTotal}</div>
                 </div>
               </div>
 
               <div className="favorite-sections">
                 <div className="favorite-subblock">
                   <div className="favorite-subhead">
-                    <Plane size={14} color="#1c5d99" /> Transportes ({fav.selectedTransports.length})
+                    <Plane size={14} color="#1c5d99" /> {t.transportsWord} ({fav.selectedTransports.length})
                   </div>
                   <ul>
-                    {fav.selectedTransports.map((t) => (
-                      <li key={t.id}>
+                    {fav.selectedTransports.map((tr) => (
+                      <li key={tr.id}>
                         <span>
-                          <strong>{t.provider}</strong> · {t.from} → {t.to} ({formatDatePt(t.date)} {t.departTime}→
-                          {t.arriveTime}) · <strong>{eur(t.priceTotal)}</strong>
+                          <strong>{tr.provider}</strong> · {tr.from} → {tr.to} ({formatDate(tr.date)} {tr.departTime}→
+                          {tr.arriveTime}) · <strong>{formatMoney(tr.priceTotal)}</strong>
                         </span>
-                        <a href={t.bookingUrl} target="_blank" rel="noopener noreferrer">
-                          Reservar <ExternalLink size={11} />
+                        <a href={tr.bookingUrl} target="_blank" rel="noopener noreferrer">
+                          {t.bookLink} <ExternalLink size={11} />
                         </a>
                       </li>
                     ))}
@@ -135,7 +132,7 @@ export const ProfileView: React.FC<Props> = ({
 
                 <div className="favorite-subblock">
                   <div className="favorite-subhead">
-                    <Building2 size={14} color="#1c7c54" /> Alojamentos ({fav.selectedLodgings.length})
+                    <Building2 size={14} color="#1c7c54" /> {t.lodgingsWord} ({fav.selectedLodgings.length})
                   </div>
                   <ul>
                     {fav.selectedLodgings.map((l) => (
@@ -145,12 +142,12 @@ export const ProfileView: React.FC<Props> = ({
                           {l.priceTotal != null ? (
                             <>
                               {' '}
-                              · <strong>{eur(l.priceTotal)}</strong>
+                              · <strong>{formatMoney(l.priceTotal)}</strong>
                             </>
                           ) : null}
                         </span>
                         <a href={l.bookingUrl} target="_blank" rel="noopener noreferrer">
-                          Alojamento <ExternalLink size={11} />
+                          {t.lodgingLink} <ExternalLink size={11} />
                         </a>
                       </li>
                     ))}
@@ -165,15 +162,17 @@ export const ProfileView: React.FC<Props> = ({
                   style={{ padding: '8px 14px', fontSize: '0.84rem' }}
                   onClick={() => onOpenTrip(fav)}
                 >
-                  <FileText size={15} /> Ver guia completo
+                  <FileText size={15} /> {t.openFullGuide}
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary"
                   style={{ padding: '8px 14px', fontSize: '0.84rem' }}
-                  onClick={() => downloadGuidePdf(fav.guide)}
+                  onClick={() =>
+                    downloadGuidePdf(fav.guide, { user, lang, routeLabel: fav.routeLabel })
+                  }
                 >
-                  <Download size={15} /> Descarregar PDF
+                  <Download size={15} /> {t.downloadPdfShort}
                 </button>
                 <button
                   type="button"
@@ -181,7 +180,7 @@ export const ProfileView: React.FC<Props> = ({
                   style={{ padding: '8px 12px', fontSize: '0.84rem', marginLeft: 'auto' }}
                   onClick={() => onDeleteFavorite(fav.id)}
                 >
-                  <Trash2 size={14} /> Remover
+                  <Trash2 size={14} /> {t.removeBtn}
                 </button>
               </div>
             </article>

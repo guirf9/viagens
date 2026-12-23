@@ -38,6 +38,9 @@ function tripNights(query: TripQuery): number {
   if (query.tripType === 'multicity' && query.stops.length >= 2) {
     return query.stops.reduce((s, st) => s + Math.max(1, st.nights || 2), 0);
   }
+  if (query.tripType === 'oneway') {
+    return Math.max(1, query.stayNights || query.flexibleNights || 3);
+  }
   if (query.dateMode === 'specific' && query.departureDate && query.returnDate) {
     return Math.max(1, diffDays(query.departureDate, query.returnDate));
   }
@@ -121,6 +124,16 @@ export function extractCityStays(
   selectedTransports: TransportOption[]
 ): Array<{ city: string; checkIn: string; checkOut: string; nights: number }> {
   const ordered = [...selectedTransports].sort((a, b) => a.legIndex - b.legIndex);
+
+  if (query.tripType === 'oneway') {
+    const arrLeg = ordered[0];
+    if (!arrLeg) return [];
+    const nights = Math.max(1, query.stayNights || query.flexibleNights || 3);
+    const checkIn = arrLeg.arriveDate;
+    const checkOut = addDays(checkIn, nights);
+    return [{ city: query.destination.trim(), checkIn, checkOut, nights }];
+  }
+
   const stopCities =
     query.tripType === 'multicity' && query.stops.length >= 2
       ? query.stops.map((s) => s.city.trim()).filter(Boolean)
@@ -211,9 +224,15 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
   // Recolhe informação turística real para CADA cidade visitada em paralelo
   const intels = await Promise.all(stays.map((st) => fetchCityIntel(st.city)));
 
+  const isOneWay = req.query.tripType === 'oneway';
   const firstDate = transports[0].date;
   const lastLeg = transports[transports.length - 1];
-  const lastDate = lastLeg.arriveDate > lastLeg.date ? lastLeg.arriveDate : lastLeg.date;
+  const lastStay = stays[stays.length - 1];
+  const lastDate = isOneWay
+    ? lastStay?.checkOut || addDays(firstDate, 3)
+    : lastLeg.arriveDate > lastLeg.date
+      ? lastLeg.arriveDate
+      : lastLeg.date;
 
   const byDate = new Map<string, GuideItem[]>();
   const dayCity = new Map<string, string>();
@@ -243,7 +262,7 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
     const depMin = toMinutes(leg.departTime);
     const arrMin = toMinutes(leg.arriveTime);
     const isFirst = i === 0;
-    const isLast = i === transports.length - 1;
+    const isLast = !isOneWay && i === transports.length - 1;
 
     // Se está a sair de uma cidade visitada (intercidades ou regresso) -> Check-out antes de sair
     if (i > 0) {
@@ -361,6 +380,17 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
     }
   }
 
+  // Em viagem apenas de ida, adiciona o check-out no último dia da estadia
+  if (isOneWay && lastStay && lodgings[0]) {
+    const coLodging = lodgings[0];
+    push(lastStay.checkOut, {
+      time: coLodging.checkOutTime,
+      kind: 'alojamento',
+      title: `Check-out: ${coLodging.name} (${lastStay.city})`,
+      details: `Check-out até às ${coLodging.checkOutTime}. Fim da estadia planeada (viagem apenas de ida).`,
+    });
+  }
+
   // Distribui atrações reais de cada cidade pelos dias passados nessa cidade
   const attrCursors = new Map<string, number>();
   const attrByCity = new Map<string, GuideAttraction[]>();
@@ -449,11 +479,13 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
   const totalKnown = Math.round((transportCost + (knownLodging ?? 0)) * 100) / 100;
   const totalNights = stays.reduce((s, st) => s + st.nights, 0);
   const routeCities = intels.map((x) => x.cityName);
-  const routeLabel = `${req.query.origin.trim()} → ${routeCities.join(' → ')} → ${req.query.origin.trim()}`;
+  const routeLabel = isOneWay
+    ? `${req.query.origin.trim()} → ${routeCities[0]} (Apenas ida)`
+    : `${req.query.origin.trim()} → ${routeCities.join(' → ')} → ${req.query.origin.trim()}`;
 
   const summaryLines = [
     `Rota: ${routeLabel}`,
-    `Datas: ${formatDatePt(firstDate)} a ${formatDatePt(lastLeg.date)} (${totalNights} ${totalNights === 1 ? 'noite' : 'noites'})`,
+    `Datas: ${formatDatePt(firstDate)} a ${formatDatePt(lastDate)} (${totalNights} ${totalNights === 1 ? 'noite' : 'noites'})`,
     `Viajantes: ${describeGroup(req.query)}`,
     ...transports.map(
       (t, idx) =>
@@ -494,7 +526,7 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
       routeCities.length > 1
         ? `Guia Multidestino: ${routeCities.join(' + ')}`
         : `Guia de Viagem: ${routeCities[0]}`,
-    subtitle: `${formatDatePt(firstDate)} a ${formatDatePt(lastLeg.date)} · ${describeGroup(req.query)}`,
+    subtitle: `${formatDatePt(firstDate)} a ${formatDatePt(lastDate)} · ${describeGroup(req.query)}`,
     cityOverview: intels.map((i) => `${routeCities.length > 1 ? `${i.cityName}: ` : ''}${i.overview}`).join('\n\n'),
     gettingAround: intels.map((i) => i.gettingAround).filter(Boolean).join(' ') || undefined,
     foodAndDrink: intels.map((i) => i.foodAndDrink).filter(Boolean).join(' ') || undefined,

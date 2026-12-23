@@ -699,6 +699,42 @@ async function searchOneMultiCityLeg(args: {
 }
 
 export async function searchLiveTransports(query: TripQuery): Promise<LiveTransportBundle> {
+  // MODO APENAS IDA (1 única etapa: Origem -> Destino com todas as operadoras ordenadas por preço crescente)
+  if (query.tripType === 'oneway') {
+    const depDate =
+      query.dateMode === 'specific' && query.departureDate
+        ? query.departureDate
+        : candidateDatesForMonth(query.flexibleMonth)[0] || addDays(todayStr(), 30);
+
+    const origin = query.origin.trim();
+    const destination = query.destination.trim();
+    const [originGeo, destGeo] = await Promise.all([geocodeCity(origin), geocodeCity(destination)]);
+    const distanceKm =
+      originGeo && destGeo
+        ? Math.round(haversineKm(originGeo.lat, originGeo.lon, destGeo.lat, destGeo.lon))
+        : null;
+    const sameCountryPT = originGeo?.countryCode === 'PT' && destGeo?.countryCode === 'PT';
+
+    const legRes = await searchOneMultiCityLeg({
+      query,
+      legIndex: 0,
+      direction: 'ida',
+      label: `Ida: ${origin} → ${destination}`,
+      from: origin,
+      to: destination,
+      date: depDate,
+    });
+
+    return {
+      legs: [legRes.group],
+      options: legRes.group.options,
+      sources: legRes.sources,
+      distanceKm,
+      sameCountryPT,
+      extraOperators: legRes.group.extraOperators,
+    };
+  }
+
   // MODO MULTIDESTINO (2 ou mais cidades em sequência: Origem -> C1 -> C2 -> ... -> Origem)
   if (query.tripType === 'multicity' && query.stops.length >= 2) {
     const cleanStops = query.stops.filter((s) => s.city.trim().length > 0);

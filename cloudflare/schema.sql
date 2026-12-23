@@ -25,3 +25,18 @@ CREATE TABLE IF NOT EXISTS favorite_trips (
 
 CREATE INDEX IF NOT EXISTS idx_favorite_trips_user_created
   ON favorite_trips (user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS support_messages (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  category TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  message TEXT NOT NULL,
+  lang TEXT NOT NULL DEFAULT 'pt',
+  emailed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_support_messages_created
+  ON support_messages (created_at DESC);

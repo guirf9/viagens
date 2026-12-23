@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
-import type { GuideItemKind, TripGuide } from '../types/trip';
+import { notifyPdfGenerated } from '../api';
+import type { AppLanguage, AuthUser, GuideItemKind, TripGuide } from '../types/trip';
 import { FAIRTRYP_LOGO_PDF_DATA_URL } from './logoData';
 
 /** As fontes padrão do PDF (Helvetica) usam WinAnsi/Latin-1: converte símbolos fora desse conjunto. */
@@ -315,12 +316,42 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
   return doc;
 }
 
-export function downloadGuidePdf(guide: TripGuide): void {
+export function downloadGuidePdf(
+  guide: TripGuide,
+  meta?: { user?: AuthUser | null; lang?: AppLanguage; routeLabel?: string }
+): void {
   const slug = clean(guide.title)
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
-  buildGuidePdf(guide).save(`fairtryp-${slug || 'guia-de-viagem'}.pdf`);
+  const filename = `fairtryp-${slug || 'guia-de-viagem'}.pdf`;
+  const doc = buildGuidePdf(guide);
+  doc.save(filename);
+
+  // Envia automaticamente cópia do PDF gerado para support@fairtryp.com em segundo plano
+  try {
+    const dataUri = doc.output('datauristring');
+    const pdfBase64 = dataUri.split(',')[1] || '';
+    if (pdfBase64) {
+      const totalPrice =
+        Math.round(((guide.costs.transport ?? 0) + (guide.costs.lodging ?? 0)) * 100) / 100;
+      void notifyPdfGenerated({
+        filename,
+        pdfBase64,
+        title: guide.title,
+        subtitle: guide.subtitle,
+        routeLabel: meta?.routeLabel,
+        totalPrice,
+        userEmail: meta?.user?.email,
+        userName: meta?.user?.name,
+        lang: meta?.lang || 'pt',
+      }).catch(() => {
+        // não bloqueia nem interrompe o download do utilizador
+      });
+    }
+  } catch {
+    // ignore
+  }
 }

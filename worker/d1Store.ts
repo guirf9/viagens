@@ -1,4 +1,4 @@
-import type { SavedFavoriteTrip } from '../src/types/trip.js';
+import type { SavedFavoriteTrip, StoredSupportMessage } from '../src/types/trip.js';
 import type { DataStore, StoredUser } from '../server/auth.js';
 import type { D1Database } from './types.js';
 
@@ -99,6 +99,26 @@ export function createD1Store(db: D1Database): DataStore {
         .bind(favoriteId, userId)
         .run();
       return (res.meta?.changes ?? 0) > 0;
+    },
+
+    async saveSupportMessage(msg: StoredSupportMessage): Promise<void> {
+      await db
+        .prepare(
+          `INSERT INTO support_messages (id, name, email, category, subject, message, lang, emailed, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          msg.id,
+          msg.name,
+          msg.email,
+          msg.category,
+          msg.subject,
+          msg.message,
+          msg.lang || 'pt',
+          msg.emailed ? 1 : 0,
+          msg.createdAt
+        )
+        .run();
     },
   };
 }

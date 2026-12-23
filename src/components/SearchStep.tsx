@@ -10,32 +10,20 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import type { TripQuery, TripStop, TripType } from '../types/trip';
-import { addDays, diffDays, formatDatePt, todayStr } from '../utils/dates';
-
-const MONTH_NAMES = [
-  'Janeiro',
-  'Fevereiro',
-  'Março',
-  'Abril',
-  'Maio',
-  'Junho',
-  'Julho',
-  'Agosto',
-  'Setembro',
-  'Outubro',
-  'Novembro',
-  'Dezembro',
-];
+import { useI18n } from '../i18n';
+import { MONTH_NAMES_BY_LANG, fmtTemplate } from '../i18n/translations';
+import type { AppLanguage, TripQuery, TripStop, TripType } from '../types/trip';
+import { addDays, diffDays, todayStr } from '../utils/dates';
 
 const QUICK_DESTINATIONS = ['Porto', 'Leiria', 'Funchal', 'Madrid', 'Barcelona', 'Paris', 'Londres', 'Roma'];
 
-export function upcomingMonths(count = 12): string[] {
+export function upcomingMonths(lang: AppLanguage = 'pt', count = 12): string[] {
+  const names = MONTH_NAMES_BY_LANG[lang] || MONTH_NAMES_BY_LANG.pt;
   const now = new Date();
   const out: string[] = [];
   for (let i = 1; i <= count; i++) {
     const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-    out.push(`${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`);
+    out.push(`${names[d.getMonth()]} ${d.getFullYear()}`);
   }
   return out;
 }
@@ -58,8 +46,9 @@ export function defaultQuery(): TripQuery {
     dateMode: 'specific',
     departureDate: dep,
     returnDate: addDays(dep, 4),
-    flexibleMonth: upcomingMonths()[1],
+    flexibleMonth: upcomingMonths('pt')[1],
     flexibleNights: 4,
+    stayNights: 3,
     adults: 2,
     children: 0,
   };
@@ -86,11 +75,11 @@ const Counter: React.FC<{
       <div className="counter-hint">{hint}</div>
     </div>
     <div className="stepper-control">
-      <button type="button" aria-label={`Menos ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}>
+      <button type="button" aria-label={`- ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}>
         <Minus size={16} />
       </button>
       <strong>{value}</strong>
-      <button type="button" aria-label={`Mais ${label}`} disabled={value >= max} onClick={() => onChange(value + 1)}>
+      <button type="button" aria-label={`+ ${label}`} disabled={value >= max} onClick={() => onChange(value + 1)}>
         <Plus size={16} />
       </button>
     </div>
@@ -98,8 +87,14 @@ const Counter: React.FC<{
 );
 
 export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading }) => {
+  const { t, lang, formatDate } = useI18n();
   const tomorrow = addDays(todayStr(), 1);
   const set = (patch: Partial<TripQuery>) => onChange({ ...value, ...patch });
+
+  const monthOptions = upcomingMonths(lang);
+  const effectiveFlexibleMonth = monthOptions.includes(value.flexibleMonth)
+    ? value.flexibleMonth
+    : monthOptions[1] || monthOptions[0];
 
   const switchTripType = (tripType: TripType) => {
     if (tripType === value.tripType) return;
@@ -111,9 +106,18 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           : s
       );
       set({ tripType: 'multicity', stops: updatedStops });
+    } else if (tripType === 'oneway') {
+      const firstStopCity = value.tripType === 'multicity' ? value.stops[0]?.city?.trim() || value.destination : value.destination;
+      set({
+        tripType: 'oneway',
+        destination: firstStopCity,
+        stayNights: value.stayNights || 3,
+      });
     } else {
-      const firstStopCity = value.stops[0]?.city?.trim() || value.destination;
-      set({ tripType: 'roundtrip', destination: firstStopCity });
+      const firstStopCity = value.tripType === 'multicity' ? value.stops[0]?.city?.trim() || value.destination : value.destination;
+      const dep = value.departureDate || addDays(todayStr(), 45);
+      const ret = value.returnDate && value.returnDate > dep ? value.returnDate : addDays(dep, 4);
+      set({ tripType: 'roundtrip', destination: firstStopCity, departureDate: dep, returnDate: ret });
     }
   };
 
@@ -121,6 +125,10 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
     if (value.tripType === 'multicity') {
       const totalNights = value.stops.reduce((s, st) => s + Math.max(1, st.nights), 0);
       set({ departureDate: dep, returnDate: addDays(dep, totalNights) });
+      return;
+    }
+    if (value.tripType === 'oneway') {
+      set({ departureDate: dep, returnDate: addDays(dep, Math.max(1, value.stayNights || 3)) });
       return;
     }
     const currentSpan =
@@ -169,7 +177,7 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
   };
 
   const handleQuickCityClick = (city: string) => {
-    if (value.tripType === 'roundtrip') {
+    if (value.tripType !== 'multicity') {
       set({ destination: city });
       return;
     }
@@ -182,23 +190,31 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
   };
 
   const multicityTotalNights = value.stops.reduce((s, st) => s + Math.max(1, st.nights || 1), 0);
+  const onewayNights = Math.max(1, value.stayNights || 3);
   const nightsCount =
     value.tripType === 'multicity'
       ? multicityTotalNights
-      : value.dateMode === 'specific' && value.departureDate && value.returnDate
-        ? diffDays(value.departureDate, value.returnDate)
-        : value.flexibleNights;
+      : value.tripType === 'oneway'
+        ? onewayNights
+        : value.dateMode === 'specific' && value.departureDate && value.returnDate
+          ? diffDays(value.departureDate, value.returnDate)
+          : value.flexibleNights;
 
   const estimatedReturnDate =
     value.tripType === 'multicity' && value.departureDate
       ? addDays(value.departureDate, multicityTotalNights)
       : value.returnDate;
 
+  const totalGuests = value.adults + value.children;
+
   return (
     <form
       className="card search-card"
       onSubmit={(e) => {
         e.preventDefault();
+        if (value.dateMode === 'flexible' && value.flexibleMonth !== effectiveFlexibleMonth) {
+          set({ flexibleMonth: effectiveFlexibleMonth });
+        }
         onSubmit();
       }}
     >
@@ -211,75 +227,82 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
               ) : (
                 <MapPin size={17} color="#d46528" />
               )}
-              {value.tripType === 'multicity' ? 'Roteiro multidestino' : 'Para onde quer ir?'}
+              {value.tripType === 'multicity' ? t.multicityTitle : t.whereTo}
             </h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <div className="segmented" role="tablist" aria-label="Tipo de viagem">
+              <div className="segmented" role="tablist" aria-label="Trip type">
                 <button
                   type="button"
                   className={value.tripType === 'roundtrip' ? 'active' : ''}
                   onClick={() => switchTripType('roundtrip')}
                 >
-                  Ida e volta
+                  {t.tripRoundtrip}
+                </button>
+                <button
+                  type="button"
+                  className={value.tripType === 'oneway' ? 'active' : ''}
+                  onClick={() => switchTripType('oneway')}
+                >
+                  {t.tripOneway}
                 </button>
                 <button
                   type="button"
                   className={value.tripType === 'multicity' ? 'active' : ''}
                   onClick={() => switchTripType('multicity')}
                 >
-                  Multidestino
+                  {t.tripMulticity}
                 </button>
               </div>
-              {value.tripType === 'roundtrip' && (
+              {value.tripType !== 'multicity' && (
                 <button
                   type="button"
                   className="chip"
-                  title="Trocar origem e destino"
+                  title={t.swap}
                   onClick={swapCities}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                 >
-                  <ArrowLeftRight size={13} /> Trocar
+                  <ArrowLeftRight size={13} /> {t.swap}
                 </button>
               )}
             </div>
           </div>
 
-          {value.tripType === 'roundtrip' ? (
+          {value.tripType !== 'multicity' ? (
             <div className="field-row">
               <div className="field">
-                <label htmlFor="origin">Partida de</label>
+                <label htmlFor="origin">{t.originLabel}</label>
                 <input
                   id="origin"
                   className="input"
                   required
                   value={value.origin}
                   onChange={(e) => set({ origin: e.target.value })}
-                  placeholder="Ex: Lisboa"
+                  placeholder={t.originPlaceholder}
                 />
               </div>
               <div className="field">
-                <label htmlFor="destination">Destino</label>
+                <label htmlFor="destination">{t.destinationLabel}</label>
                 <input
                   id="destination"
                   className="input"
                   required
                   value={value.destination}
                   onChange={(e) => set({ destination: e.target.value })}
-                  placeholder="Ex: Roma, Madrid, Leiria, Andorra..."
+                  placeholder={t.destinationPlaceholder}
                 />
               </div>
             </div>
           ) : (
             <div className="multicity-builder">
               <div className="field" style={{ maxWidth: '380px' }}>
-                <label htmlFor="origin-multi">Cidade de partida (e regresso final)</label>
+                <label htmlFor="origin-multi">{t.originMultiLabel}</label>
                 <input
                   id="origin-multi"
                   className="input"
                   required
                   value={value.origin}
                   onChange={(e) => set({ origin: e.target.value })}
-                  placeholder="Ex: Lisboa"
+                  placeholder={t.originPlaceholder}
                 />
               </div>
 
@@ -290,18 +313,20 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                       {idx + 1}
                     </span>
                     <div className="field" style={{ flex: 1 }}>
-                      <label htmlFor={`stop-city-${stop.id}`}>Cidade {idx + 1}</label>
+                      <label htmlFor={`stop-city-${stop.id}`}>
+                        {t.cityLabel} {idx + 1}
+                      </label>
                       <input
                         id={`stop-city-${stop.id}`}
                         className="input"
                         required
                         value={stop.city}
                         onChange={(e) => updateStop(stop.id, { city: e.target.value })}
-                        placeholder={idx === 0 ? 'Ex: Madrid' : idx === 1 ? 'Ex: Barcelona' : 'Ex: Paris'}
+                        placeholder={idx === 0 ? 'Madrid' : idx === 1 ? 'Barcelona' : 'Paris'}
                       />
                     </div>
                     <div className="field stop-nights-field">
-                      <label htmlFor={`stop-nights-${stop.id}`}>Noites</label>
+                      <label htmlFor={`stop-nights-${stop.id}`}>{t.nightsLabel}</label>
                       <input
                         id={`stop-nights-${stop.id}`}
                         type="number"
@@ -320,8 +345,8 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                     <button
                       type="button"
                       className="btn-icon-remove"
-                      title="Remover cidade"
-                      aria-label={`Remover cidade ${idx + 1}`}
+                      title={t.removeCity}
+                      aria-label={`${t.removeCity} ${idx + 1}`}
                       disabled={value.stops.length <= 2}
                       onClick={() => removeStop(stop.id)}
                     >
@@ -339,12 +364,12 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                   disabled={value.stops.length >= 6}
                   onClick={() => addStop('')}
                 >
-                  <Plus size={15} /> Adicionar cidade ({value.stops.length}/6)
+                  <Plus size={15} /> {t.addCity} ({value.stops.length}/6)
                 </button>
                 <div className="route-preview">
-                  <strong>Rota:</strong> {value.origin.trim() || 'Origem'} →{' '}
-                  {value.stops.map((s, i) => `${s.city.trim() || `Cidade ${i + 1}`} (${s.nights}n)`).join(' → ')} →{' '}
-                  {value.origin.trim() || 'Origem'}
+                  <strong>{t.routePreview}:</strong> {value.origin.trim() || '…'} →{' '}
+                  {value.stops.map((s, i) => `${s.city.trim() || `${t.cityLabel} ${i + 1}`} (${s.nights}n)`).join(' → ')} →{' '}
+                  {value.origin.trim() || '…'}
                 </div>
               </div>
             </div>
@@ -353,7 +378,7 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           <div className="chip-row" style={{ marginTop: '10px' }}>
             {QUICK_DESTINATIONS.map((city) => {
               const active =
-                value.tripType === 'roundtrip'
+                value.tripType !== 'multicity'
                   ? value.destination.trim().toLowerCase() === city.toLowerCase()
                   : value.stops.some((s) => s.city.trim().toLowerCase() === city.toLowerCase());
               return (
@@ -373,24 +398,23 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
         <section className="form-section">
           <div className="section-header">
             <h2 className="section-title">
-              <Users size={17} color="#d46528" /> Quantas pessoas?
+              <Users size={17} color="#d46528" /> {t.howManyPeople}
             </h2>
             <span className="pill pill-amber">
-              {value.adults + value.children}{' '}
-              {value.adults + value.children === 1 ? 'viajante' : 'viajantes'}
+              {totalGuests} {totalGuests === 1 ? t.travelerSingular : t.travelerPlural}
             </span>
           </div>
           <Counter
-            label="Adultos"
-            hint="12 anos ou mais"
+            label={t.adults}
+            hint={t.adultsHint}
             value={value.adults}
             min={1}
             max={10}
             onChange={(n) => set({ adults: n })}
           />
           <Counter
-            label="Crianças"
-            hint="Menos de 12 anos"
+            label={t.children}
+            hint={t.childrenHint}
             value={value.children}
             min={0}
             max={10}
@@ -398,30 +422,30 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           />
         </section>
 
-        <section className={`form-section ${value.tripType === 'roundtrip' ? 'full-width' : ''}`}>
+        <section className={`form-section ${value.tripType !== 'multicity' ? 'full-width' : ''}`}>
           <div className="section-header">
             <h2 className="section-title">
-              <Calendar size={17} color="#d46528" /> Quando?
+              <Calendar size={17} color="#d46528" /> {t.whenLabel}
               {nightsCount > 0 && (
                 <span className="pill pill-green" style={{ marginLeft: '4px' }}>
-                  {nightsCount} {nightsCount === 1 ? 'noite' : 'noites'}
+                  {nightsCount} {nightsCount === 1 ? t.nightSingular : t.nightPlural}
                 </span>
               )}
             </h2>
-            <div className="segmented" role="tablist" aria-label="Tipo de datas">
+            <div className="segmented" role="tablist" aria-label="Date mode">
               <button
                 type="button"
                 className={value.dateMode === 'specific' ? 'active' : ''}
                 onClick={() => set({ dateMode: 'specific' })}
               >
-                Datas exatas
+                {t.exactDates}
               </button>
               <button
                 type="button"
                 className={value.dateMode === 'flexible' ? 'active' : ''}
-                onClick={() => set({ dateMode: 'flexible' })}
+                onClick={() => set({ dateMode: 'flexible', flexibleMonth: effectiveFlexibleMonth })}
               >
-                Datas flexíveis
+                {t.flexibleDates}
               </button>
             </div>
           </div>
@@ -429,7 +453,7 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           {value.dateMode === 'specific' ? (
             <div className="field-row">
               <div className="field">
-                <label htmlFor="dep">Data de partida</label>
+                <label htmlFor="dep">{t.departureDate}</label>
                 <input
                   id="dep"
                   type="date"
@@ -442,7 +466,7 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
               </div>
               {value.tripType === 'roundtrip' ? (
                 <div className="field">
-                  <label htmlFor="ret">Regresso</label>
+                  <label htmlFor="ret">{t.returnDate}</label>
                   <input
                     id="ret"
                     type="date"
@@ -453,11 +477,27 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                     onChange={(e) => set({ returnDate: e.target.value })}
                   />
                 </div>
+              ) : value.tripType === 'oneway' ? (
+                <div className="field">
+                  <label htmlFor="stay-nights">{t.stayNightsOneway}</label>
+                  <input
+                    id="stay-nights"
+                    type="number"
+                    className="input"
+                    min={1}
+                    max={30}
+                    value={onewayNights}
+                    onChange={(e) =>
+                      set({ stayNights: Math.max(1, Math.min(30, Number(e.target.value) || 1)) })
+                    }
+                  />
+                </div>
               ) : (
                 <div className="field">
-                  <label>Regresso calculado</label>
+                  <label>{t.calculatedReturn}</label>
                   <div className="input readonly-input">
-                    {estimatedReturnDate ? formatDatePt(estimatedReturnDate) : '—'} ({multicityTotalNights} noites)
+                    {estimatedReturnDate ? formatDate(estimatedReturnDate) : '—'} ({multicityTotalNights}{' '}
+                    {multicityTotalNights === 1 ? t.nightSingular : t.nightPlural})
                   </div>
                 </div>
               )}
@@ -465,21 +505,23 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           ) : (
             <div className="field-row">
               <div className="field">
-                <label htmlFor="month">Mês</label>
+                <label htmlFor="month">{t.monthLabel}</label>
                 <select
                   id="month"
                   className="select"
-                  value={value.flexibleMonth}
+                  value={effectiveFlexibleMonth}
                   onChange={(e) => set({ flexibleMonth: e.target.value })}
                 >
-                  {upcomingMonths().map((m) => (
-                    <option key={m}>{m}</option>
+                  {monthOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
                   ))}
                 </select>
               </div>
               {value.tripType === 'roundtrip' ? (
                 <div className="field">
-                  <label htmlFor="nights">Número de noites</label>
+                  <label htmlFor="nights">{t.nightsCountLabel}</label>
                   <input
                     id="nights"
                     type="number"
@@ -492,33 +534,44 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                     }
                   />
                 </div>
+              ) : value.tripType === 'oneway' ? (
+                <div className="field">
+                  <label htmlFor="stay-nights-flex">{t.stayNightsOneway}</label>
+                  <input
+                    id="stay-nights-flex"
+                    type="number"
+                    className="input"
+                    min={1}
+                    max={30}
+                    value={onewayNights}
+                    onChange={(e) =>
+                      set({ stayNights: Math.max(1, Math.min(30, Number(e.target.value) || 1)) })
+                    }
+                  />
+                </div>
               ) : (
                 <div className="field">
-                  <label>Total de noites</label>
+                  <label>{t.totalNightsLabel}</label>
                   <div className="input readonly-input">
-                    {multicityTotalNights} noites distribuídas por {value.stops.length} cidades
+                    {multicityTotalNights} {t.distributedAcross} {value.stops.length}
                   </div>
                 </div>
               )}
             </div>
           )}
-          {value.dateMode === 'flexible' && (
-            <p className="hint-text">
-              O agente consulta automaticamente as operadoras nesse mês e ordena os resultados do mais barato para o mais caro.
-            </p>
-          )}
+
+          {value.tripType === 'oneway' && <p className="hint-text">{t.stayNightsHint}</p>}
+          {value.dateMode === 'flexible' && <p className="hint-text">{t.flexibleHint}</p>}
         </section>
       </div>
 
       <div className="submit-bar">
-        <span className="hint-text">
-          Passo 1 de 4 · Pesquisa online em todas as operadoras (autocarro, comboio, avião) ordenadas por preço crescente.
-        </span>
+        <span className="hint-text">{t.step1Footer}</span>
         <button type="submit" className="btn btn-primary" disabled={loading}>
           <Search size={18} />{' '}
           {value.tripType === 'multicity'
-            ? `Pesquisar ${value.stops.length + 1} etapas`
-            : 'Pesquisar transportes'}
+            ? fmtTemplate(t.searchLegsBtn, { n: value.stops.length + 1 })
+            : t.searchTransportsBtn}
         </button>
       </div>
     </form>
