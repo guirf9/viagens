@@ -1439,18 +1439,24 @@ h1, h2, h3 {
   inset: 0;
   background: rgba(17, 34, 51, 0.54);
   backdrop-filter: blur(4px);
-  display: grid;
-  place-items: center;
-  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  overflow-y: auto;
   z-index: 100;
 }
 
 .modal-card {
   width: 100%;
-  max-width: 430px;
+  max-width: 440px;
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: auto;
   background: #fff;
   border-radius: 18px;
-  padding: 24px;
+  padding: 20px 22px;
   box-shadow: 0 24px 60px rgba(17, 34, 51, 0.28);
   border: 1px solid var(--border);
 }
