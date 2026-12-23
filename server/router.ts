@@ -133,6 +133,32 @@ export async function handleApiRequest(args: {
     };
   }
 
+  if (method === 'POST' && pathname === '/api/affiliate/click') {
+    const b = (body || {}) as {
+      url?: string;
+      partner?: string;
+      category?: string;
+      city?: string;
+      lang?: string;
+    };
+    const parsed = isAllowedPartnerUrl((b.url || '').trim());
+    if (!parsed) {
+      return { status: 400, body: { error: 'URL de parceiro inválido.' } };
+    }
+    runBg(
+      store.recordAffiliateClick({
+        id: generateId('clk'),
+        partner: (b.partner || parsed.hostname).trim().slice(0, 80),
+        category: (b.category || 'other').trim().slice(0, 40),
+        city: (b.city || '').trim().slice(0, 80),
+        targetHost: parsed.hostname.toLowerCase(),
+        lang: (b.lang || 'pt').trim().slice(0, 10),
+        createdAt: new Date().toISOString(),
+      })
+    );
+    return { status: 200, body: { ok: true } };
+  }
+
   if (method === 'GET' && pathname === '/api/affiliate/stats') {
     const payload = await verifyAuthToken(extractBearerToken(authHeader));
     if (!payload) return { status: 401, body: { error: 'Autenticação necessária.' } };

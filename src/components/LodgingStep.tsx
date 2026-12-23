@@ -11,7 +11,7 @@ import {
 import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
 import type { LodgingOption, LodgingSearchResult, TripQuery } from '../types/trip';
-import { trackedLink } from '../utils/affiliateLink';
+import { trackPartnerClick } from '../utils/affiliateLink';
 import { LodgingMap } from './LodgingMap';
 import { SourceBanner } from './shared';
 
@@ -180,17 +180,20 @@ export const LodgingStep: React.FC<Props> = ({
           {activeGroup.extraPlatforms.map((plat) => (
             <a
               key={plat.url}
-              href={trackedLink({
-                url: plat.url,
-                partner: plat.title,
-                category: 'lodging',
-                city: activeGroup.city,
-                lang,
-              })}
+              href={plat.url}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-secondary"
               style={{ padding: '7px 12px', fontSize: '0.82rem', textDecoration: 'none' }}
+              onClick={() =>
+                trackPartnerClick({
+                  url: plat.url,
+                  partner: plat.title,
+                  category: 'lodging',
+                  city: activeGroup.city,
+                  lang,
+                })
+              }
             >
               {plat.title} <ExternalLink size={13} />
             </a>
@@ -264,16 +267,19 @@ export const LodgingStep: React.FC<Props> = ({
                     {o.notes && <div className="option-meta">{o.notes}</div>}
                     <div className="option-links">
                       <a
-                        href={trackedLink({
-                          url: o.bookingUrl,
-                          partner: o.providerName || 'Booking.com',
-                          category: 'lodging',
-                          city: o.city,
-                          lang,
-                        })}
+                        href={o.bookingUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          trackPartnerClick({
+                            url: o.bookingUrl,
+                            partner: o.providerName || 'Booking.com',
+                            category: 'lodging',
+                            city: o.city,
+                            lang,
+                          });
+                        }}
                       >
                         {t.goDirectBooking} ({o.providerName || 'Booking.com'}) <ExternalLink size={12} />
                       </a>

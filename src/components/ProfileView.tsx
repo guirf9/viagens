@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import type { AuthUser, SavedFavoriteTrip } from '../types/trip';
-import { trackedLink } from '../utils/affiliateLink';
+import { trackPartnerClick } from '../utils/affiliateLink';
 import { downloadGuidePdf } from '../utils/guidePdf';
 
 interface Props {
@@ -129,15 +129,18 @@ export const ProfileView: React.FC<Props> = ({
                               <strong>{formatMoney(seg.priceTotal)}</strong>
                             </span>
                             <a
-                              href={trackedLink({
-                                url: seg.bookingUrl,
-                                partner: seg.provider,
-                                category: 'transport',
-                                city: seg.to,
-                                lang,
-                              })}
+                              href={seg.bookingUrl}
                               target="_blank"
                               rel="noopener noreferrer"
+                              onClick={() =>
+                                trackPartnerClick({
+                                  url: seg.bookingUrl,
+                                  partner: seg.provider,
+                                  category: 'transport',
+                                  city: seg.to,
+                                  lang,
+                                })
+                              }
                             >
                               {t.bookLink} <ExternalLink size={11} />
                             </a>
@@ -150,15 +153,18 @@ export const ProfileView: React.FC<Props> = ({
                             {tr.arriveTime}) · <strong>{formatMoney(tr.priceTotal)}</strong>
                           </span>
                           <a
-                            href={trackedLink({
-                              url: tr.bookingUrl,
-                              partner: tr.provider,
-                              category: 'transport',
-                              city: tr.to,
-                              lang,
-                            })}
+                            href={tr.bookingUrl}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={() =>
+                              trackPartnerClick({
+                                url: tr.bookingUrl,
+                                partner: tr.provider,
+                                category: 'transport',
+                                city: tr.to,
+                                lang,
+                              })
+                            }
                           >
                             {t.bookLink} <ExternalLink size={11} />
                           </a>
@@ -185,15 +191,18 @@ export const ProfileView: React.FC<Props> = ({
                           ) : null}
                         </span>
                         <a
-                          href={trackedLink({
-                            url: l.bookingUrl,
-                            partner: l.providerName || 'Booking.com',
-                            category: 'lodging',
-                            city: l.city,
-                            lang,
-                          })}
+                          href={l.bookingUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={() =>
+                            trackPartnerClick({
+                              url: l.bookingUrl,
+                              partner: l.providerName || 'Booking.com',
+                              category: 'lodging',
+                              city: l.city,
+                              lang,
+                            })
+                          }
                         >
                           {t.lodgingLink} <ExternalLink size={11} />
                         </a>

@@ -21,7 +21,7 @@ import type {
   TripQuery,
 } from '../types/trip';
 import { addDays, diffDays } from '../utils/dates';
-import { trackedLink } from '../utils/affiliateLink';
+import { trackPartnerClick } from '../utils/affiliateLink';
 import { SourceBanner } from './shared';
 
 const ModeIcon: React.FC<{ mode: TransportMode; size?: number }> = ({ mode, size = 18 }) => {
@@ -351,16 +351,19 @@ export const TransportStep: React.FC<Props> = ({
                               <div className="segment-right">
                                 <span className="segment-price">{formatMoney(seg.priceTotal)}</span>
                                 <a
-                                  href={trackedLink({
-                                    url: seg.bookingUrl,
-                                    partner: seg.provider,
-                                    category: 'transport',
-                                    city: seg.to,
-                                    lang,
-                                  })}
+                                  href={seg.bookingUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  onClick={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    trackPartnerClick({
+                                      url: seg.bookingUrl,
+                                      partner: seg.provider,
+                                      category: 'transport',
+                                      city: seg.to,
+                                      lang,
+                                    });
+                                  }}
                                 >
                                   {t.bookLink} {sIdx + 1} <ExternalLink size={11} />
                                 </a>
@@ -375,32 +378,38 @@ export const TransportStep: React.FC<Props> = ({
                           o.segments.map((seg, sIdx) => (
                             <a
                               key={`${o.id}-lnk-${sIdx}`}
-                              href={trackedLink({
-                                url: seg.bookingUrl,
-                                partner: seg.provider,
-                                category: 'transport',
-                                city: seg.to,
-                                lang,
-                              })}
+                              href={seg.bookingUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                trackPartnerClick({
+                                  url: seg.bookingUrl,
+                                  partner: seg.provider,
+                                  category: 'transport',
+                                  city: seg.to,
+                                  lang,
+                                });
+                              }}
                             >
                               {t.goDirectTo} {seg.provider} ({sIdx + 1}/2) <ExternalLink size={12} />
                             </a>
                           ))
                         ) : (
                           <a
-                            href={trackedLink({
-                              url: o.bookingUrl,
-                              partner: o.provider,
-                              category: 'transport',
-                              city: o.to,
-                              lang,
-                            })}
+                            href={o.bookingUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              trackPartnerClick({
+                                url: o.bookingUrl,
+                                partner: o.provider,
+                                category: 'transport',
+                                city: o.to,
+                                lang,
+                              });
+                            }}
                           >
                             {t.goDirectTo} {o.provider} <ExternalLink size={12} />
                           </a>

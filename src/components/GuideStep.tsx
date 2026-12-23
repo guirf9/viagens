@@ -19,7 +19,7 @@ import {
 import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
 import type { AuthUser, GuideExtraKind, GuideItemKind, TripGuide } from '../types/trip';
-import { trackedLink } from '../utils/affiliateLink';
+import { trackPartnerClick } from '../utils/affiliateLink';
 import { downloadGuidePdf } from '../utils/guidePdf';
 
 interface Props {
@@ -125,16 +125,19 @@ export const GuideStep: React.FC<Props> = ({
             {guide.bookingLinks.map((link) => (
               <a
                 key={link.url + link.title}
-                href={trackedLink({
-                  url: link.url,
-                  partner: link.title.split('—')[1]?.trim() || link.title,
-                  category: /alojamento/i.test(link.title) ? 'lodging' : 'transport',
-                  lang,
-                })}
+                href={link.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-secondary"
                 style={{ padding: '7px 12px', fontSize: '0.82rem', textDecoration: 'none' }}
+                onClick={() =>
+                  trackPartnerClick({
+                    url: link.url,
+                    partner: link.title.split('—')[1]?.trim() || link.title,
+                    category: /alojamento/i.test(link.title) ? 'lodging' : 'transport',
+                    lang,
+                  })
+                }
               >
                 {link.title} <ExternalLink size={13} />
               </a>
@@ -215,28 +218,36 @@ export const GuideStep: React.FC<Props> = ({
                 </div>
                 <div style={{ fontSize: '0.82rem', color: '#516170', lineHeight: 1.5 }}>{a.description}</div>
                 <div style={{ marginTop: '8px' }}>
-                  <a
-                    href={trackedLink({
-                      url: `https://www.getyourguide.com/s/?q=${encodeURIComponent(`${a.name} ${a.city || ''}`.trim())}&searchSource=3`,
-                      partner: 'GetYourGuide',
-                      category: 'atividades',
-                      city: a.city,
-                      lang,
-                    })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{
-                      fontSize: '0.76rem',
-                      fontWeight: 700,
-                      color: '#1c5d99',
-                      textDecoration: 'none',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                    }}
-                  >
-                    <Ticket size={12} /> {t.findTickets} <ExternalLink size={11} />
-                  </a>
+                  {(() => {
+                    const gygUrl = `https://www.getyourguide.com/s/?q=${encodeURIComponent(`${a.name} ${a.city || ''}`.trim())}&searchSource=3`;
+                    return (
+                      <a
+                        href={gygUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() =>
+                          trackPartnerClick({
+                            url: gygUrl,
+                            partner: 'GetYourGuide',
+                            category: 'atividades',
+                            city: a.city,
+                            lang,
+                          })
+                        }
+                        style={{
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          color: '#1c5d99',
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <Ticket size={12} /> {t.findTickets} <ExternalLink size={11} />
+                      </a>
+                    );
+                  })()}
                 </div>
               </div>
             ))}
@@ -263,16 +274,19 @@ export const GuideStep: React.FC<Props> = ({
                 <div className="extra-title">{ex.title}</div>
                 <p className="extra-desc">{ex.description}</p>
                 <a
-                  href={trackedLink({
-                    url: ex.url,
-                    partner: ex.partner,
-                    category: ex.kind,
-                    city: ex.city,
-                    lang,
-                  })}
+                  href={ex.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn btn-secondary extra-cta"
+                  onClick={() =>
+                    trackPartnerClick({
+                      url: ex.url,
+                      partner: ex.partner,
+                      category: ex.kind,
+                      city: ex.city,
+                      lang,
+                    })
+                  }
                 >
                   {ex.ctaLabel} <ExternalLink size={13} />
                 </a>
