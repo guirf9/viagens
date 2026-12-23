@@ -11,6 +11,7 @@ import {
 import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
 import type { LodgingOption, LodgingSearchResult, TripQuery } from '../types/trip';
+import { trackedLink } from '../utils/affiliateLink';
 import { LodgingMap } from './LodgingMap';
 import { SourceBanner } from './shared';
 
@@ -62,7 +63,7 @@ export const LodgingStep: React.FC<Props> = ({
   onBack,
   onContinue,
 }) => {
-  const { t, formatMoney, formatDate } = useI18n();
+  const { t, lang, formatMoney, formatDate } = useI18n();
   const [activeCityIdx, setActiveCityIdx] = useState(0);
   const [focusedHotelId, setFocusedHotelId] = useState<string | null>(null);
 
@@ -179,7 +180,13 @@ export const LodgingStep: React.FC<Props> = ({
           {activeGroup.extraPlatforms.map((plat) => (
             <a
               key={plat.url}
-              href={plat.url}
+              href={trackedLink({
+                url: plat.url,
+                partner: plat.title,
+                category: 'lodging',
+                city: activeGroup.city,
+                lang,
+              })}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-secondary"
@@ -257,7 +264,13 @@ export const LodgingStep: React.FC<Props> = ({
                     {o.notes && <div className="option-meta">{o.notes}</div>}
                     <div className="option-links">
                       <a
-                        href={o.bookingUrl}
+                        href={trackedLink({
+                          url: o.bookingUrl,
+                          partner: o.providerName || 'Booking.com',
+                          category: 'lodging',
+                          city: o.city,
+                          lang,
+                        })}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}

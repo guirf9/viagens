@@ -50,8 +50,16 @@ export interface WorkerEnv {
   EMAIL?: SendEmailBinding;
   SUPPORT_EMAIL_TO?: string;
   SUPPORT_EMAIL_FALLBACK?: string;
+  ADMIN_EMAIL?: string;
   SERPAPI_KEY?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   AUTH_SECRET?: string;
+  AFFILIATE_BOOKING_AID?: string;
+  AFFILIATE_TRAVELPAYOUTS_MARKER?: string;
+  AFFILIATE_GETYOURGUIDE_ID?: string;
+  AFFILIATE_AIRALO_REF?: string;
+  AFFILIATE_DISCOVERCARS_ID?: string;
+  AFFILIATE_INSURANCE_URL?: string;
+  AFFILIATE_TRANSFER_URL?: string;
 }

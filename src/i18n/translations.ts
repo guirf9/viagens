@@ -186,6 +186,10 @@ export interface Translations {
   kindAtividade: string;
   kindRefeicao: string;
   kindAviso: string;
+  extrasTitle: string;
+  extrasSub: string;
+  extrasZeroFeesNote: string;
+  findTickets: string;
 
   // AuthModal & Registration Rules
   authWelcomeBack: string;
@@ -447,6 +451,10 @@ const pt: Translations = {
   kindAtividade: 'Ponto Turístico',
   kindRefeicao: 'Refeição',
   kindAviso: 'Aviso',
+  extrasTitle: 'Extras recomendados para a sua viagem',
+  extrasSub: 'Sugestões úteis adaptadas ao seu destino e tipo de ligação — sem qualquer taxa extra.',
+  extrasZeroFeesNote: 'Zero taxas adicionais: paga exatamente o mesmo preço dos sites oficiais (parceiros FairTryp).',
+  findTickets: 'Ver bilhetes',
 
   authWelcomeBack: 'Bem-vindo de volta',
   authCreateTitle: 'Criar conta FairTryp',
@@ -700,6 +708,10 @@ const en: Translations = {
   kindAtividade: 'Attraction',
   kindRefeicao: 'Meal',
   kindAviso: 'Notice',
+  extrasTitle: 'Recommended extras for your trip',
+  extrasSub: 'Hand-picked travel essentials tailored to your destination and flights — zero extra fees.',
+  extrasZeroFeesNote: 'Zero extra fees: same price as official partner websites (FairTryp partners).',
+  findTickets: 'Check tickets',
 
   authWelcomeBack: 'Welcome back',
   authCreateTitle: 'Create FairTryp account',
@@ -910,6 +922,10 @@ const es: Translations = {
   usefulTips: 'Consejos útiles',
   changeLodging: 'Cambiar alojamiento',
   newTrip: 'Nuevo viaje',
+  extrasTitle: 'Extras recomendados para tu viaje',
+  extrasSub: 'Sugerencias útiles adaptadas a tu destino y vuelos — sin comisiones extra.',
+  extrasZeroFeesNote: 'Cero tarifas adicionales: pagas exactamente el mismo precio que en las webs oficiales.',
+  findTickets: 'Ver entradas',
   authWelcomeBack: 'Bienvenido de nuevo',
   authCreateTitle: 'Crear cuenta FairTryp',
   authLoginTab: 'Entrar',
@@ -1027,6 +1043,10 @@ const fr: Translations = {
   generateGuideBtn: 'Générer le guide PDF',
   downloadPdfFull: 'Télécharger le guide complet PDF',
   downloadPdfShort: 'Télécharger PDF',
+  extrasTitle: 'Extras recommandés pour votre voyage',
+  extrasSub: 'Suggestions utiles adaptées à votre destination et à vos vols — sans frais supplémentaires.',
+  extrasZeroFeesNote: 'Zéro frais supplémentaires : exactement le même prix que sur les sites officiels.',
+  findTickets: 'Voir les billets',
   saveToFavorites: 'Enregistrer dans les favoris',
   savedToFavoritesView: 'Enregistré · Voir le profil',
   authWelcomeBack: 'Bon retour',
@@ -1127,6 +1147,10 @@ const de: Translations = {
   generateGuideBtn: 'PDF-Reiseführer erstellen',
   downloadPdfFull: 'Kompletten PDF-Guide herunterladen',
   downloadPdfShort: 'PDF herunterladen',
+  extrasTitle: 'Empfohlene Extras für deine Reise',
+  extrasSub: 'Passende Empfehlungen für dein Reiseziel und deine Verbindungen — ohne Zusatzgebühren.',
+  extrasZeroFeesNote: 'Keine Zusatzgebühren: gleicher Preis wie auf den offiziellen Partnerseiten.',
+  findTickets: 'Tickets ansehen',
   saveToFavorites: 'Reise als Favorit speichern',
   savedToFavoritesView: 'Gespeichert · Profil ansehen',
   authWelcomeBack: 'Willkommen zurück',

@@ -1,6 +1,6 @@
 import { setRuntimeEnv } from '../server/env.js';
 import type { EmailDeliveryResult, EmailSender, OutgoingEmail } from '../server/mailer.js';
-import { handleApiRequest } from '../server/router.js';
+import { handleAffiliateRedirect, handleApiRequest } from '../server/router.js';
 import { createD1Store } from './d1Store.js';
 import type { WorkerEnv, WorkerExecutionContext } from './types.js';
 
@@ -73,10 +73,44 @@ export default {
       GEMINI_API_KEY: env.GEMINI_API_KEY,
       GEMINI_MODEL: env.GEMINI_MODEL,
       AUTH_SECRET: env.AUTH_SECRET,
+      ADMIN_EMAIL: env.ADMIN_EMAIL,
+      AFFILIATE_BOOKING_AID: env.AFFILIATE_BOOKING_AID,
+      AFFILIATE_TRAVELPAYOUTS_MARKER: env.AFFILIATE_TRAVELPAYOUTS_MARKER,
+      AFFILIATE_GETYOURGUIDE_ID: env.AFFILIATE_GETYOURGUIDE_ID,
+      AFFILIATE_AIRALO_REF: env.AFFILIATE_AIRALO_REF,
+      AFFILIATE_DISCOVERCARS_ID: env.AFFILIATE_DISCOVERCARS_ID,
+      AFFILIATE_INSURANCE_URL: env.AFFILIATE_INSURANCE_URL,
+      AFFILIATE_TRANSFER_URL: env.AFFILIATE_TRANSFER_URL,
     });
 
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
+
+    // Redirecionador seguro de afiliados + tracking de cliques em D1 (/go?u=...&p=...&c=...)
+    if (url.pathname === '/go' && request.method === 'GET') {
+      if (!env.DB) {
+        return new Response('DB not configured', { status: 500 });
+      }
+      const out = handleAffiliateRedirect({
+        searchParams: url.searchParams,
+        store: createD1Store(env.DB),
+        waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
+      });
+      if (out.status === 302) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: out.location,
+            'Cache-Control': 'no-store',
+            'Referrer-Policy': 'no-referrer-when-downgrade',
+          },
+        });
+      }
+      return new Response(JSON.stringify({ error: out.error }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      });
+    }
 
     // Servir /api/* diretamente em TODOS os domínios (fairtryp.com, www.fairtryp.com e *.workers.dev)
     if (url.pathname.startsWith('/api/')) {

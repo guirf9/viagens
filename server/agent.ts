@@ -24,6 +24,8 @@ import {
 import { searchLiveTransports } from './liveTransport.js';
 import { searchLiveCityLodging } from './liveLodging.js';
 import { fetchCityIntel } from './cityIntel.js';
+import { geocodeCity } from './geo.js';
+import { buildContextualExtras } from './affiliates.js';
 import { serpApiConfigured } from './serpapi.js';
 
 export class SearchNotFoundError extends Error {
@@ -221,8 +223,11 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
   const stays = extractCityStays(req.query, transports);
   const lodgings = req.selectedLodgings;
 
-  // Recolhe informação turística real para CADA cidade visitada em paralelo
-  const intels = await Promise.all(stays.map((st) => fetchCityIntel(st.city)));
+  // Recolhe informação turística real e país/coordenadas de CADA cidade visitada em paralelo
+  const [intels, cityGeos] = await Promise.all([
+    Promise.all(stays.map((st) => fetchCityIntel(st.city))),
+    Promise.all(stays.map((st) => geocodeCity(st.city))),
+  ]);
 
   const isOneWay = req.query.tripType === 'oneway';
   const firstDate = transports[0].date;
@@ -561,6 +566,15 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
     tips.push('Autocarro: chegue ao terminal 20–25 min antes para confirmar o cais de embarque.');
   }
 
+  const extras = buildContextualExtras({
+    cities: intels.map((intel, idx) => ({
+      name: intel.cityName,
+      countryCode: cityGeos[idx]?.countryCode,
+      country: cityGeos[idx]?.country,
+    })),
+    transports,
+  });
+
   return {
     title:
       routeCities.length > 1
@@ -573,6 +587,7 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
     summaryLines,
     days,
     attractions: allAttractions,
+    extras,
     tips,
     warnings,
     bookingLinks,

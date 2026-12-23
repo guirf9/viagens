@@ -40,3 +40,16 @@ CREATE TABLE IF NOT EXISTS support_messages (
 
 CREATE INDEX IF NOT EXISTS idx_support_messages_created
   ON support_messages (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS affiliate_clicks (
+  id TEXT PRIMARY KEY,
+  partner TEXT NOT NULL,
+  category TEXT NOT NULL,
+  city TEXT NOT NULL DEFAULT '',
+  target_host TEXT NOT NULL,
+  lang TEXT NOT NULL DEFAULT 'pt',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_affiliate_clicks_partner
+  ON affiliate_clicks (partner, created_at DESC);

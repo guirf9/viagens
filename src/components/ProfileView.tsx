@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import type { AuthUser, SavedFavoriteTrip } from '../types/trip';
+import { trackedLink } from '../utils/affiliateLink';
 import { downloadGuidePdf } from '../utils/guidePdf';
 
 interface Props {
@@ -127,7 +128,17 @@ export const ProfileView: React.FC<Props> = ({
                               · {seg.from} → {seg.to} ({formatDate(seg.date)} {seg.departTime}→{seg.arriveTime}) ·{' '}
                               <strong>{formatMoney(seg.priceTotal)}</strong>
                             </span>
-                            <a href={seg.bookingUrl} target="_blank" rel="noopener noreferrer">
+                            <a
+                              href={trackedLink({
+                                url: seg.bookingUrl,
+                                partner: seg.provider,
+                                category: 'transport',
+                                city: seg.to,
+                                lang,
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
                               {t.bookLink} <ExternalLink size={11} />
                             </a>
                           </li>
@@ -138,7 +149,17 @@ export const ProfileView: React.FC<Props> = ({
                             <strong>{tr.provider}</strong> · {tr.from} → {tr.to} ({formatDate(tr.date)} {tr.departTime}→
                             {tr.arriveTime}) · <strong>{formatMoney(tr.priceTotal)}</strong>
                           </span>
-                          <a href={tr.bookingUrl} target="_blank" rel="noopener noreferrer">
+                          <a
+                            href={trackedLink({
+                              url: tr.bookingUrl,
+                              partner: tr.provider,
+                              category: 'transport',
+                              city: tr.to,
+                              lang,
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
                             {t.bookLink} <ExternalLink size={11} />
                           </a>
                         </li>
@@ -163,7 +184,17 @@ export const ProfileView: React.FC<Props> = ({
                             </>
                           ) : null}
                         </span>
-                        <a href={l.bookingUrl} target="_blank" rel="noopener noreferrer">
+                        <a
+                          href={trackedLink({
+                            url: l.bookingUrl,
+                            partner: l.providerName || 'Booking.com',
+                            category: 'lodging',
+                            city: l.city,
+                            lang,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
                           {t.lodgingLink} <ExternalLink size={11} />
                         </a>
                       </li>

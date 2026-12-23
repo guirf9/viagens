@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Car,
   Check,
   Compass,
   Download,
@@ -10,10 +11,15 @@ import {
   Lightbulb,
   MapPin,
   RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Ticket,
+  Wifi,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
-import type { AuthUser, GuideItemKind, TripGuide } from '../types/trip';
+import type { AuthUser, GuideExtraKind, GuideItemKind, TripGuide } from '../types/trip';
+import { trackedLink } from '../utils/affiliateLink';
 import { downloadGuidePdf } from '../utils/guidePdf';
 
 interface Props {
@@ -53,6 +59,13 @@ export const GuideStep: React.FC<Props> = ({
 
   const handleDownload = () => {
     downloadGuidePdf(guide, { user, lang, routeLabel });
+  };
+
+  const renderExtraIcon = (kind: GuideExtraKind) => {
+    if (kind === 'atividades') return <Ticket size={18} color="#d46528" />;
+    if (kind === 'seguro') return <ShieldCheck size={18} color="#1c7c54" />;
+    if (kind === 'esim') return <Wifi size={18} color="#0cafd5" />;
+    return <Car size={18} color="#1c5d99" />;
   };
 
   return (
@@ -112,7 +125,12 @@ export const GuideStep: React.FC<Props> = ({
             {guide.bookingLinks.map((link) => (
               <a
                 key={link.url + link.title}
-                href={link.url}
+                href={trackedLink({
+                  url: link.url,
+                  partner: link.title.split('—')[1]?.trim() || link.title,
+                  category: /alojamento/i.test(link.title) ? 'lodging' : 'transport',
+                  lang,
+                })}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-secondary"
@@ -196,9 +214,74 @@ export const GuideStep: React.FC<Props> = ({
                     .join(' · ')}
                 </div>
                 <div style={{ fontSize: '0.82rem', color: '#516170', lineHeight: 1.5 }}>{a.description}</div>
+                <div style={{ marginTop: '8px' }}>
+                  <a
+                    href={trackedLink({
+                      url: `https://www.getyourguide.com/s/?q=${encodeURIComponent(`${a.name} ${a.city || ''}`.trim())}&searchSource=3`,
+                      partner: 'GetYourGuide',
+                      category: 'atividades',
+                      city: a.city,
+                      lang,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      color: '#1c5d99',
+                      textDecoration: 'none',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <Ticket size={12} /> {t.findTickets} <ExternalLink size={11} />
+                  </a>
+                </div>
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {guide.extras && guide.extras.length > 0 && (
+        <div className="card summary-card">
+          <h3>
+            <Sparkles size={18} color="#0cafd5" style={{ verticalAlign: '-3px', marginRight: '6px' }} />
+            {t.extrasTitle}
+          </h3>
+          <p className="hint-text" style={{ margin: '0 0 14px' }}>
+            {t.extrasSub}
+          </p>
+          <div className="extras-grid">
+            {guide.extras.map((ex, idx) => (
+              <div key={`${ex.kind}-${ex.partner}-${idx}`} className="extra-card">
+                <div className="extra-head">
+                  <span className="extra-icon-wrap">{renderExtraIcon(ex.kind)}</span>
+                  {ex.badge && <span className="pill pill-green">{ex.badge}</span>}
+                </div>
+                <div className="extra-title">{ex.title}</div>
+                <p className="extra-desc">{ex.description}</p>
+                <a
+                  href={trackedLink({
+                    url: ex.url,
+                    partner: ex.partner,
+                    category: ex.kind,
+                    city: ex.city,
+                    lang,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary extra-cta"
+                >
+                  {ex.ctaLabel} <ExternalLink size={13} />
+                </a>
+              </div>
+            ))}
+          </div>
+          <p className="hint-text" style={{ marginTop: '12px', fontSize: '0.76rem' }}>
+            {t.extrasZeroFeesNote}
+          </p>
         </div>
       )}
 

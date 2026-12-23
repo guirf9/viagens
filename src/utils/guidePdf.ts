@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { notifyPdfGenerated } from '../api';
 import type { AppLanguage, AuthUser, GuideItemKind, TripGuide } from '../types/trip';
+import { trackedAbsoluteLink } from './affiliateLink';
 import { FAIRTRYP_LOGO_PDF_DATA_URL } from './logoData';
 
 /** As fontes padrão do PDF (Helvetica) usam WinAnsi/Latin-1: converte símbolos fora desse conjunto. */
@@ -285,13 +286,44 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
     y += 3;
   }
 
+  if (guide.extras && guide.extras.length > 0) {
+    sectionHeader('Extras recomendados e bilhetes sem filas');
+    for (const ex of guide.extras) {
+      ensure(16);
+      const header = ex.badge ? `${ex.title} [${ex.badge}]` : ex.title;
+      writeParagraph(header, M, contentW, 9.6, 'bold', NAVY, 4.5);
+      writeParagraph(ex.description, M + 2, contentW - 2, 8.6, 'normal', MUTED, 4.1);
+      const tracked = trackedAbsoluteLink({
+        url: ex.url,
+        partner: ex.partner,
+        category: ex.kind,
+        city: ex.city,
+      });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.4);
+      doc.setTextColor(28, 93, 153);
+      ensure(5);
+      doc.textWithLink(clean(`${ex.ctaLabel} (${ex.partner}) -> Abrir`), M + 2, y, { url: tracked });
+      y += 6;
+    }
+    y += 2;
+  }
+
   if (guide.bookingLinks.length > 0) {
     sectionHeader('Links diretos das reservas escolhidas');
     for (const link of guide.bookingLinks) {
       ensure(10);
       writeParagraph(link.title, M, contentW, 9.2, 'bold', NAVY, 4.4);
-      writeParagraph(link.url, M + 2, contentW - 2, 7.8, 'normal', [28, 93, 153], 3.8);
-      y += 1.5;
+      const tracked = trackedAbsoluteLink({
+        url: link.url,
+        partner: link.title.split('—')[1]?.trim() || link.title,
+        category: /alojamento/i.test(link.title) ? 'lodging' : 'transport',
+      });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.2);
+      doc.setTextColor(28, 93, 153);
+      doc.textWithLink(clean('Abrir pagina oficial de reserva ->'), M + 2, y, { url: tracked });
+      y += 5.5;
     }
   }
 

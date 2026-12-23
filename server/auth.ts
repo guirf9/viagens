@@ -1,4 +1,10 @@
-import type { AuthUser, SavedFavoriteTrip, StoredSupportMessage } from '../src/types/trip.js';
+import type {
+  AffiliateStatsSummary,
+  AuthUser,
+  SavedFavoriteTrip,
+  StoredAffiliateClick,
+  StoredSupportMessage,
+} from '../src/types/trip.js';
 import { getEnv } from './env.js';
 
 export interface StoredUser extends AuthUser {
@@ -14,6 +20,8 @@ export interface DataStore {
   saveFavorite(userId: string, favorite: SavedFavoriteTrip): Promise<void>;
   deleteFavorite(userId: string, favoriteId: string): Promise<boolean>;
   saveSupportMessage(msg: StoredSupportMessage): Promise<void>;
+  recordAffiliateClick(click: StoredAffiliateClick): Promise<void>;
+  getAffiliateStats(): Promise<AffiliateStatsSummary>;
 }
 
 const enc = new TextEncoder();

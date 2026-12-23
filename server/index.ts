@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import { handleApiRequest } from './router.js';
+import { handleAffiliateRedirect, handleApiRequest } from './router.js';
 import { localStore } from './localStore.js';
 import { createConsoleEmailSender } from './mailer.js';
 import { serpApiConfigured } from './serpapi.js';
@@ -13,6 +13,20 @@ const localMailer = createConsoleEmailSender();
 
 app.use(cors());
 app.use(express.json({ limit: '12mb' }));
+
+app.get('/go', (req, res) => {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(req.query)) {
+    if (typeof v === 'string') params.set(k, v);
+  }
+  const out = handleAffiliateRedirect({ searchParams: params, store: localStore });
+  if (out.status === 302) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(302, out.location);
+    return;
+  }
+  res.status(400).json({ error: out.error });
+});
 
 app.all('/api/*', async (req, res) => {
   try {

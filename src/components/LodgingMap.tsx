@@ -5,6 +5,7 @@ import { ExternalLink, MapPin } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
 import type { LodgingOption } from '../types/trip';
+import { trackedLink } from '../utils/affiliateLink';
 
 interface Props {
   city: string;
@@ -33,7 +34,7 @@ export const LodgingMap: React.FC<Props> = ({
   focusedId,
   cheapestPrice,
 }) => {
-  const { t, formatMoney } = useI18n();
+  const { t, lang, formatMoney } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<Map<string, L.Marker>>(new Map());
@@ -133,7 +134,14 @@ export const LodgingMap: React.FC<Props> = ({
       });
 
       marker.on('click', () => {
-        window.open(hotel.bookingUrl, '_blank', 'noopener,noreferrer');
+        const target = trackedLink({
+          url: hotel.bookingUrl,
+          partner: hotel.providerName || 'Booking.com',
+          category: 'lodging',
+          city: hotel.city || city,
+          lang,
+        });
+        window.open(target, '_blank', 'noopener,noreferrer');
       });
 
       markersRef.current.set(hotel.id, marker);

@@ -1,12 +1,18 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { SavedFavoriteTrip, StoredSupportMessage } from '../src/types/trip.js';
+import type {
+  AffiliateStatsSummary,
+  SavedFavoriteTrip,
+  StoredAffiliateClick,
+  StoredSupportMessage,
+} from '../src/types/trip.js';
 import type { DataStore, StoredUser } from './auth.js';
 
 interface DbShape {
   users: StoredUser[];
   favorites: Record<string, SavedFavoriteTrip[]>;
   supportMessages: StoredSupportMessage[];
+  affiliateClicks: StoredAffiliateClick[];
 }
 
 const DB_PATH = path.resolve(process.cwd(), '.data', 'fairtryp-db.json');
@@ -19,9 +25,10 @@ async function readDb(): Promise<DbShape> {
       users: Array.isArray(parsed.users) ? parsed.users : [],
       favorites: parsed.favorites && typeof parsed.favorites === 'object' ? parsed.favorites : {},
       supportMessages: Array.isArray(parsed.supportMessages) ? parsed.supportMessages : [],
+      affiliateClicks: Array.isArray(parsed.affiliateClicks) ? parsed.affiliateClicks : [],
     };
   } catch {
-    return { users: [], favorites: {}, supportMessages: [] };
+    return { users: [], favorites: {}, supportMessages: [], affiliateClicks: [] };
   }
 }
 
@@ -74,5 +81,30 @@ export const localStore: DataStore = {
     const db = await readDb();
     db.supportMessages.unshift(msg);
     await writeDb(db);
+  },
+
+  async recordAffiliateClick(click: StoredAffiliateClick): Promise<void> {
+    const db = await readDb();
+    db.affiliateClicks.unshift(click);
+    await writeDb(db);
+  },
+
+  async getAffiliateStats(): Promise<AffiliateStatsSummary> {
+    const db = await readDb();
+    const byPartnerMap = new Map<string, number>();
+    const byCategoryMap = new Map<string, number>();
+    for (const c of db.affiliateClicks) {
+      byPartnerMap.set(c.partner, (byPartnerMap.get(c.partner) || 0) + 1);
+      byCategoryMap.set(c.category, (byCategoryMap.get(c.category) || 0) + 1);
+    }
+    return {
+      totalClicks: db.affiliateClicks.length,
+      byPartner: Array.from(byPartnerMap.entries())
+        .map(([partner, clicks]) => ({ partner, clicks }))
+        .sort((a, b) => b.clicks - a.clicks),
+      byCategory: Array.from(byCategoryMap.entries())
+        .map(([category, clicks]) => ({ category, clicks }))
+        .sort((a, b) => b.clicks - a.clicks),
+    };
   },
 };

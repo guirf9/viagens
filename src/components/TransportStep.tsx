@@ -21,6 +21,7 @@ import type {
   TripQuery,
 } from '../types/trip';
 import { addDays, diffDays } from '../utils/dates';
+import { trackedLink } from '../utils/affiliateLink';
 import { SourceBanner } from './shared';
 
 const ModeIcon: React.FC<{ mode: TransportMode; size?: number }> = ({ mode, size = 18 }) => {
@@ -50,7 +51,7 @@ export const TransportStep: React.FC<Props> = ({
   onBack,
   onContinue,
 }) => {
-  const { t, formatMoney, formatDate } = useI18n();
+  const { t, lang, formatMoney, formatDate } = useI18n();
   const [modeFilter, setModeFilter] = useState<TransportMode | 'todos'>('todos');
   const [activeLegIdx, setActiveLegIdx] = useState(0);
 
@@ -350,7 +351,13 @@ export const TransportStep: React.FC<Props> = ({
                               <div className="segment-right">
                                 <span className="segment-price">{formatMoney(seg.priceTotal)}</span>
                                 <a
-                                  href={seg.bookingUrl}
+                                  href={trackedLink({
+                                    url: seg.bookingUrl,
+                                    partner: seg.provider,
+                                    category: 'transport',
+                                    city: seg.to,
+                                    lang,
+                                  })}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   onClick={(e) => e.stopPropagation()}
@@ -368,7 +375,13 @@ export const TransportStep: React.FC<Props> = ({
                           o.segments.map((seg, sIdx) => (
                             <a
                               key={`${o.id}-lnk-${sIdx}`}
-                              href={seg.bookingUrl}
+                              href={trackedLink({
+                                url: seg.bookingUrl,
+                                partner: seg.provider,
+                                category: 'transport',
+                                city: seg.to,
+                                lang,
+                              })}
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={(e) => e.stopPropagation()}
@@ -378,7 +391,13 @@ export const TransportStep: React.FC<Props> = ({
                           ))
                         ) : (
                           <a
-                            href={o.bookingUrl}
+                            href={trackedLink({
+                              url: o.bookingUrl,
+                              partner: o.provider,
+                              category: 'transport',
+                              city: o.to,
+                              lang,
+                            })}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}

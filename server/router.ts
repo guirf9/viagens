@@ -15,6 +15,8 @@ import {
   isValidEmail,
 } from '../src/utils/validation.js';
 import { buildGuide, SearchNotFoundError, searchLodging, searchTransport } from './agent.js';
+import { decorateAffiliateUrl, isAllowedPartnerUrl } from './affiliates.js';
+import { getEnv } from './env.js';
 import {
   extractBearerToken,
   generateId,
@@ -129,6 +131,17 @@ export async function handleApiRequest(args: {
         geminiEnabled: geminiConfigured(),
       },
     };
+  }
+
+  if (method === 'GET' && pathname === '/api/affiliate/stats') {
+    const payload = await verifyAuthToken(extractBearerToken(authHeader));
+    if (!payload) return { status: 401, body: { error: 'Autenticação necessária.' } };
+    const adminEmail = (getEnv('ADMIN_EMAIL') || 'gf26231@gmail.com').toLowerCase();
+    if (payload.email.toLowerCase() !== adminEmail) {
+      return { status: 403, body: { error: 'Acesso restrito ao administrador.' } };
+    }
+    const stats = await store.getAffiliateStats();
+    return { status: 200, body: stats };
   }
 
   /* ---- AUTH: REGISTAR (COM REGRAS + EMAIL PARA support@fairtryp.com) / LOGIN / PERFIL ---- */
@@ -391,4 +404,46 @@ export async function handleApiRequest(args: {
   }
 
   return { status: 404, body: { error: 'Endpoint não encontrado.' } };
+}
+
+/**
+ * Redirecionador seguro /go?u=<url>&p=<partner>&c=<category>&city=<city>&lang=<lang>
+ * - Valida o domínio de destino contra lista branca (zero risco de open redirect)
+ * - Aplica IDs de afiliado configurados no ambiente (Booking, GetYourGuide, Airalo, DiscoverCars, Travelpayouts)
+ * - Regista o clique na base de dados D1/local em segundo plano
+ */
+export function handleAffiliateRedirect(args: {
+  searchParams: URLSearchParams;
+  store: DataStore;
+  waitUntil?: (promise: Promise<unknown>) => void;
+}): { status: 302; location: string } | { status: 400; error: string } {
+  const rawUrl = (args.searchParams.get('u') || '').trim();
+  const parsed = isAllowedPartnerUrl(rawUrl);
+  if (!parsed) {
+    return { status: 400, error: 'URL de parceiro não permitido ou inválido.' };
+  }
+
+  const partner = (args.searchParams.get('p') || parsed.hostname).trim().slice(0, 80);
+  const category = (args.searchParams.get('c') || 'other').trim().slice(0, 40);
+  const city = (args.searchParams.get('city') || '').trim().slice(0, 80);
+  const lang = (args.searchParams.get('lang') || 'pt').trim().slice(0, 10);
+
+  const decorated = decorateAffiliateUrl(parsed.toString());
+
+  const logPromise = args.store
+    .recordAffiliateClick({
+      id: generateId('clk'),
+      partner,
+      category,
+      city,
+      targetHost: parsed.hostname.toLowerCase(),
+      lang,
+      createdAt: new Date().toISOString(),
+    })
+    .catch((err) => console.error('Affiliate click log error:', err));
+
+  if (args.waitUntil) args.waitUntil(logPromise);
+  else void logPromise;
+
+  return { status: 302, location: decorated };
 }

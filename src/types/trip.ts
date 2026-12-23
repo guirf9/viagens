@@ -173,6 +173,19 @@ export interface GuideAttraction {
   distanceKm?: number;
 }
 
+export type GuideExtraKind = 'atividades' | 'seguro' | 'esim' | 'transfer';
+
+export interface GuideExtra {
+  kind: GuideExtraKind;
+  badge?: string;
+  title: string;
+  description: string;
+  ctaLabel: string;
+  partner: string;
+  city?: string;
+  url: string;
+}
+
 export interface TripGuide {
   title: string;
   subtitle: string;
@@ -182,6 +195,7 @@ export interface TripGuide {
   summaryLines: string[];
   days: GuideDay[];
   attractions: GuideAttraction[];
+  extras?: GuideExtra[];
   tips: string[];
   warnings: string[];
   bookingLinks: SourceLink[];
@@ -223,6 +237,22 @@ export interface StoredSupportMessage extends SupportMessagePayload {
   id: string;
   emailed: boolean;
   createdAt: string;
+}
+
+export interface StoredAffiliateClick {
+  id: string;
+  partner: string;
+  category: string;
+  city: string;
+  targetHost: string;
+  lang: string;
+  createdAt: string;
+}
+
+export interface AffiliateStatsSummary {
+  totalClicks: number;
+  byPartner: Array<{ partner: string; clicks: number }>;
+  byCategory: Array<{ category: string; clicks: number }>;
 }
 
 export interface PdfNotifyPayload {

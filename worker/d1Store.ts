@@ -1,4 +1,9 @@
-import type { SavedFavoriteTrip, StoredSupportMessage } from '../src/types/trip.js';
+import type {
+  AffiliateStatsSummary,
+  SavedFavoriteTrip,
+  StoredAffiliateClick,
+  StoredSupportMessage,
+} from '../src/types/trip.js';
 import type { DataStore, StoredUser } from '../server/auth.js';
 import type { D1Database } from './types.js';
 
@@ -119,6 +124,51 @@ export function createD1Store(db: D1Database): DataStore {
           msg.createdAt
         )
         .run();
+    },
+
+    async recordAffiliateClick(click: StoredAffiliateClick): Promise<void> {
+      await db
+        .prepare(
+          `INSERT INTO affiliate_clicks (id, partner, category, city, target_host, lang, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          click.id,
+          click.partner,
+          click.category,
+          click.city,
+          click.targetHost,
+          click.lang || 'pt',
+          click.createdAt
+        )
+        .run();
+    },
+
+    async getAffiliateStats(): Promise<AffiliateStatsSummary> {
+      const [totRow, partnerRes, catRes] = await Promise.all([
+        db.prepare('SELECT COUNT(*) AS total FROM affiliate_clicks').first<{ total?: number }>(),
+        db
+          .prepare(
+            'SELECT partner, COUNT(*) AS clicks FROM affiliate_clicks GROUP BY partner ORDER BY clicks DESC LIMIT 30'
+          )
+          .all<{ partner: string; clicks: number }>(),
+        db
+          .prepare(
+            'SELECT category, COUNT(*) AS clicks FROM affiliate_clicks GROUP BY category ORDER BY clicks DESC LIMIT 20'
+          )
+          .all<{ category: string; clicks: number }>(),
+      ]);
+      return {
+        totalClicks: Number(totRow?.total ?? 0),
+        byPartner: (partnerRes.results || []).map((r) => ({
+          partner: r.partner,
+          clicks: Number(r.clicks),
+        })),
+        byCategory: (catRes.results || []).map((r) => ({
+          category: r.category,
+          clicks: Number(r.clicks),
+        })),
+      };
     },
   };
 }
