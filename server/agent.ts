@@ -314,7 +314,32 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
       }
     }
 
-    push(leg.date, transportItem(leg));
+    if (leg.segments && leg.segments.length >= 2) {
+      const [s1, s2] = leg.segments;
+      push(s1.date, {
+        time: s1.departTime,
+        kind: 'transporte',
+        title: `Voo 1: ${s1.from} → ${s1.to} (${s1.provider}${s1.flightNumber ? ` ${s1.flightNumber}` : ''})`,
+        details: `Chegada à escala às ${s1.arriveTime}${s1.arriveDate !== s1.date ? ` (${formatDatePt(s1.arriveDate)})` : ''}. Bilhete 1: ${s1.priceTotal} EUR.`,
+      });
+      push(s1.arriveDate, {
+        time: s1.arriveTime,
+        kind: 'aviso',
+        title: `Escala (self-transfer) em ${s1.to}`,
+        details: `Bilhetes separados Ryanair. Passe pela segurança/portão para embarcar no Voo 2 às ${s2.departTime}${s2.date !== s1.arriveDate ? ` de ${formatDatePt(s2.date)}` : ''}.`,
+      });
+      push(s2.date, {
+        time: s2.departTime,
+        kind: 'transporte',
+        title: `Voo 2: ${s2.from} → ${s2.to} (${s2.provider}${s2.flightNumber ? ` ${s2.flightNumber}` : ''})`,
+        details: `Chegada prevista às ${s2.arriveTime}${s2.arriveDate !== s2.date ? ` (${formatDatePt(s2.arriveDate)})` : ''}. Bilhete 2: ${s2.priceTotal} EUR.`,
+      });
+      warnings.push(
+        `Ligação com 2 voos Ryanair separados (${s1.from} → ${s1.to} → ${s2.to}): reserve ambos os bilhetes individualmente e faça check-in online nos 2 voos.`
+      );
+    } else {
+      push(leg.date, transportItem(leg));
+    }
 
     // Se está a chegar a uma cidade do roteiro -> Chegada + Check-in
     if (!isLast && stays[i]) {
@@ -487,9 +512,15 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
     `Rota: ${routeLabel}`,
     `Datas: ${formatDatePt(firstDate)} a ${formatDatePt(lastDate)} (${totalNights} ${totalNights === 1 ? 'noite' : 'noites'})`,
     `Viajantes: ${describeGroup(req.query)}`,
-    ...transports.map(
-      (t, idx) =>
-        `Transporte ${idx + 1}: ${t.provider} (${t.from} → ${t.to}) · ${formatDatePt(t.date)} ${t.departTime}→${t.arriveTime} · ${t.priceTotal} EUR`
+    ...transports.flatMap((t, idx) =>
+      t.segments && t.segments.length >= 2
+        ? t.segments.map(
+            (s, sIdx) =>
+              `Transporte ${idx + 1}.${sIdx + 1}: ${s.provider}${s.flightNumber ? ` ${s.flightNumber}` : ''} (${s.from} → ${s.to}) · ${formatDatePt(s.date)} ${s.departTime}→${s.arriveTime} · ${s.priceTotal} EUR`
+          )
+        : [
+            `Transporte ${idx + 1}: ${t.provider} (${t.from} → ${t.to}) · ${formatDatePt(t.date)} ${t.departTime}→${t.arriveTime} · ${t.priceTotal} EUR`,
+          ]
     ),
     ...lodgings.map(
       (l) =>
@@ -499,10 +530,19 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
   ];
 
   const bookingLinks: SourceLink[] = [
-    ...transports.map((t, idx) => ({
-      title: `Transporte ${idx + 1} — ${t.provider} (${t.date})`,
-      url: t.bookingUrl,
-    })),
+    ...transports.flatMap((t, idx) =>
+      t.segments && t.segments.length >= 2
+        ? t.segments.map((s, sIdx) => ({
+            title: `Transporte ${idx + 1} · Voo ${sIdx + 1} — ${s.provider} (${s.from.split('(')[0].trim()} → ${s.to.split('(')[0].trim()}, ${s.date})`,
+            url: s.bookingUrl,
+          }))
+        : [
+            {
+              title: `Transporte ${idx + 1} — ${t.provider} (${t.date})`,
+              url: t.bookingUrl,
+            },
+          ]
+    ),
     ...lodgings.map((l) => ({
       title: `Alojamento (${l.city}) — ${l.name}`,
       url: l.bookingUrl,

@@ -29,6 +29,20 @@ export interface TripQuery {
 
 export type TransportMode = 'aviao' | 'autocarro' | 'comboio' | 'ferry' | 'outro';
 
+export interface TransportSegment {
+  provider: string;
+  flightNumber?: string;
+  from: string;
+  to: string;
+  date: string;
+  departTime: string;
+  arriveDate: string;
+  arriveTime: string;
+  priceTotal: number;
+  pricePerPerson: number;
+  bookingUrl: string;
+}
+
 export interface TransportOption {
   id: string;
   legIndex: number;
@@ -49,6 +63,8 @@ export interface TransportOption {
   notes?: string;
   bookingUrl: string;
   compareUrl?: string;
+  /** Quando a opção combina 2 voos separados (ex.: Ryanair LIS → MLA + MLA → ZAG) */
+  segments?: TransportSegment[];
 }
 
 export type DataSource = 'online';

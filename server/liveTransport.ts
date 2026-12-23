@@ -2,6 +2,7 @@ import type {
   SourceLink,
   TransportLegGroup,
   TransportOption,
+  TransportSegment,
   TripQuery,
 } from '../src/types/trip.js';
 import { addDays, candidateDatesForMonth, diffDays, todayStr } from '../src/utils/dates.js';
@@ -420,6 +421,272 @@ async function fetchRyanairLeg(args: {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* RYANAIR 1 ESCALA (SELF-TRANSFER: SOMA DE 2 VOOS REAIS RYANAIR)     */
+/* Ex.: Lisboa -> Malta + Malta -> Zagreb, Lisboa -> Bergamo -> Zagreb*/
+/* ------------------------------------------------------------------ */
+
+const ryanairRoutesCache = new Map<string, Set<string>>();
+
+const NON_SCHENGEN_HUBS = new Set([
+  'STN', 'LTN', 'MAN', 'BHX', 'BRS', 'EDI', 'EMA', 'LBA', 'LPL', 'NCL', 'GLA', 'PIK', 'BOH', 'EXT',
+  'DUB', 'ORK', 'SNN', 'BFS', 'NOC', 'KIR', 'SOF', 'OTP', 'TIA', 'TGD', 'SKP', 'BEG', 'SJJ', 'RAK',
+  'AGA', 'FEZ', 'TNG', 'CMN', 'PFO', 'LCA',
+]);
+
+async function getRyanairRoutes(iata: string): Promise<Set<string>> {
+  const code = iata.toUpperCase();
+  const cached = ryanairRoutesCache.get(code);
+  if (cached) return cached;
+  try {
+    const res = await fetch(
+      `https://www.ryanair.com/api/views/locate/searchWidget/routes/pt/airport/${code}`,
+      { headers: UA, signal: AbortSignal.timeout(7000) }
+    );
+    if (!res.ok) return new Set();
+    const list = (await res.json()) as Array<{ arrivalAirport?: { code?: string } }>;
+    const set = new Set<string>();
+    for (const item of list) {
+      if (item.arrivalAirport?.code) set.add(item.arrivalAirport.code.toUpperCase());
+    }
+    ryanairRoutesCache.set(code, set);
+    return set;
+  } catch {
+    return new Set();
+  }
+}
+
+function formatHmDuration(mins: number): string {
+  const safe = Math.max(15, Math.round(mins));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return `${h}h${m ? ` ${String(m).padStart(2, '0')}m` : ''}`;
+}
+
+async function fetchRyanairConnectingLeg(args: {
+  legIndex: number;
+  direction: 'ida' | 'intercidades' | 'volta';
+  originIata: string;
+  destIata: string;
+  date: string;
+  adults: number;
+  children: number;
+  nearbyHubNote?: string;
+}): Promise<TransportOption[]> {
+  try {
+    const [origRoutes, destRoutes] = await Promise.all([
+      getRyanairRoutes(args.originIata),
+      getRyanairRoutes(args.destIata),
+    ]);
+    const commonHubs = new Set(Array.from(origRoutes).filter((c) => destRoutes.has(c) && c !== args.originIata && c !== args.destIata));
+    if (commonHubs.size === 0) return [];
+
+    // 1 única chamada para obter TODOS os voos reais da Ryanair a partir de originIata na data escolhida
+    const leg1Url =
+      `https://www.ryanair.com/api/farfnd/v4/oneWayFares` +
+      `?departureAirportIataCode=${args.originIata}` +
+      `&outboundDepartureDateFrom=${args.date}` +
+      `&outboundDepartureDateTo=${args.date}` +
+      `&currency=EUR&market=pt-pt&limit=200`;
+
+    const leg1Res = await fetch(leg1Url, { headers: UA, signal: AbortSignal.timeout(8000) });
+    if (!leg1Res.ok) return [];
+    const leg1Data = (await leg1Res.json()) as { fares?: RyanairFare[] };
+
+    const leg1Candidates = (leg1Data.fares || [])
+      .map((f) => f.outbound)
+      .filter(
+        (o): o is NonNullable<RyanairFare['outbound']> =>
+          Boolean(
+            o?.arrivalAirport?.iataCode &&
+              commonHubs.has(o.arrivalAirport.iataCode.toUpperCase()) &&
+              o.departureDate &&
+              o.arrivalDate &&
+              o.price?.value &&
+              o.price.value > 0
+          )
+      )
+      .sort((a, b) => (a.price?.value || 9999) - (b.price?.value || 9999))
+      .slice(0, 8);
+
+    if (leg1Candidates.length === 0) return [];
+
+    const paxCount = Math.max(1, args.adults + args.children);
+    const nextDate = addDays(args.date, 1);
+
+    const fetchHubToDest = async (hubCode: string, targetDate: string) => {
+      const u =
+        `https://www.ryanair.com/api/farfnd/v4/oneWayFares` +
+        `?departureAirportIataCode=${hubCode}` +
+        `&arrivalAirportIataCode=${args.destIata}` +
+        `&outboundDepartureDateFrom=${targetDate}` +
+        `&outboundDepartureDateTo=${targetDate}` +
+        `&currency=EUR&market=pt-pt`;
+      const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(7000) });
+      if (!r.ok) return [];
+      const d = (await r.json()) as { fares?: RyanairFare[] };
+      return (d.fares || [])
+        .map((f) => f.outbound)
+        .filter(
+          (o): o is NonNullable<RyanairFare['outbound']> =>
+            Boolean(o?.departureDate && o?.arrivalDate && o?.price?.value && o.price.value > 0)
+        );
+    };
+
+    const combos: Array<{ opt: TransportOption; sameDay: boolean }> = [];
+
+    await Promise.all(
+      leg1Candidates.map(async (f1) => {
+        const hubCode = f1.arrivalAirport!.iataCode!.toUpperCase();
+        const hubName = f1.arrivalAirport!.name || hubCode;
+        const arr1 = parseIsoLocal(f1.arrivalDate!);
+        const arr1Hour = Number(arr1.time.slice(0, 2));
+        const minLayover = NON_SCHENGEN_HUBS.has(hubCode) ? 150 : 115;
+
+        // Se chega antes das 18h tenta ligação no mesmo dia; se chega tarde (ou sem ligação no mesmo dia), tenta na manhã seguinte
+        const datesToTry: string[] = [];
+        if (arr1Hour < 18) datesToTry.push(arr1.date);
+        if (arr1Hour >= 13) datesToTry.push(nextDate);
+
+        let f2List: NonNullable<RyanairFare['outbound']>[] = [];
+        for (const dTry of datesToTry) {
+          const found = await fetchHubToDest(hubCode, dTry);
+          f2List.push(...found);
+          if (dTry === arr1.date && found.length > 0) {
+            // Verifica se já há ligação válida no mesmo dia antes de gastar outra chamada
+            const validSameDay = found.some((f2) => {
+              const lay = Math.round(
+                (new Date(f2.departureDate!).getTime() - new Date(f1.arrivalDate!).getTime()) / 60000
+              );
+              return lay >= minLayover && lay <= 15 * 60;
+            });
+            if (validSameDay) break;
+          }
+        }
+
+        for (const f2 of f2List) {
+          const arr1Ms = new Date(f1.arrivalDate!).getTime();
+          const dep2Ms = new Date(f2.departureDate!).getTime();
+          // Ambas as datas estão no fuso horário local do MESMO hub -> diferença de escala é exata!
+          const layoverMin = Math.round((dep2Ms - arr1Ms) / 60000);
+          if (layoverMin < minLayover || layoverMin > 15 * 60) continue;
+
+          const dep1 = parseIsoLocal(f1.departureDate!);
+          const dep2 = parseIsoLocal(f2.departureDate!);
+          const arr2 = parseIsoLocal(f2.arrivalDate!);
+
+          const flight1Min = Math.max(45, Math.round((arr1Ms - new Date(f1.departureDate!).getTime()) / 60000));
+          const flight2Min = Math.max(45, Math.round((new Date(f2.arrivalDate!).getTime() - dep2Ms) / 60000));
+          const totalDurationMin = flight1Min + layoverMin + flight2Min;
+
+          const p1PerPax = Math.round(f1.price!.value * 100) / 100;
+          const p2PerPax = Math.round(f2.price!.value * 100) / 100;
+          const p1Total = Math.round(p1PerPax * paxCount * 100) / 100;
+          const p2Total = Math.round(p2PerPax * paxCount * 100) / 100;
+          const combinedPerPax = Math.round((p1PerPax + p2PerPax) * 100) / 100;
+          const combinedTotal = Math.round((p1Total + p2Total) * 100) / 100;
+
+          const url1 = buildRyanairBookingUrl({
+            originIata: args.originIata,
+            destIata: hubCode,
+            date: dep1.date,
+            adults: args.adults,
+            children: args.children,
+          });
+          const url2 = buildRyanairBookingUrl({
+            originIata: hubCode,
+            destIata: args.destIata,
+            date: dep2.date,
+            adults: args.adults,
+            children: args.children,
+          });
+
+          const seg1: TransportSegment = {
+            provider: 'Ryanair',
+            flightNumber: f1.flightNumber || undefined,
+            from: `${f1.departureAirport?.name || args.originIata} (${args.originIata})`,
+            to: `${hubName} (${hubCode})`,
+            date: dep1.date,
+            departTime: dep1.time,
+            arriveDate: arr1.date,
+            arriveTime: arr1.time,
+            priceTotal: p1Total,
+            pricePerPerson: p1PerPax,
+            bookingUrl: url1,
+          };
+
+          const seg2: TransportSegment = {
+            provider: 'Ryanair',
+            flightNumber: f2.flightNumber || undefined,
+            from: `${hubName} (${hubCode})`,
+            to: `${f2.arrivalAirport?.name || args.destIata} (${args.destIata})`,
+            date: dep2.date,
+            departTime: dep2.time,
+            arriveDate: arr2.date,
+            arriveTime: arr2.time,
+            priceTotal: p2Total,
+            pricePerPerson: p2PerPax,
+            bookingUrl: url2,
+          };
+
+          const sameDay = dep1.date === arr2.date;
+          const layoverLabel = formatHmDuration(layoverMin);
+          const overnightTag = dep2.date !== arr1.date ? ' · escala noturna' : '';
+
+          combos.push({
+            sameDay,
+            opt: {
+              id: `ryr-conn-${args.legIndex}-${dep1.date}-${hubCode}-${dep2.time}`,
+              legIndex: args.legIndex,
+              direction: args.direction,
+              mode: 'aviao',
+              provider: `Ryanair (via ${hubName} · 2 voos)`,
+              from: seg1.from,
+              to: seg2.to,
+              date: dep1.date,
+              departTime: dep1.time,
+              arriveDate: arr2.date,
+              arriveTime: arr2.time,
+              durationLabel: formatHmDuration(totalDurationMin),
+              stopsLabel: `1 escala em ${hubName} (${layoverLabel}${overnightTag})`,
+              priceTotal: combinedTotal,
+              pricePerPerson: combinedPerPax,
+              approximate: false,
+              notes: `${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}Combinação self-transfer de 2 voos Ryanair (${p1PerPax.toFixed(2)}€ + ${p2PerPax.toFixed(2)}€ = ${combinedPerPax.toFixed(2)}€/pessoa × ${paxCount} = ${combinedTotal.toFixed(2)}€). Reserve os 2 bilhetes separados nos links abaixo.`,
+              bookingUrl: url1,
+              compareUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(
+                `Flights from ${args.originIata} to ${args.destIata} on ${dep1.date} one way`
+              )}&curr=EUR&hl=pt-PT`,
+              segments: [seg1, seg2],
+            },
+          });
+        }
+      })
+    );
+
+    // Ordena por preço crescente (com pequeno desempate a favor de ligações no mesmo dia) e mantém até 6 hubs distintos
+    combos.sort((a, b) => {
+      if (Math.abs(a.opt.priceTotal - b.opt.priceTotal) <= 3 && a.sameDay !== b.sameDay) {
+        return a.sameDay ? -1 : 1;
+      }
+      return a.opt.priceTotal - b.opt.priceTotal;
+    });
+
+    const seenHub = new Set<string>();
+    const best: TransportOption[] = [];
+    for (const c of combos) {
+      const hubKey = c.opt.segments?.[0]?.to || c.opt.id;
+      if (seenHub.has(hubKey)) continue;
+      seenHub.add(hubKey);
+      best.push(c.opt);
+      if (best.length >= 6) break;
+    }
+    return best;
+  } catch {
+    return [];
+  }
+}
+
 function dedupeAndSortAscending(items: TransportOption[]): TransportOption[] {
   const sorted = [...items].sort((a, b) => a.priceTotal - b.priceTotal);
   const seen = new Set<string>();
@@ -519,16 +786,17 @@ async function searchOneMultiCityLeg(args: {
     fromGeo && toGeo ? Math.round(haversineKm(fromGeo.lat, fromGeo.lon, toGeo.lat, toGeo.lon)) : null;
   const sameCountryPT = fromGeo?.countryCode === 'PT' && toGeo?.countryCode === 'PT';
   const isLongDistance = distanceKm != null && distanceKm >= 350;
-  const isIntercontinental = distanceKm != null && distanceKm >= 2500;
+  const isIntercontinental = distanceKm != null && distanceKm >= 3800;
+  const skipGroundEurope = distanceKm != null && distanceKm >= 2600;
   const nearbyRadius = isLongDistance && !isIntercontinental ? 220 : 0;
 
   const [flixFrom, flixTo, ryrFroms, ryrTos, rjFrom, rjTo] = await Promise.all([
-    isIntercontinental ? Promise.resolve(null) : resolveFlixCity(from, fromGeo),
-    isIntercontinental ? Promise.resolve(null) : resolveFlixCity(to, toGeo),
+    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(from, fromGeo),
+    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(to, toGeo),
     isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(from, fromGeo, nearbyRadius),
     isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(to, toGeo, nearbyRadius),
-    isIntercontinental ? Promise.resolve(null) : resolveRegioJetCity(from, fromGeo),
-    isIntercontinental ? Promise.resolve(null) : resolveRegioJetCity(to, toGeo),
+    skipGroundEurope ? Promise.resolve(null) : resolveRegioJetCity(from, fromGeo),
+    skipGroundEurope ? Promise.resolve(null) : resolveRegioJetCity(to, toGeo),
   ]);
 
   const tasks: Promise<TransportOption[]>[] = [];
@@ -636,6 +904,43 @@ async function searchOneMultiCityLeg(args: {
     );
   }
 
+  // Se não existir voo direto Ryanair entre o par principal (ex.: LIS -> ZAG), procura combinações de 2 voos Ryanair (1 escala) em paralelo!
+  let launchedConnecting = false;
+  if (pairs.length > 0 && !isIntercontinental && (distanceKm == null || distanceKm >= 450)) {
+    const primaryPair = pairs[0];
+    const origRoutes = await getRyanairRoutes(primaryPair.o.airport.code);
+    if (!origRoutes.has(primaryPair.d.airport.code.toUpperCase())) {
+      launchedConnecting = true;
+      const hubNote = primaryPair.d.isNearbyHub
+        ? `Aeroporto próximo a ${primaryPair.d.distanceKm} km de ${toGeo?.name || to}.`
+        : primaryPair.o.isNearbyHub
+          ? `Aeroporto de partida a ${primaryPair.o.distanceKm} km de ${fromGeo?.name || from}.`
+          : undefined;
+      sources.push({
+        title: `Ryanair 1 escala (${primaryPair.o.airport.code} → hub → ${primaryPair.d.airport.code})`,
+        url: buildRyanairBookingUrl({
+          originIata: primaryPair.o.airport.code,
+          destIata: primaryPair.d.airport.code,
+          date,
+          adults: query.adults,
+          children: query.children,
+        }),
+      });
+      tasks.push(
+        fetchRyanairConnectingLeg({
+          legIndex,
+          direction,
+          originIata: primaryPair.o.airport.code,
+          destIata: primaryPair.d.airport.code,
+          date,
+          adults: query.adults,
+          children: query.children,
+          nearbyHubNote: hubNote,
+        })
+      );
+    }
+  }
+
   const maxIataDist = isLongDistance ? 220 : 45;
   const [fromIata, toIata] = await Promise.all([
     pairs[0]?.o.airport.code
@@ -667,7 +972,28 @@ async function searchOneMultiCityLeg(args: {
     );
   }
 
-  const options = dedupeAndSortAscending((await Promise.all(tasks)).flat());
+  let flatOptions = (await Promise.all(tasks)).flat();
+  // Fallback: se existia rota sazonal Ryanair mas sem voos diretos nesta data, tenta combinação de 2 voos Ryanair!
+  if (
+    !launchedConnecting &&
+    pairs.length > 0 &&
+    !isIntercontinental &&
+    (distanceKm == null || distanceKm >= 450) &&
+    !flatOptions.some((o) => o.id.startsWith('ryr-'))
+  ) {
+    const conn = await fetchRyanairConnectingLeg({
+      legIndex,
+      direction,
+      originIata: pairs[0].o.airport.code,
+      destIata: pairs[0].d.airport.code,
+      date,
+      adults: query.adults,
+      children: query.children,
+    });
+    flatOptions = [...flatOptions, ...conn];
+  }
+
+  const options = dedupeAndSortAscending(flatOptions);
   const baseExtras = buildExtraLinksForRoute({
     from,
     to,
@@ -826,16 +1152,17 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   if (depDates.length === 0) depDates.push(addDays(todayStr(), 30));
 
   const isLongDistance = distanceKm != null && distanceKm >= 350;
-  const isIntercontinental = distanceKm != null && distanceKm >= 2500;
+  const isIntercontinental = distanceKm != null && distanceKm >= 3800;
+  const skipGroundEurope = distanceKm != null && distanceKm >= 2600;
   const nearbyRadius = isLongDistance && !isIntercontinental ? 220 : 0;
 
   const [flixOrigin, flixDest, ryrOrigins, ryrDests, rjOrigin, rjDest] = await Promise.all([
-    isIntercontinental ? Promise.resolve(null) : resolveFlixCity(query.origin, originGeo),
-    isIntercontinental ? Promise.resolve(null) : resolveFlixCity(query.destination, destGeo),
+    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(query.origin, originGeo),
+    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(query.destination, destGeo),
     isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(query.origin, originGeo, nearbyRadius),
     isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(query.destination, destGeo, nearbyRadius),
-    isIntercontinental ? Promise.resolve(null) : resolveRegioJetCity(query.origin, originGeo),
-    isIntercontinental ? Promise.resolve(null) : resolveRegioJetCity(query.destination, destGeo),
+    skipGroundEurope ? Promise.resolve(null) : resolveRegioJetCity(query.origin, originGeo),
+    skipGroundEurope ? Promise.resolve(null) : resolveRegioJetCity(query.destination, destGeo),
   ]);
 
   const tasks: Promise<TransportOption[]>[] = [];
@@ -1027,6 +1354,44 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         })
       );
     }
+
+    // Combinações Ryanair 1 escala (ida + volta) quando não existe rota direta Ryanair (ex.: Lisboa <-> Zagreb via Malta/Bergamo/Stansted)
+    if (!isIntercontinental && (distanceKm == null || distanceKm >= 450)) {
+      const p0 = airportPairs[0];
+      const origRoutes = await getRyanairRoutes(p0.o.airport.code);
+      if (!origRoutes.has(p0.d.airport.code.toUpperCase())) {
+        sources.push({
+          title: `Ryanair 1 escala (${p0.o.airport.code} ↔ hub ↔ ${p0.d.airport.code})`,
+          url: buildRyanairBookingUrl({
+            originIata: p0.o.airport.code,
+            destIata: p0.d.airport.code,
+            date: firstDep,
+            adults: query.adults,
+            children: query.children,
+          }),
+        });
+        tasks.push(
+          fetchRyanairConnectingLeg({
+            legIndex: 0,
+            direction: 'ida',
+            originIata: p0.o.airport.code,
+            destIata: p0.d.airport.code,
+            date: firstDep,
+            adults: query.adults,
+            children: query.children,
+          }),
+          fetchRyanairConnectingLeg({
+            legIndex: 1,
+            direction: 'volta',
+            originIata: p0.d.airport.code,
+            destIata: p0.o.airport.code,
+            date: firstRet,
+            adults: query.adults,
+            children: query.children,
+          })
+        );
+      }
+    }
   }
 
   // 3. Google Voos LIVE via SerpApi (TODAS as companhias aéreas: TAP, EasyJet, Iberia, Air France, Lufthansa, Emirates, etc.)
@@ -1055,7 +1420,49 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     );
   }
 
-  const results = dedupeAndSortAscending((await Promise.all(tasks)).flat());
+  let flatResults = (await Promise.all(tasks)).flat();
+
+  // Fallback para rotas sazonais Ryanair que existam no mapa mas sem voos diretos nestas datas
+  if (
+    airportPairs.length > 0 &&
+    !isIntercontinental &&
+    (distanceKm == null || distanceKm >= 450)
+  ) {
+    const hasOutRyr = flatResults.some((o) => o.direction === 'ida' && o.id.startsWith('ryr-'));
+    const hasInRyr = flatResults.some((o) => o.direction === 'volta' && o.id.startsWith('ryr-'));
+    const extraRyrTasks: Promise<TransportOption[]>[] = [];
+    if (!hasOutRyr) {
+      extraRyrTasks.push(
+        fetchRyanairConnectingLeg({
+          legIndex: 0,
+          direction: 'ida',
+          originIata: airportPairs[0].o.airport.code,
+          destIata: airportPairs[0].d.airport.code,
+          date: depDates[0],
+          adults: query.adults,
+          children: query.children,
+        })
+      );
+    }
+    if (!hasInRyr) {
+      extraRyrTasks.push(
+        fetchRyanairConnectingLeg({
+          legIndex: 1,
+          direction: 'volta',
+          originIata: airportPairs[0].d.airport.code,
+          destIata: airportPairs[0].o.airport.code,
+          date: firstRet,
+          adults: query.adults,
+          children: query.children,
+        })
+      );
+    }
+    if (extraRyrTasks.length > 0) {
+      flatResults = [...flatResults, ...(await Promise.all(extraRyrTasks)).flat()];
+    }
+  }
+
+  const results = dedupeAndSortAscending(flatResults);
   const baseExtras = buildExtraLinksForRoute({
     from: query.origin.trim(),
     to: query.destination.trim(),

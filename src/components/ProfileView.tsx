@@ -116,17 +116,34 @@ export const ProfileView: React.FC<Props> = ({
                     <Plane size={14} color="#1c5d99" /> {t.transportsWord} ({fav.selectedTransports.length})
                   </div>
                   <ul>
-                    {fav.selectedTransports.map((tr) => (
-                      <li key={tr.id}>
-                        <span>
-                          <strong>{tr.provider}</strong> · {tr.from} → {tr.to} ({formatDate(tr.date)} {tr.departTime}→
-                          {tr.arriveTime}) · <strong>{formatMoney(tr.priceTotal)}</strong>
-                        </span>
-                        <a href={tr.bookingUrl} target="_blank" rel="noopener noreferrer">
-                          {t.bookLink} <ExternalLink size={11} />
-                        </a>
-                      </li>
-                    ))}
+                    {fav.selectedTransports.map((tr) =>
+                      tr.segments && tr.segments.length >= 2 ? (
+                        tr.segments.map((seg, sIdx) => (
+                          <li key={`${tr.id}-s${sIdx}`}>
+                            <span>
+                              <strong>
+                                {seg.provider} ({sIdx + 1}/2)
+                              </strong>{' '}
+                              · {seg.from} → {seg.to} ({formatDate(seg.date)} {seg.departTime}→{seg.arriveTime}) ·{' '}
+                              <strong>{formatMoney(seg.priceTotal)}</strong>
+                            </span>
+                            <a href={seg.bookingUrl} target="_blank" rel="noopener noreferrer">
+                              {t.bookLink} <ExternalLink size={11} />
+                            </a>
+                          </li>
+                        ))
+                      ) : (
+                        <li key={tr.id}>
+                          <span>
+                            <strong>{tr.provider}</strong> · {tr.from} → {tr.to} ({formatDate(tr.date)} {tr.departTime}→
+                            {tr.arriveTime}) · <strong>{formatMoney(tr.priceTotal)}</strong>
+                          </span>
+                          <a href={tr.bookingUrl} target="_blank" rel="noopener noreferrer">
+                            {t.bookLink} <ExternalLink size={11} />
+                          </a>
+                        </li>
+                      )
+                    )}
                   </ul>
                 </div>
 

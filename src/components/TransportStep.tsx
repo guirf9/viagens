@@ -332,16 +332,60 @@ export const TransportStep: React.FC<Props> = ({
                       <div className="option-meta">
                         {formatDate(o.date)} · {o.durationLabel} · {o.stopsLabel}
                       </div>
+                      {o.segments && o.segments.length >= 2 && (
+                        <div className="segments-box">
+                          {o.segments.map((seg, sIdx) => (
+                            <div key={`${o.id}-seg-${sIdx}`} className="segment-row">
+                              <div className="segment-info">
+                                <span className="segment-tag">
+                                  {sIdx + 1}
+                                  {seg.flightNumber ? ` · ${seg.flightNumber}` : ''}
+                                </span>
+                                <span>
+                                  <strong>{seg.departTime}</strong> {seg.from} → <strong>{seg.arriveTime}</strong>{' '}
+                                  {seg.to}
+                                  {seg.date !== o.date ? ` (${formatDate(seg.date)})` : ''}
+                                </span>
+                              </div>
+                              <div className="segment-right">
+                                <span className="segment-price">{formatMoney(seg.priceTotal)}</span>
+                                <a
+                                  href={seg.bookingUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {t.bookLink} {sIdx + 1} <ExternalLink size={11} />
+                                </a>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       {o.notes && <div className="option-meta">{o.notes}</div>}
                       <div className="option-links">
-                        <a
-                          href={o.bookingUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {t.goDirectTo} {o.provider} <ExternalLink size={12} />
-                        </a>
+                        {o.segments && o.segments.length >= 2 ? (
+                          o.segments.map((seg, sIdx) => (
+                            <a
+                              key={`${o.id}-lnk-${sIdx}`}
+                              href={seg.bookingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {t.goDirectTo} {seg.provider} ({sIdx + 1}/2) <ExternalLink size={12} />
+                            </a>
+                          ))
+                        ) : (
+                          <a
+                            href={o.bookingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {t.goDirectTo} {o.provider} <ExternalLink size={12} />
+                          </a>
+                        )}
                         {o.compareUrl && (
                           <a
                             href={o.compareUrl}

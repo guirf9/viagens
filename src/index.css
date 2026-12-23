@@ -1986,3 +1986,72 @@ h1, h2, h3 {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Multi-segment Connecting Flights (Ryanair Self-Transfer) */
+.segments-box {
+  margin: 6px 0 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f5f9fc;
+  border: 1px solid #d5e5f2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.segment-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 0.77rem;
+  color: var(--ink);
+}
+
+.segment-row + .segment-row {
+  padding-top: 6px;
+  border-top: 1px dashed #d5e5f2;
+}
+
+.segment-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.segment-tag {
+  background: #0f2440;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.segment-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.segment-price {
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.segment-right a {
+  color: var(--blue);
+  font-weight: 700;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.segment-right a:hover {
+  text-decoration: underline;
+}
