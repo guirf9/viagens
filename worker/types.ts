@@ -64,4 +64,5 @@ export interface WorkerEnv {
   AFFILIATE_DISCOVERCARS_ID?: string;
   AFFILIATE_INSURANCE_URL?: string;
   AFFILIATE_TRANSFER_URL?: string;
+  AFFILIATE_KLOOK_URL?: string;
 }

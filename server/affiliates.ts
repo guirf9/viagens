@@ -54,6 +54,7 @@ const ALLOWED_REDIRECT_HOSTS = [
   'tripadvisor.com',
   'tripadvisor.pt',
   'getyourguide.com',
+  'klook.com',
   'tiqets.com',
   'civitatis.com',
   'airalo.com',
@@ -63,6 +64,7 @@ const ALLOWED_REDIRECT_HOSTS = [
   'iatiseguros.pt',
   'safetywing.com',
   'discovercars.com',
+  'gettransfer.com',
   'welcomepickups.com',
   'kiwi.com',
   'tp.media',
@@ -153,8 +155,11 @@ export function buildContextualExtras(args: {
   const extras: GuideExtra[] = [];
   const mainCity = args.cities[0];
 
-  // 1. Bilhetes sem filas e experiências (GetYourGuide com partner_id oficial) para cada cidade visitada (máx. 2 cartões)
+  // 1. Bilhetes sem filas e experiências (GetYourGuide com partner_id oficial + Klook) para as cidades visitadas
   const gygId = getEnv('AFFILIATE_GETYOURGUIDE_ID')?.trim() || 'WXOYHKZ';
+  const klookUrl = getEnv('AFFILIATE_KLOOK_URL')?.trim() || 'https://klook.tpx.gr/JjGeEqWZ';
+  const nonEuCity = args.cities.find((c) => c.countryCode && !EU_EEA_ROAMING_CODES.has(c.countryCode.toUpperCase()));
+
   for (const city of args.cities.slice(0, 2)) {
     const gygUrl = `https://www.getyourguide.com/s/?q=${encodeURIComponent(city.name)}&searchSource=3&partner_id=${encodeURIComponent(gygId)}&travel_agent=1&cmp=share_to_earn`;
     extras.push({
@@ -169,9 +174,23 @@ export function buildContextualExtras(args: {
     });
   }
 
+  if (mainCity) {
+    extras.push({
+      kind: 'atividades',
+      badge: nonEuCity ? 'Passes & bilhetes móveis' : 'Passes & experiências',
+      title: `Passes turísticos e atrações em ${mainCity.name}`,
+      description: nonEuCity
+        ? `Reserve bilhetes móveis instantâneos, passes de cidade, comboios turísticos e parques temáticos em ${mainCity.name} na Klook.`
+        : `Compare também passes de cidade, bilhetes instantâneos no telemóvel e excursões em ${mainCity.name} na Klook.`,
+      ctaLabel: 'Explorar na Klook',
+      partner: 'Klook',
+      city: mainCity.name,
+      url: klookUrl,
+    });
+  }
+
   // 2. Seguro de viagem / Proteção de escala separada (Heymondo / personalizado via env)
   const hasSelfTransfer = args.transports.some((t) => Boolean(t.segments && t.segments.length >= 2));
-  const nonEuCity = args.cities.find((c) => c.countryCode && !EU_EEA_ROAMING_CODES.has(c.countryCode.toUpperCase()));
   const insuranceUrl = getEnv('AFFILIATE_INSURANCE_URL')?.trim() || 'https://heymondo.pt/';
 
   if (hasSelfTransfer) {
@@ -262,7 +281,7 @@ export function buildContextualExtras(args: {
     });
   }
 
-  // 4. Transfer aeroporto / Aluguer de carro (DiscoverCars / Welcome Pickups) quando há voo em aeroporto secundário, chegada noturna ou ilha/costa
+  // 4. Transfer privado aeroporto/estação ↔ alojamento (GetTransfer oficial)
   const hasSecondaryAirport = args.transports.some(
     (t) =>
       SECONDARY_AIRPORTS.test(t.from) ||
@@ -272,21 +291,29 @@ export function buildContextualExtras(args: {
   const hasLateArrival = args.transports.some(
     (t) => t.mode === 'aviao' && (t.arriveTime >= '21:00' || t.arriveTime < '06:30')
   );
-  const transferUrl = getEnv('AFFILIATE_TRANSFER_URL')?.trim() || 'https://www.discovercars.com/pt';
+  const transferUrl = getEnv('AFFILIATE_TRANSFER_URL')?.trim() || 'https://gettransfer.tpx.gr/QRI3qL23';
 
-  if (hasFlight && (hasSecondaryAirport || hasLateArrival || mainCity)) {
+  if (mainCity) {
     extras.push({
       kind: 'transfer',
-      badge: hasSecondaryAirport ? 'Aeroporto secundário' : hasLateArrival ? 'Chegada noturna' : undefined,
-      title: `Transfer ou carro em ${mainCity?.name || 'destino'}`,
-      description: hasSecondaryAirport
-        ? 'O seu voo usa um aeroporto secundário mais afastado do centro. Compare aluguer de carro ou transfer direto para o alojamento.'
+      badge: hasSecondaryAirport
+        ? 'Aeroporto secundário'
         : hasLateArrival
-          ? 'Chegada em horário noturno: garanta transporte do aeroporto até ao hotel sem surpresas.'
-          : `Compare aluguer de carros sem taxas escondidas para explorar os arredores de ${mainCity?.name || 'destino'}.`,
-      ctaLabel: 'Comparar carros e transfers',
-      partner: 'DiscoverCars',
-      city: mainCity?.name,
+          ? 'Chegada noturna'
+          : hasFlight
+            ? 'Aeroporto ↔ Hotel'
+            : 'Transfer privado',
+      title: hasFlight
+        ? `Transfer aeroporto → alojamento em ${mainCity.name}`
+        : `Transfer privado em ${mainCity.name}`,
+      description: hasSecondaryAirport
+        ? 'O seu voo usa um aeroporto secundário mais afastado do centro. Compare propostas de motoristas com preço fixo na GetTransfer.'
+        : hasLateArrival
+          ? 'Chegada em horário noturno: reserve transfer privado do aeroporto até ao hotel com preço fechado antes de viajar.'
+          : `Compare transferes privados do aeroporto ou estação até ao alojamento em ${mainCity.name} com preço fixo na GetTransfer.`,
+      ctaLabel: 'Comparar transfers na GetTransfer',
+      partner: 'GetTransfer',
+      city: mainCity.name,
       url: transferUrl,
     });
   }
