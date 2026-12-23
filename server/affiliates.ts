@@ -214,7 +214,7 @@ export function buildContextualExtras(args: {
   // Mostrado em destinos fora do roaming UE/EEE, ou em viagens internacionais de avião (ex.: viajantes de fora da UE a visitar a Europa)
   const hasFlight = args.transports.some((t) => t.mode === 'aviao');
   const airaloUrl = getEnv('AFFILIATE_AIRALO_URL')?.trim() || 'https://airalo.tpx.gr/PXBW2MAh';
-  const yesimUrl = getEnv('AFFILIATE_YESIM_URL')?.trim() || 'https://yesim.tpx.gr/vzD375z0';
+  const yesimUrl = getEnv('AFFILIATE_YESIM_URL')?.trim() || 'https://yesim.tpx.gr/yhsfRt7o';
 
   if (nonEuCity) {
     extras.push({
