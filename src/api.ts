@@ -55,7 +55,7 @@ async function request<T>(method: 'GET' | 'POST' | 'DELETE', url: string, body?:
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError('Não foi possível contactar o servidor Fairtryp. Verifique a ligação ou se o servidor está ativo.', 0);
+    throw new ApiError('Não foi possível contactar o servidor FairTryp. Verifique a ligação ou se o servidor está ativo.', 0);
   }
 
   if (!res.ok) {

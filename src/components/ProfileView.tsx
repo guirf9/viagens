@@ -85,10 +85,10 @@ export const ProfileView: React.FC<Props> = ({
         </div>
       ) : favorites.length === 0 ? (
         <div className="card summary-card" style={{ textAlign: 'center', padding: '36px 24px' }}>
-          <Heart size={32} color="#d46528" style={{ marginBottom: '10px' }} />
+          <img src="/logo-mark.png" alt="FairTryp" style={{ width: '54px', height: '54px', marginBottom: '10px' }} />
           <h3 style={{ marginBottom: '6px' }}>Ainda não tem viagens guardadas</h3>
           <p className="hint-text" style={{ maxWidth: '460px', margin: '0 auto 18px' }}>
-            Pesquise os seus transportes e alojamentos no planeador Fairtryp, gere o guia em PDF e clique em{' '}
+            Pesquise os seus transportes e alojamentos no planeador FairTryp, gere o guia em PDF e clique em{' '}
             <strong>Guardar nos favoritos</strong> para manter tudo organizado aqui.
           </p>
           <button type="button" className="btn btn-primary" onClick={onBackToPlanner}>

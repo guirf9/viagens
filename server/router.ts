@@ -91,7 +91,7 @@ export async function handleApiRequest(args: {
       status: 200,
       body: {
         ok: true,
-        brand: 'Fairtryp',
+        brand: 'FairTryp',
         domain: 'fairtryp.com',
         onlineSearch: true,
         serpApiEnabled: serpApiConfigured(),

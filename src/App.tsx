@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Compass, ExternalLink, Heart, LogIn, LogOut, User, UserPlus } from 'lucide-react';
+import { ExternalLink, Heart, LogIn, LogOut, User, UserPlus } from 'lucide-react';
 import {
   ApiError,
   createGuide,
@@ -523,12 +523,13 @@ export function App() {
               goTo(1);
             }}
           >
-            <div className="brand-mark">
-              <Compass size={21} />
-            </div>
+            <img src="/logo-mark.png" alt="FairTryp" className="brand-logo-img" />
             <div>
-              <div className="brand-name">Fairtryp</div>
-              <div className="brand-tag">fairtryp.com · Viagens ao melhor preço</div>
+              <div className="brand-name">
+                <span className="brand-fair">Fair</span>
+                <span className="brand-tryp">Tryp</span>
+              </div>
+              <div className="brand-tag">fairtryp.com · Flights &amp; Stays · Zero Fees</div>
             </div>
           </a>
 
@@ -585,7 +586,10 @@ export function App() {
 
       <section className="hero">
         <div className="hero-inner">
-          <div className="hero-pill">Fairtryp · Pesquisa online em tempo real</div>
+          <div className="hero-pill">
+            <img src="/logo-mark.png" alt="" className="hero-pill-logo" aria-hidden="true" />
+            FairTryp · Pesquisa online em tempo real
+          </div>
           <h1>
             {view === 'profile'
               ? 'O seu perfil e viagens favoritas.'
@@ -787,6 +791,18 @@ export function App() {
           </>
         )}
       </main>
+
+      <footer className="site-footer">
+        <div className="site-footer-inner">
+          <div className="footer-brand">
+            <img src="/logo-full.png" alt="FairTryp — Flights & Stays · Zero Fees" className="footer-logo" />
+          </div>
+          <div className="footer-meta">
+            <strong>FairTryp</strong> · Pesquisa online de transportes, alojamentos com mapa de preços e guias de viagem em PDF.
+            <div className="footer-domain">fairtryp.com</div>
+          </div>
+        </div>
+      </footer>
 
       {authModalMode && (
         <AuthModal

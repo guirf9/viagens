@@ -1,4 +1,4 @@
--- Fairtryp (fairtryp.com) — Schema Cloudflare D1 (SQLite)
+-- FairTryp (fairtryp.com) — Schema Cloudflare D1 (SQLite)
 -- Executar com: npx wrangler d1 execute fairtryp-db --remote --file=cloudflare/schema.sql
 
 CREATE TABLE IF NOT EXISTS users (

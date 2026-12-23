@@ -4,7 +4,7 @@ import { geocodeCity, normalizeText } from './geo.js';
 import { lodgingLink } from './links.js';
 import { fetchSerpApiHotels, serpApiConfigured } from './serpapi.js';
 
-const UA = { 'User-Agent': 'Fairtryp/1.0 (https://fairtryp.com)' };
+const UA = { 'User-Agent': 'FairTryp/1.0 (https://fairtryp.com)' };
 
 const TRIPADVISOR_LOCATION_KEYS: Record<string, string> = {
   // Portugal

@@ -494,7 +494,7 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
     warnings,
     bookingLinks,
     source: 'online',
-    sourceNote: `Guia gerado pela Fairtryp (fairtryp.com) com informação real da Wikipédia/Wikivoyage para ${routeCities.join(', ')}, sincronizado com todos os seus transportes e horários de check-in/check-out.`,
+    sourceNote: `Guia gerado pela FairTryp (fairtryp.com) com informação real da Wikipédia/Wikivoyage para ${routeCities.join(', ')}, sincronizado com todos os seus transportes e horários de check-in/check-out.`,
     costs: { transport: transportCost, lodging: knownLodging },
   };
 }

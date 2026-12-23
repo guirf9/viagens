@@ -45,13 +45,20 @@ export const AuthModal: React.FC<Props> = ({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label={mode === 'login' ? 'Iniciar sessão na Fairtryp' : 'Criar conta na Fairtryp'}
+      aria-label={mode === 'login' ? 'Iniciar sessão na FairTryp' : 'Criar conta na FairTryp'}
       onClick={onClose}
     >
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h2>{mode === 'login' ? 'Bem-vindo de volta' : 'Criar conta Fairtryp'}</h2>
+            <div className="modal-brand">
+              <img src="/logo-mark.png" alt="FairTryp" className="modal-brand-logo" />
+              <span className="brand-name" style={{ fontSize: '1.25rem' }}>
+                <span className="brand-fair">Fair</span>
+                <span className="brand-tryp">Tryp</span>
+              </span>
+            </div>
+            <h2>{mode === 'login' ? 'Bem-vindo de volta' : 'Criar conta FairTryp'}</h2>
             <p>
               {contextMessage ||
                 'Guarde viagens completas (transportes, alojamentos e guia PDF) nos favoritos do seu perfil.'}

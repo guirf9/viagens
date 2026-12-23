@@ -150,7 +150,7 @@ export async function resolveGlobalIata(
     const res = await fetch(
       `https://autocomplete.travelpayouts.com/places2?term=${encodeURIComponent(clean)}&locale=pt&types[]=airport&types[]=city`,
       {
-        headers: { 'User-Agent': 'Fairtryp/1.0 (https://fairtryp.com)' },
+        headers: { 'User-Agent': 'FairTryp/1.0 (https://fairtryp.com)' },
         signal: AbortSignal.timeout(6000),
       }
     );

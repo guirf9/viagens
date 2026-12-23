@@ -1667,3 +1667,108 @@ h1, h2, h3 {
     display: none;
   }
 }
+
+
+/* FairTryp Brand Logo, Wordmark & Footer */
+.brand-logo-img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+.brand-name {
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 1.48rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.brand-fair {
+  color: #0f2440;
+}
+
+.brand-tryp {
+  color: #0cafd5;
+}
+
+.hero {
+  background: linear-gradient(180deg, #0f2440 0%, #17365a 100%);
+}
+
+.hero::after {
+  background:
+    radial-gradient(circle at 82% 22%, rgba(12, 175, 213, 0.24), transparent 44%),
+    radial-gradient(circle at 18% 85%, rgba(243, 147, 27, 0.16), transparent 40%);
+}
+
+.hero-pill-logo {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 999px;
+  padding: 2px;
+}
+
+.modal-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.modal-brand-logo {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+.site-footer {
+  margin-top: auto;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 28px 24px;
+}
+
+.site-footer-inner {
+  max-width: 1160px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.footer-logo {
+  height: 76px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.footer-meta {
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+  text-align: right;
+  line-height: 1.5;
+}
+
+.footer-domain {
+  font-weight: 700;
+  color: #0cafd5;
+  margin-top: 2px;
+}
+
+@media (max-width: 640px) {
+  .site-footer-inner {
+    justify-content: center;
+    text-align: center;
+  }
+  .footer-meta {
+    text-align: center;
+  }
+}

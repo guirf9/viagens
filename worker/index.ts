@@ -80,7 +80,7 @@ export default {
           },
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Erro interno no servidor Fairtryp.';
+        const message = err instanceof Error ? err.message : 'Erro interno no servidor FairTryp.';
         return new Response(JSON.stringify({ error: message }), {
           status: 500,
           headers: {
@@ -97,6 +97,6 @@ export default {
       return env.ASSETS.fetch(request);
     }
 
-    return new Response('Fairtryp API ativa em fairtryp.com', { status: 200 });
+    return new Response('FairTryp API ativa em fairtryp.com', { status: 200 });
   },
 };

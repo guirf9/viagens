@@ -30,6 +30,6 @@ app.all('/api/*', async (req, res) => {
 
 app.listen(PORT, () => {
   console.log(
-    `Servidor Fairtryp ativo em http://localhost:${PORT} (SerpApi: ${serpApiConfigured() ? 'ativo' : 'inativo'} · Gemini: ${geminiConfigured() ? 'ativo' : 'opcional'})`
+    `Servidor FairTryp ativo em http://localhost:${PORT} (SerpApi: ${serpApiConfigured() ? 'ativo' : 'inativo'} · Gemini: ${geminiConfigured() ? 'ativo' : 'opcional'})`
   );
 });

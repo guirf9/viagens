@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { GuideItemKind, TripGuide } from '../types/trip';
+import { FAIRTRYP_LOGO_PDF_DATA_URL } from './logoData';
 
 /** As fontes padrão do PDF (Helvetica) usam WinAnsi/Latin-1: converte símbolos fora desse conjunto. */
 function clean(text: string): string {
@@ -31,8 +32,9 @@ const KIND_LABEL: Record<GuideItemKind, string> = {
   aviso: 'AVISO',
 };
 
-const NAVY: [number, number, number] = [17, 34, 51];
-const ACCENT: [number, number, number] = [212, 101, 40];
+const NAVY: [number, number, number] = [15, 36, 64];
+const CYAN: [number, number, number] = [12, 175, 213];
+const ACCENT: [number, number, number] = [243, 147, 27];
 const INK: [number, number, number] = [30, 41, 54];
 const MUTED: [number, number, number] = [90, 102, 114];
 
@@ -87,26 +89,40 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
 
   /* ---- CABEÇALHO / CAPA ---- */
   doc.setFillColor(...NAVY);
-  doc.rect(0, 0, W, 44, 'F');
+  doc.rect(0, 0, W, 46, 'F');
+  doc.setFillColor(...CYAN);
+  doc.rect(0, 46, W * 0.68, 2.2, 'F');
   doc.setFillColor(...ACCENT);
-  doc.rect(0, 44, W, 2, 'F');
+  doc.rect(W * 0.68, 46, W * 0.32, 2.2, 'F');
+
+  // Emblema branco arredondado com o logo oficial FairTryp
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(M, 9, 26, 26, 4, 4, 'F');
+  try {
+    doc.addImage(FAIRTRYP_LOGO_PDF_DATA_URL, 'PNG', M + 1.5, 10.5, 23, 23);
+  } catch {
+    // fallback silencioso se ambiente não suportar imagem
+  }
+
+  const textX = M + 32;
+  const headerW = contentW - 32;
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(235, 210, 190);
-  doc.text('FAIRTRYP (fairtryp.com) - GUIA PERSONALIZADO DE VIAGEM', M, 13);
+  doc.setFontSize(9.5);
+  doc.setTextColor(125, 224, 244);
+  doc.text('FairTryp (fairtryp.com) - FLIGHTS & STAYS - ZERO FEES', textX, 15);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(20);
+  doc.setFontSize(19);
   doc.setTextColor(255, 255, 255);
-  const titleLines = doc.splitTextToSize(clean(guide.title), contentW) as string[];
-  doc.text(titleLines[0] || '', M, 25);
+  const titleLines = doc.splitTextToSize(clean(guide.title), headerW) as string[];
+  doc.text(titleLines[0] || '', textX, 25.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10.5);
-  doc.setTextColor(220, 228, 236);
-  doc.text(clean(guide.subtitle), M, 35);
-  y = 56;
+  doc.setFontSize(10);
+  doc.setTextColor(220, 232, 242);
+  doc.text(clean(guide.subtitle), textX, 34.5);
+  y = 58;
 
   /* ---- SOBRE O DESTINO ---- */
   if (guide.cityOverview) {
@@ -292,7 +308,7 @@ export function buildGuidePdf(guide: TripGuide): jsPDF {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(135, 142, 150);
-    doc.text(clean(`Fairtryp (fairtryp.com) - ${guide.title}`), M, H - 8);
+    doc.text(clean(`FairTryp (fairtryp.com) - ${guide.title}`), M, H - 8);
     doc.text(`Pagina ${p} de ${total}`, W - M, H - 8, { align: 'right' });
   }
 
