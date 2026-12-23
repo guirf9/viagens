@@ -233,7 +233,7 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
               )}
               {value.tripType === 'multicity' ? t.multicityTitle : t.whereTo}
             </h2>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div className="trip-type-controls">
               <div className="segmented" role="tablist" aria-label="Trip type">
                 <button
                   type="button"

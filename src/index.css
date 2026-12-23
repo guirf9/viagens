@@ -24,12 +24,20 @@
   box-sizing: border-box;
 }
 
+html {
+  overflow-x: clip;
+  max-width: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   background: var(--bg);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 h1, h2, h3 {
@@ -1712,16 +1720,6 @@ h1, h2, h3 {
   color: #0cafd5;
 }
 
-.hero {
-  background: linear-gradient(180deg, #0f2440 0%, #17365a 100%);
-}
-
-.hero::after {
-  background:
-    radial-gradient(circle at 82% 22%, rgba(12, 175, 213, 0.24), transparent 44%),
-    radial-gradient(circle at 18% 85%, rgba(243, 147, 27, 0.16), transparent 40%);
-}
-
 .hero-pill-logo {
   width: 18px;
   height: 18px;
@@ -2386,6 +2384,13 @@ h1, h2, h3 {
   gap: 5px;
 }
 
+.trip-type-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .swap-chip .swap-icon {
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -2667,6 +2672,16 @@ h1, h2, h3 {
   color: #fff;
 }
 
+.topbar-nav-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.install-label-short {
+  display: none;
+}
+
 .mobile-install-banner {
   margin-top: 16px;
   padding: 12px 14px;
@@ -2675,8 +2690,17 @@ h1, h2, h3 {
   color: #fff;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   box-shadow: 0 10px 24px rgba(15, 36, 64, 0.16);
+}
+
+.mobile-install-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
 }
 
 .mobile-install-icon {
@@ -2704,13 +2728,14 @@ h1, h2, h3 {
 }
 
 .mobile-install-cta {
-  padding: 8px 13px;
+  padding: 8px 14px;
   font-size: 0.8rem;
   flex-shrink: 0;
 }
 
 .mobile-install-banner .btn-icon-close {
   color: rgba(255, 255, 255, 0.7);
+  flex-shrink: 0;
 }
 
 .mobile-install-banner .btn-icon-close:hover {
@@ -2846,16 +2871,454 @@ h1, h2, h3 {
   line-height: 1.45;
 }
 
-@media (max-width: 640px) {
-  .mobile-install-banner {
+/* =========================================================
+   Mobile-First Polish (<= 768px & <= 640px) — Zero Overflow
+   ========================================================= */
+@media (max-width: 860px) {
+  .topbar-inner {
+    padding: 10px 14px;
+    gap: 10px;
     flex-wrap: wrap;
   }
+  .topbar-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    background: rgba(255, 255, 255, 0.96);
+  }
+
+  .topbar-inner {
+    padding: 10px 12px 10px;
+    gap: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .brand {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .brand-logo-img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-name {
+    font-size: 1.24rem;
+  }
+
+  .brand-tag {
+    display: none;
+  }
+
+  .topbar-actions {
+    display: contents;
+  }
+
+  .locale-controls {
+    order: 2;
+    padding: 2px 6px;
+    border-radius: 9px;
+    margin-left: auto;
+  }
+
+  .locale-select-wrap select,
+  .currency-select {
+    font-size: 0.76rem;
+    padding: 4px 2px;
+  }
+
+  .topbar-nav-buttons {
+    order: 3;
+    width: 100%;
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid #eee7dc;
+  }
+
+  .topbar-btn {
+    flex: 1 1 auto;
+    padding: 7px 8px !important;
+    font-size: 0.74rem !important;
+    border-radius: 9px !important;
+    gap: 4px !important;
+    white-space: nowrap;
+    min-height: 36px;
+  }
+
+  .install-label-full {
+    display: none;
+  }
+
+  .install-label-short {
+    display: inline;
+  }
+
+  .topbar-btn svg {
+    flex-shrink: 0;
+  }
+
+  /* Hero compacto e respirável */
+  .hero {
+    padding: 22px 16px 66px;
+  }
+
+  .hero-pill {
+    font-size: 0.72rem;
+    padding: 5px 11px;
+    margin-bottom: 10px;
+  }
+
+  .hero h1 {
+    font-size: 1.78rem;
+    line-height: 1.12;
+    margin-bottom: 8px;
+  }
+
+  .hero p {
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+
+  .hero-highlights {
+    gap: 6px;
+    margin-top: 14px;
+  }
+
+  .hero-chip {
+    font-size: 0.71rem;
+    padding: 5px 10px;
+  }
+
+  /* Main Container */
+  .main-container {
+    margin: -46px auto 44px;
+    padding: 0 12px;
+  }
+
+  /* Stepper horizontal compacto (4 passos numa só linha!) */
+  .stepper-bar {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 7px 6px;
+    gap: 4px;
+    margin-bottom: 14px;
+    border-radius: 13px;
+  }
+
+  .step button {
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 6px 3px;
+    gap: 4px;
+    font-size: 0.69rem;
+    line-height: 1.15;
+    border-radius: 9px;
+  }
+
+  .step-dot {
+    width: 24px;
+    height: 24px;
+    font-size: 0.72rem;
+  }
+
+  /* Cartões e Formulário */
+  .search-card {
+    padding: 14px;
+    border-radius: 15px;
+  }
+
+  .form-grid {
+    gap: 12px;
+  }
+
+  .form-section {
+    padding: 13px;
+    border-radius: 12px;
+  }
+
+  .section-header {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .section-title {
+    font-size: 0.9rem;
+  }
+
+  /* Inputs >= 16px para impedir zoom automático no iOS Safari */
+  .input,
+  .select {
+    font-size: 16px;
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+
+  .trip-type-controls {
+    width: 100%;
+  }
+
+  .segmented {
+    width: 100%;
+    display: flex;
+    padding: 3px;
+  }
+
+  .segmented button {
+    flex: 1;
+    padding: 8px 6px;
+    font-size: 0.76rem;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  /* Multidestino stop-row em mobile sem esmagar o input */
+  .stop-row {
+    flex-wrap: wrap;
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .stop-index {
+    margin-bottom: 0;
+    align-self: center;
+  }
+
+  .stop-row > .field:not(.stop-nights-field) {
+    flex: 1 1 calc(100% - 44px) !important;
+  }
+
+  .stop-nights-field {
+    width: auto;
+    flex: 1;
+  }
+
+  .btn-icon-remove {
+    height: 44px;
+    width: 44px;
+  }
+
+  .route-preview {
+    font-size: 0.76rem;
+    border-radius: 10px;
+    width: 100%;
+    word-break: break-word;
+  }
+
+  .chip-row {
+    gap: 6px;
+  }
+
+  .chip {
+    padding: 6px 11px;
+    font-size: 0.78rem;
+  }
+
+  .counter-row {
+    gap: 10px;
+  }
+
+  .stepper-control {
+    flex-shrink: 0;
+    gap: 10px;
+  }
+
+  .stepper-control button {
+    width: 34px;
+    height: 34px;
+  }
+
+  /* Barra de submit principal */
+  .submit-bar {
+    margin-top: 16px;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .submit-bar .btn-primary {
+    width: 100%;
+    padding: 13px 18px;
+    font-size: 0.96rem;
+  }
+
+  .submit-bar .hint-text {
+    text-align: center;
+    font-size: 0.76rem;
+  }
+
+  /* Banner mobile instalar app */
+  .mobile-install-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
   .mobile-install-cta {
     width: 100%;
     justify-content: center;
+    padding: 10px 14px;
   }
+
+  /* Rotas populares: 2 colunas limpas */
+  .featured-routes-head h3 {
+    font-size: 1.25rem;
+  }
+
+  .featured-routes-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .route-idea-card {
+    padding: 11px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+
+  .route-idea-top {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .route-idea-badge {
+    font-size: 0.65rem;
+    padding: 2px 7px;
+  }
+
+  .route-idea-nights {
+    font-size: 0.68rem;
+  }
+
+  .route-idea-title {
+    font-size: 0.84rem;
+    line-height: 1.25;
+  }
+
+  .route-idea-cta {
+    font-size: 0.72rem;
+  }
+
+  /* Widget GetYourGuide contido sem overflow */
+  .gyg-widget-card {
+    padding: 14px;
+    overflow: hidden;
+  }
+
+  .gyg-widget-head h3 {
+    font-size: 1.2rem;
+  }
+
+  /* Passos 2, 3 e 4 */
+  .step-heading {
+    padding: 15px;
+    border-radius: 14px;
+  }
+
+  .step-heading h2 {
+    font-size: 1.42rem;
+  }
+
+  .step-heading p {
+    font-size: 0.84rem;
+  }
+
+  .share-trip-bar {
+    width: 100%;
+  }
+
+  .share-trip-bar .share-btn-whatsapp,
+  .share-trip-bar .share-btn-copy {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .action-bar {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .action-bar.top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .action-bar.top .btn {
+    width: 100%;
+  }
+
+  .action-bar.sticky-bar {
+    bottom: 8px;
+    padding: 11px 12px max(11px, env(safe-area-inset-bottom));
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .action-bar.sticky-bar .action-summary {
+    text-align: center;
+    font-size: 0.84rem;
+  }
+
+  .action-bar.sticky-bar .btn {
+    width: 100%;
+    padding: 10px 14px;
+  }
+
+  .lodging-map-card {
+    padding: 14px;
+  }
+
+  .lodging-map-canvas {
+    height: 300px;
+  }
+
+  .summary-card,
+  .day-card,
+  .support-form-card,
+  .profile-header-card,
+  .favorite-card {
+    padding: 15px;
+  }
+
+  .segment-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .segment-right {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+  }
+
   .install-qr-box {
     flex-direction: column;
     text-align: center;
+  }
+
+  .modal-card {
+    padding: 16px;
+    border-radius: 15px;
+  }
+
+  .site-footer {
+    padding: 22px 14px;
+  }
+
+  .footer-logo {
+    height: 60px;
   }
 }

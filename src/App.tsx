@@ -785,7 +785,7 @@ export function App() {
             {/* Seletor de Idioma e Moeda */}
             <div className="locale-controls" aria-label="Language and currency">
               <label className="locale-select-wrap" title="Language / Idioma">
-                <Globe size={14} />
+                <Globe size={14} className="locale-globe" />
                 <select
                   aria-label="Idioma"
                   value={lang}
@@ -793,7 +793,7 @@ export function App() {
                 >
                   {LANGUAGES.map((l) => (
                     <option key={l} value={l}>
-                      {LANGUAGE_META[l].native} · {LANGUAGE_META[l].label}
+                      {LANGUAGE_META[l].native}
                     </option>
                   ))}
                 </select>
@@ -812,73 +812,77 @@ export function App() {
               </select>
             </div>
 
-            {/* Botão Instalar App (Android & iOS) */}
-            {!isAppInstalled && (
+            <div className="topbar-nav-buttons">
+              {/* Botão Instalar App (Android & iOS) */}
+              {!isAppInstalled && (
+                <button
+                  type="button"
+                  className="btn topbar-install-btn topbar-btn"
+                  title={t.installAppFooterBtn}
+                  onClick={handleInstallButtonClick}
+                >
+                  <Smartphone size={14} />{' '}
+                  <span className="install-label-full">{t.installAppBtn}</span>
+                  <span className="install-label-short">App</span>
+                </button>
+              )}
+
+              {/* Aba de Suporte */}
               <button
                 type="button"
-                className="btn topbar-install-btn topbar-btn"
-                title={t.installAppFooterBtn}
-                onClick={handleInstallButtonClick}
+                className={`btn ${view === 'support' ? 'btn-primary' : 'btn-secondary'} topbar-btn`}
+                onClick={openSupport}
               >
-                <Smartphone size={15} /> <span className="hide-sm">{t.installAppBtn}</span>
+                <LifeBuoy size={15} /> <span>{t.navSupport}</span>
               </button>
-            )}
 
-            {/* Aba de Suporte */}
-            <button
-              type="button"
-              className={`btn ${view === 'support' ? 'btn-primary' : 'btn-secondary'} topbar-btn`}
-              onClick={openSupport}
-            >
-              <LifeBuoy size={15} /> <span className="hide-xs">{t.navSupport}</span>
-            </button>
-
-            {user ? (
-              <>
-                <button
-                  type="button"
-                  className={`btn ${view === 'profile' ? 'btn-primary' : 'btn-secondary'} topbar-btn`}
-                  onClick={openProfile}
-                >
-                  <User size={15} />
-                  <span className="hide-xs">{user.name.split(' ')[0]}</span>
-                  <span className="fav-count-badge">
-                    <Heart size={11} /> {favorites.length}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary topbar-btn"
-                  title={t.navLogout}
-                  onClick={handleLogout}
-                >
-                  <LogOut size={15} /> <span className="hide-sm">{t.navLogout}</span>
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-secondary topbar-btn"
-                  onClick={() => {
-                    setAuthModalHint(null);
-                    setAuthModalMode('login');
-                  }}
-                >
-                  <LogIn size={15} /> <span className="hide-xs">{t.navLogin}</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary topbar-btn"
-                  onClick={() => {
-                    setAuthModalHint(null);
-                    setAuthModalMode('register');
-                  }}
-                >
-                  <UserPlus size={15} /> <span className="hide-xs">{t.navRegister}</span>
-                </button>
-              </>
-            )}
+              {user ? (
+                <>
+                  <button
+                    type="button"
+                    className={`btn ${view === 'profile' ? 'btn-primary' : 'btn-secondary'} topbar-btn`}
+                    onClick={openProfile}
+                  >
+                    <User size={15} />
+                    <span>{user.name.split(' ')[0]}</span>
+                    <span className="fav-count-badge">
+                      <Heart size={11} /> {favorites.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary topbar-btn"
+                    title={t.navLogout}
+                    onClick={handleLogout}
+                  >
+                    <LogOut size={15} /> <span className="hide-sm">{t.navLogout}</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-secondary topbar-btn"
+                    onClick={() => {
+                      setAuthModalHint(null);
+                      setAuthModalMode('login');
+                    }}
+                  >
+                    <LogIn size={15} /> <span>{t.navLogin}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary topbar-btn"
+                    onClick={() => {
+                      setAuthModalHint(null);
+                      setAuthModalMode('register');
+                    }}
+                  >
+                    <UserPlus size={15} /> <span>{t.navRegister}</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -1090,10 +1094,20 @@ export function App() {
 
                     {!isAppInstalled && !dismissedMobileBanner && (
                       <div className="mobile-install-banner">
-                        <img src="/icon-192.png" alt="FairTryp" className="mobile-install-icon" />
-                        <div className="mobile-install-text">
-                          <strong>{t.installMobileBannerTitle}</strong>
-                          <span>{t.installMobileBannerSub}</span>
+                        <div className="mobile-install-row">
+                          <img src="/icon-192.png" alt="FairTryp" className="mobile-install-icon" />
+                          <div className="mobile-install-text">
+                            <strong>{t.installMobileBannerTitle}</strong>
+                            <span>{t.installMobileBannerSub}</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-icon-close"
+                            aria-label="Fechar"
+                            onClick={() => setDismissedMobileBanner(true)}
+                          >
+                            <X size={16} />
+                          </button>
                         </div>
                         <button
                           type="button"
@@ -1101,14 +1115,6 @@ export function App() {
                           onClick={handleInstallButtonClick}
                         >
                           <Download size={14} /> {t.installAppBtn}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-icon-close"
-                          aria-label="Fechar"
-                          onClick={() => setDismissedMobileBanner(true)}
-                        >
-                          <X size={15} />
                         </button>
                       </div>
                     )}

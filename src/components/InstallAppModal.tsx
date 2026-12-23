@@ -67,13 +67,13 @@ export const InstallAppModal: React.FC<Props> = ({
       }}
     >
       <div className="modal-card install-modal-card">
-        <div className="modal-head">
-          <div className="modal-brand">
+        <div className="modal-header">
+          <div className="modal-brand" style={{ marginBottom: 0 }}>
             <img src="/icon-192.png" alt="FairTryp App" className="install-modal-icon" />
             <div>
-              <h3 id="install-modal-title" style={{ margin: 0 }}>
+              <h2 id="install-modal-title" style={{ margin: 0, fontSize: '1.42rem' }}>
                 {t.installModalTitle}
-              </h3>
+              </h2>
               <p style={{ margin: '2px 0 0', fontSize: '0.82rem', color: '#516170' }}>
                 {t.installModalSub}
               </p>
