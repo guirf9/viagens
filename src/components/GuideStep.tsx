@@ -21,7 +21,6 @@ import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
 import type { AuthUser, GuideExtraKind, GuideItemKind, TripGuide, TripQuery } from '../types/trip';
 import { trackPartnerClick } from '../utils/affiliateLink';
-import { downloadGuidePdf } from '../utils/guidePdf';
 import { buildShareUrl } from '../utils/shareTrip';
 import { GetYourGuideWidget } from './GetYourGuideWidget';
 import { ShareTripBar } from './ShareTripBar';
@@ -55,6 +54,22 @@ export const GuideStep: React.FC<Props> = ({
 }) => {
   const { t, lang, formatMoney } = useI18n();
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  const localizePrices = (text: string): string =>
+    text.replace(/(\d+(?:[.,]\d{1,2})?)\s*(?:EUR|€)\b/g, (_m, num: string) => {
+      const val = Number(num.replace(',', '.'));
+      return Number.isFinite(val) ? formatMoney(val) : _m;
+    });
+
+  const promoCopyLabels: Record<string, { copied: string; label: string }> = {
+    pt: { copied: 'copiado!', label: 'Código promo:' },
+    en: { copied: 'copied!', label: 'Promo code:' },
+    es: { copied: '¡copiado!', label: 'Código promo:' },
+    fr: { copied: 'copié !', label: 'Code promo :' },
+    de: { copied: 'kopiert!', label: 'Promo-Code:' },
+  };
+  const promoText = promoCopyLabels[lang] || promoCopyLabels.pt;
 
   const handleCopyCode = (code: string) => {
     try {
@@ -82,8 +97,14 @@ export const GuideStep: React.FC<Props> = ({
       ? query.stops[0]?.city?.trim() || guide.attractions[0]?.city || ''
       : query.destination.trim() || guide.attractions[0]?.city || '';
 
-  const handleDownload = () => {
-    downloadGuidePdf(guide, { user, lang, routeLabel, shareUrl: prodShareUrl });
+  const handleDownload = async () => {
+    setDownloadingPdf(true);
+    try {
+      const { downloadGuidePdf } = await import('../utils/guidePdf');
+      downloadGuidePdf(guide, { user, lang, routeLabel, shareUrl: prodShareUrl });
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const renderExtraIcon = (kind: GuideExtraKind) => {
@@ -101,8 +122,13 @@ export const GuideStep: React.FC<Props> = ({
       </div>
 
       <div className="action-bar top">
-        <button type="button" className="btn btn-primary" onClick={handleDownload}>
-          <Download size={17} /> {t.downloadPdfFull}
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={downloadingPdf}
+          onClick={() => void handleDownload()}
+        >
+          <Download size={17} /> {downloadingPdf ? t.authProcessing : t.downloadPdfFull}
         </button>
         {isSavedFavorite ? (
           <button type="button" className="btn btn-secondary" onClick={onOpenProfile}>
@@ -148,9 +174,25 @@ export const GuideStep: React.FC<Props> = ({
 
       <div className="card summary-card">
         <h3>{t.tripSummaryReserves}</h3>
+        <div className="guide-cost-strip">
+          <div className="guide-cost-pill">
+            <span>{t.stepTransport}</span>
+            <strong>{formatMoney(guide.costs.transport ?? 0)}</strong>
+          </div>
+          {guide.costs.lodging != null && (
+            <div className="guide-cost-pill">
+              <span>{t.lodgingLabel}</span>
+              <strong>{formatMoney(guide.costs.lodging)}</strong>
+            </div>
+          )}
+          <div className="guide-cost-pill total">
+            <span>{t.tripTotalLabel}</span>
+            <strong>{formatMoney(totalTripPrice)}</strong>
+          </div>
+        </div>
         <ul>
           {guide.summaryLines.map((l) => (
-            <li key={l}>{l}</li>
+            <li key={l}>{localizePrices(l)}</li>
           ))}
         </ul>
         {guide.bookingLinks.length > 0 && (
@@ -204,7 +246,7 @@ export const GuideStep: React.FC<Props> = ({
                     <div className="tl-title">
                       <span className={`kind-tag kind-${item.kind}`}>{kindLabel[item.kind]}</span> {item.title}
                     </div>
-                    {item.details && <div className="tl-details">{item.details}</div>}
+                    {item.details && <div className="tl-details">{localizePrices(item.details)}</div>}
                   </div>
                 </li>
               ))}
@@ -314,11 +356,11 @@ export const GuideStep: React.FC<Props> = ({
                   >
                     {copiedCode === ex.promoCode ? (
                       <>
-                        <Check size={13} /> Código <strong>{ex.promoCode}</strong> copiado!
+                        <Check size={13} /> <strong>{ex.promoCode}</strong> {promoText.copied}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Código promo: <strong>{ex.promoCode}</strong>
+                        <Copy size={13} /> {promoText.label} <strong>{ex.promoCode}</strong>
                       </>
                     )}
                   </button>
@@ -397,8 +439,13 @@ export const GuideStep: React.FC<Props> = ({
         <button type="button" className="btn btn-secondary" onClick={onRestart}>
           <RotateCcw size={16} /> {t.newTrip}
         </button>
-        <button type="button" className="btn btn-primary" onClick={handleDownload}>
-          <Download size={16} /> {t.downloadPdfShort}
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={downloadingPdf}
+          onClick={() => void handleDownload()}
+        >
+          <Download size={16} /> {downloadingPdf ? t.authProcessing : t.downloadPdfShort}
         </button>
       </div>
     </div>

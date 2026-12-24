@@ -236,7 +236,7 @@ export async function fetchSerpApiOneWayFlights(args: {
 
   try {
     const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
-      signal: AbortSignal.timeout(28000),
+      signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) return [];
     const data = (await res.json()) as {
@@ -313,7 +313,7 @@ export async function fetchSerpApiRoundTripFlights(
   try {
     const outRes = await fetch(
       `https://serpapi.com/search.json?${new URLSearchParams(baseParams).toString()}`,
-      { signal: AbortSignal.timeout(28000) }
+      { signal: AbortSignal.timeout(15000) }
     );
     if (!outRes.ok) return [];
     const outData = (await outRes.json()) as {
@@ -376,41 +376,69 @@ export async function fetchSerpApiRoundTripFlights(
     );
 
     let inOptions: TransportOption[] = [];
-    const tokenOffer = outOffers.find((o) => o.departure_token);
-    if (tokenOffer?.departure_token) {
+    const fetchReturnsForToken = async (tokOffer: SerpFlightOffer, startIdx: number): Promise<TransportOption[]> => {
+      if (!tokOffer.departure_token) return [];
       const retParams = new URLSearchParams({
         ...baseParams,
-        departure_token: tokenOffer.departure_token,
+        departure_token: tokOffer.departure_token,
       });
       const retRes = await fetch(`https://serpapi.com/search.json?${retParams.toString()}`, {
-        signal: AbortSignal.timeout(28000),
+        signal: AbortSignal.timeout(15000),
       });
-      if (retRes.ok) {
-        const retData = (await retRes.json()) as {
-          best_flights?: SerpFlightOffer[];
-          other_flights?: SerpFlightOffer[];
-        };
-        const retOffers = [...(retData.best_flights || []), ...(retData.other_flights || [])]
-          .filter((f) => f.flights && f.flights.length > 0)
-          .sort((a, b) => (a.price || tokenOffer.price || 0) - (b.price || tokenOffer.price || 0))
-          .slice(0, 6);
+      if (!retRes.ok) return [];
+      const retData = (await retRes.json()) as {
+        best_flights?: SerpFlightOffer[];
+        other_flights?: SerpFlightOffer[];
+      };
+      const retOffers = [...(retData.best_flights || []), ...(retData.other_flights || [])]
+        .filter((f) => f.flights && f.flights.length > 0)
+        .sort((a, b) => (a.price || tokOffer.price || 0) - (b.price || tokOffer.price || 0))
+        .slice(0, 6);
 
-        inOptions = retOffers.map((offer, idx) =>
-          mapSerpOffer({
-            offer,
-            idx,
-            legIndex: 1,
-            direction: 'volta',
-            fallbackDate: returnDate,
-            fromCity: query.destination.trim(),
-            toCity: query.origin.trim(),
-            depIata: arrIata,
-            arrIata: depIata,
-            query,
-            isRoundTripHalf: true,
-            rtPriceTotal: offer.price ?? tokenOffer.price,
-          })
+      return retOffers.map((offer, idx) =>
+        mapSerpOffer({
+          offer,
+          idx: startIdx + idx,
+          legIndex: 1,
+          direction: 'volta',
+          fallbackDate: returnDate,
+          fromCity: query.destination.trim(),
+          toCity: query.origin.trim(),
+          depIata: arrIata,
+          arrIata: depIata,
+          query,
+          isRoundTripHalf: true,
+          rtPriceTotal: offer.price ?? tokOffer.price,
+        })
+      );
+    };
+
+    const tokenOffer = outOffers.find((o) => o.departure_token);
+    if (tokenOffer) {
+      inOptions = await fetchReturnsForToken(tokenOffer, 0);
+
+      // Se a 1.ª companhia só tiver 1–2 opções de regresso (comum em voos intercontinentais como LIS↔NYC),
+      // consulta um 2.º departure_token de outra companhia para enriquecer a lista de regresso!
+      if (inOptions.length < 3) {
+        const firstAirline = tokenOffer.flights?.[0]?.airline || '';
+        const altTokenOffer = outOffers.find(
+          (o) =>
+            o !== tokenOffer &&
+            o.departure_token &&
+            (o.flights?.[0]?.airline || '') !== firstAirline
         );
+        if (altTokenOffer) {
+          const extraIn = await fetchReturnsForToken(altTokenOffer, inOptions.length);
+          const seenRet = new Set(inOptions.map((o) => `${o.provider}|${o.departTime}|${o.arriveTime}`));
+          for (const opt of extraIn) {
+            const k = `${opt.provider}|${opt.departTime}|${opt.arriveTime}`;
+            if (!seenRet.has(k)) {
+              seenRet.add(k);
+              inOptions.push(opt);
+            }
+          }
+          inOptions = inOptions.sort((a, b) => a.priceTotal - b.priceTotal).slice(0, 6);
+        }
       }
     }
 

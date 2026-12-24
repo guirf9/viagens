@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import {
   ArrowLeft,
   Building2,
@@ -12,9 +12,10 @@ import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
 import type { LodgingOption, LodgingSearchResult, TripQuery } from '../types/trip';
 import { trackPartnerClick } from '../utils/affiliateLink';
-import { LodgingMap } from './LodgingMap';
 import { ShareTripBar } from './ShareTripBar';
 import { SourceBanner } from './shared';
+
+const LodgingMap = lazy(() => import('./LodgingMap').then((m) => ({ default: m.LodgingMap })));
 
 interface Props {
   query: TripQuery;
@@ -345,15 +346,25 @@ export const LodgingStep: React.FC<Props> = ({
         </div>
       )}
 
-      <LodgingMap
-        city={activeGroup.city}
-        options={activeGroup.options}
-        centerLat={activeGroup.centerLat}
-        centerLon={activeGroup.centerLon}
-        selectedId={selectedByCity[activeGroup.city]?.id ?? null}
-        focusedId={focusedHotelId}
-        cheapestPrice={cheapest}
-      />
+      <Suspense
+        fallback={
+          <section className="card lodging-map-card">
+            <div className="empty" style={{ margin: 0 }}>
+              {activeGroup.city}…
+            </div>
+          </section>
+        }
+      >
+        <LodgingMap
+          city={activeGroup.city}
+          options={activeGroup.options}
+          centerLat={activeGroup.centerLat}
+          centerLon={activeGroup.centerLon}
+          selectedId={selectedByCity[activeGroup.city]?.id ?? null}
+          focusedId={focusedHotelId}
+          cheapestPrice={cheapest}
+        />
+      </Suspense>
 
       <div className="action-bar sticky-bar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>

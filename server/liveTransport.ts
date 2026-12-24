@@ -1141,11 +1141,12 @@ async function searchOneMultiCityLeg(args: {
   }
 
   // Google Maps Transit LIVE via SerpApi (CP, Rede Expressos, Gipsyy, ALSA, Renfe, Iryo, SNCF, Eurostar, Trenitalia, Italo, DB, etc.)
-  // Corre em Portugal (sameCountryPT) e rotas terrestres europeias até 950 km (onde comboio/autocarro regional faz sentido), com cache de 7 dias em D1!
+  // Só corre quando origem E destino são cidades reais reconhecidas (poupa créditos em erros de escrita) e até 950 km, com cache de 7 dias em D1!
   const canTryTransit =
     serpApiConfigured() &&
+    Boolean(fromGeo && toGeo) &&
     !isIntercontinental &&
-    (sameCountryPT || distanceKm == null || distanceKm <= 950) &&
+    (sameCountryPT || (distanceKm != null && distanceKm <= 950)) &&
     !/funchal|ponta delgada|madeira|acores|açores|terceira|tenerife|maiorka|maiorca|ibiza|reiquiavique|reykjavik|malta|chipre/i.test(
       `${from} ${to}`
     );
@@ -1302,46 +1303,55 @@ async function searchOneMultiCityLeg(args: {
     }
   }
 
-  // Fallback inteligente: tenta 2 voos Ryanair mesmo quando existe rota direta mas está sem voos no dia exato ou cara (>70€/pax),
-  // e tenta também 2.º par de aeroportos ou combinação multi-companhia low-cost (Ryanair + Vueling/easyJet/Wizz Air/Transavia)!
+  // Fallback inteligente em paralelo: tenta 2 voos Ryanair (1 escala) quando não há voo direto barato (<=75€/pax) no dia exato,
+  // evitando cascatas sequenciais lentas quando já existem voos diretos baratos (ex.: OPO -> MAD)!
   if (!isIntercontinental && (distanceKm == null || distanceKm >= 300)) {
     const paxCount = Math.max(1, query.adults + query.children);
     const perPax = (o: TransportOption) => o.pricePerPerson ?? o.priceTotal / paxCount;
-    const exactDayRyrDirect = flatOptions.filter(
-      (o) => o.id.startsWith('ryr-') && !o.id.startsWith('ryr-conn-') && o.date === date
+    const exactDayDirectFlights = flatOptions.filter(
+      (o) =>
+        o.mode === 'aviao' &&
+        !o.id.startsWith('ryr-conn-') &&
+        !o.id.startsWith('cross-conn-') &&
+        o.stopsLabel === 'Direto' &&
+        o.date === date
     );
     const cheapestExactDirectPerPax =
-      exactDayRyrDirect.length > 0 ? Math.min(...exactDayRyrDirect.map(perPax)) : Infinity;
+      exactDayDirectFlights.length > 0 ? Math.min(...exactDayDirectFlights.map(perPax)) : Infinity;
 
-    if (!launchedConnecting && pairs.length > 0 && (exactDayRyrDirect.length === 0 || cheapestExactDirectPerPax > 70)) {
-      const conn = await fetchRyanairConnectingLeg({
-        legIndex,
-        direction,
-        originIata: pairs[0].o.airport.code,
-        destIata: pairs[0].d.airport.code,
-        date,
-        adults: query.adults,
-        children: query.children,
-      });
-      flatOptions = [...flatOptions, ...conn];
+    const ryrConnTasks: Promise<TransportOption[]>[] = [];
+    if (!launchedConnecting && pairs.length > 0 && (exactDayDirectFlights.length === 0 || cheapestExactDirectPerPax > 75)) {
+      ryrConnTasks.push(
+        fetchRyanairConnectingLeg({
+          legIndex,
+          direction,
+          originIata: pairs[0].o.airport.code,
+          destIata: pairs[0].d.airport.code,
+          date,
+          adults: query.adults,
+          children: query.children,
+        })
+      );
+      if (pairs.length > 1 && exactDayDirectFlights.length === 0) {
+        const alt = pairs[1];
+        ryrConnTasks.push(
+          fetchRyanairConnectingLeg({
+            legIndex,
+            direction,
+            originIata: alt.o.airport.code,
+            destIata: alt.d.airport.code,
+            date,
+            adults: query.adults,
+            children: query.children,
+          })
+        );
+      }
+    }
+    if (ryrConnTasks.length > 0) {
+      flatOptions = [...flatOptions, ...(await Promise.all(ryrConnTasks)).flat()];
     }
 
-    // Se houver 2.º par de aeroportos próximos (ex. FCO/CIA, MXP/BGY, LIS/OPO) e ainda poucas ligações, tenta também!
-    if (pairs.length > 1 && flatOptions.filter((o) => o.id.startsWith('ryr-conn-')).length === 0) {
-      const alt = pairs[1];
-      const altConn = await fetchRyanairConnectingLeg({
-        legIndex,
-        direction,
-        originIata: alt.o.airport.code,
-        destIata: alt.d.airport.code,
-        date,
-        adults: query.adults,
-        children: query.children,
-      });
-      flatOptions = [...flatOptions, ...altConn];
-    }
-
-    // Combinação multi-companhia low-cost (Ryanair + Vueling/easyJet/Wizz Air/Transavia) quando não há voo barato (<85€/pax)
+    // Combinação multi-companhia low-cost (Ryanair + Vueling/easyJet/Wizz Air/Transavia) apenas quando ainda não há voo barato (<85€/pax)
     const flightsSoFar = flatOptions.filter((o) => o.mode === 'aviao');
     const cheapestFlightPerPax =
       flightsSoFar.length > 0 ? Math.min(...flightsSoFar.map(perPax)) : Infinity;
@@ -1613,11 +1623,12 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   }
 
   // 1c. Google Maps Transit LIVE via SerpApi (CP, Rede Expressos, Gipsyy, ALSA, Renfe, Iryo, SNCF, Eurostar, Trenitalia, Italo, DB, etc.)
-  // Corre em Portugal (sameCountryPT) e rotas terrestres europeias até 950 km, com cache persistente de 7 dias na D1!
+  // Só corre quando origem E destino existem no geocoder (evita gastar créditos em destinos inválidos) e até 950 km, com cache persistente de 7 dias na D1!
   const canTryTransit =
     serpApiConfigured() &&
+    Boolean(originGeo && destGeo) &&
     !isIntercontinental &&
-    (sameCountryPT || distanceKm == null || distanceKm <= 950) &&
+    (sameCountryPT || (distanceKm != null && distanceKm <= 950)) &&
     !/funchal|ponta delgada|madeira|acores|açores|terceira|tenerife|maiorka|maiorca|ibiza|reiquiavique|reykjavik|malta|chipre/i.test(
       `${query.origin} ${query.destination}`
     );

@@ -13,7 +13,6 @@ import {
 import { useI18n } from '../i18n';
 import type { AuthUser, SavedFavoriteTrip } from '../types/trip';
 import { trackPartnerClick } from '../utils/affiliateLink';
-import { downloadGuidePdf } from '../utils/guidePdf';
 import { buildShareUrl } from '../utils/shareTrip';
 
 interface Props {
@@ -226,14 +225,15 @@ export const ProfileView: React.FC<Props> = ({
                   type="button"
                   className="btn btn-secondary"
                   style={{ padding: '8px 14px', fontSize: '0.84rem' }}
-                  onClick={() =>
+                  onClick={async () => {
+                    const { downloadGuidePdf } = await import('../utils/guidePdf');
                     downloadGuidePdf(fav.guide, {
                       user,
                       lang,
                       routeLabel: fav.routeLabel,
                       shareUrl: buildShareUrl(fav.query, lang, true),
-                    })
-                  }
+                    });
+                  }}
                 >
                   <Download size={15} /> {t.downloadPdfShort}
                 </button>

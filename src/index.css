@@ -2928,12 +2928,20 @@ h1, h2, h3 {
     padding: 2px 6px;
     border-radius: 9px;
     margin-left: auto;
+    max-width: calc(100% - 140px);
   }
 
+  /* >= 16px para impedir zoom automático no iOS Safari ao tocar nos seletores */
   .locale-select-wrap select,
   .currency-select {
-    font-size: 0.76rem;
-    padding: 4px 2px;
+    font-size: 16px;
+    padding: 3px 1px;
+    line-height: 1.2;
+  }
+
+  .locale-select-wrap select {
+    max-width: 102px;
+    text-overflow: ellipsis;
   }
 
   .topbar-nav-buttons {
@@ -3321,4 +3329,47 @@ h1, h2, h3 {
   .footer-logo {
     height: 60px;
   }
+}
+
+/* Barra de custos dinâmicos (conversão imediata EUR/USD/GBP/CHF/BRL) no Passo 4 */
+.guide-cost-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.guide-cost-pill {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.guide-cost-pill span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.guide-cost-pill strong {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.guide-cost-pill.total {
+  background: linear-gradient(135deg, #0f2440 0%, #153b63 100%);
+  border-color: #0f2440;
+}
+
+.guide-cost-pill.total span {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.guide-cost-pill.total strong {
+  color: #ffffff;
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bus,
@@ -36,8 +36,12 @@ import {
 import { AuthModal } from './components/AuthModal';
 import { GetYourGuideWidget } from './components/GetYourGuideWidget';
 import { GuideStep } from './components/GuideStep';
-import { InstallAppModal, type BeforeInstallPromptEvent } from './components/InstallAppModal';
+import type { BeforeInstallPromptEvent } from './components/InstallAppModal';
 import { LodgingStep } from './components/LodgingStep';
+
+const InstallAppModal = lazy(() =>
+  import('./components/InstallAppModal').then((m) => ({ default: m.InstallAppModal }))
+);
 import { ProfileView } from './components/ProfileView';
 import { SearchStep, defaultQuery } from './components/SearchStep';
 import { SupportView } from './components/SupportView';
@@ -621,13 +625,14 @@ export function App() {
     }
   };
 
-  const handleCreateGuide = async () => {
+  const handleCreateGuide = async (overrideLang?: AppLanguage) => {
     const chosenTransports = orderedSelectedTransports();
     const chosenLodgings = orderedSelectedLodgings();
     const minLegs = query.tripType === 'oneway' ? 1 : 2;
     if (chosenTransports.length < minLegs || chosenLodgings.length === 0) return;
 
-    const key = `${lodgingKey}||${chosenLodgings.map((l) => l.id).join('|')}`;
+    const targetLang = overrideLang || lang;
+    const key = `${lodgingKey}||${chosenLodgings.map((l) => l.id).join('|')}||${targetLang}`;
     if (guide && guideKey === key) {
       goTo(4);
       return;
@@ -636,7 +641,7 @@ export function App() {
     setLoading('guide');
     try {
       const result = await createGuide({
-        query,
+        query: { ...query, lang: targetLang },
         selectedTransports: chosenTransports,
         selectedLodgings: chosenLodgings,
       });
@@ -649,6 +654,14 @@ export function App() {
       setLoading(null);
     }
   };
+
+  // Se o utilizador mudar o idioma enquanto consulta o Guia (Passo 4), regenera o guia no novo idioma
+  useEffect(() => {
+    if (step === 4 && guide && guideKey && !guideKey.startsWith('fav-') && !guideKey.endsWith(`||${lang}`)) {
+      void handleCreateGuide(lang);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang, step]);
 
   const performSaveFavorite = async () => {
     if (!guide) return;
@@ -1244,12 +1257,14 @@ export function App() {
       </footer>
 
       {showInstallModal && (
-        <InstallAppModal
-          canDirectInstall={Boolean(deferredInstallPrompt)}
-          isInstalled={isAppInstalled}
-          onDirectInstall={triggerDirectInstall}
-          onClose={() => setShowInstallModal(false)}
-        />
+        <Suspense fallback={null}>
+          <InstallAppModal
+            canDirectInstall={Boolean(deferredInstallPrompt)}
+            isInstalled={isAppInstalled}
+            onDirectInstall={triggerDirectInstall}
+            onClose={() => setShowInstallModal(false)}
+          />
+        </Suspense>
       )}
 
       {authModalMode && (
