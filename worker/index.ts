@@ -70,6 +70,7 @@ export default {
   async fetch(request: Request, env: WorkerEnv, ctx?: WorkerExecutionContext): Promise<Response> {
     setRuntimeEnv({
       SERPAPI_KEY: env.SERPAPI_KEY,
+      SEARCHAPI_KEY: env.SEARCHAPI_KEY,
       GEMINI_API_KEY: env.GEMINI_API_KEY,
       GEMINI_MODEL: env.GEMINI_MODEL,
       AUTH_SECRET: env.AUTH_SECRET,

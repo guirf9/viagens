@@ -52,6 +52,7 @@ export interface WorkerEnv {
   SUPPORT_EMAIL_FALLBACK?: string;
   ADMIN_EMAIL?: string;
   SERPAPI_KEY?: string;
+  SEARCHAPI_KEY?: string;
   GEMINI_API_KEY?: string;
   GEMINI_MODEL?: string;
   AUTH_SECRET?: string;

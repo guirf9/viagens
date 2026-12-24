@@ -119,6 +119,7 @@ export interface LodgingOption {
   lat?: number;
   lon?: number;
   directHotelUrl?: string;
+  googleHotelsUrl?: string;
   bookingUrl: string;
 }
 

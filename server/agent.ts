@@ -27,6 +27,7 @@ import { searchLiveCityLodging } from './liveLodging.js';
 import { fetchCityIntel } from './cityIntel.js';
 import { geocodeCity } from './geo.js';
 import { buildContextualExtras } from './affiliates.js';
+import { safeLang, serverT } from './i18n.js';
 import { serpApiConfigured } from './serpapi.js';
 
 export class SearchNotFoundError extends Error {
@@ -434,6 +435,8 @@ function describeGroup(q: TripQuery, lang: AppLanguage = 'pt'): string {
 /* ------------------------------------------------------------------ */
 
 export async function searchTransport(query: TripQuery): Promise<TransportSearchResult> {
+  const lang = safeLang(query.lang);
+  const st = serverT(lang);
   const nights = tripNights(query);
   const live = await searchLiveTransports(query);
 
@@ -454,15 +457,13 @@ export async function searchTransport(query: TripQuery): Promise<TransportSearch
     const emptyLegs = live.legs.filter((l) => l.options.length === 0);
     const missingNote =
       emptyLegs.length > 0
-        ? ` Nota: sem tarifas automáticas na(s) etapa(s) ${emptyLegs.map((l) => `${l.from} → ${l.to}`).join(', ')} — use os links diretos dessas etapas.`
+        ? st.transportMissingLegs(emptyLegs.map((l) => `${l.from} → ${l.to}`).join(', '))
         : '';
-    const ptNote = live.sameCountryPT
-      ? ' Também pode consultar Rede Expressos ou CP nos links abaixo.'
-      : '';
+    const ptNote = live.sameCountryPT ? st.transportPtNote : '';
 
     return {
       source: 'online',
-      note: `Consultadas todas as operadoras disponíveis (${providers}) e ordenadas por preço crescente.${missingNote}${ptNote}`,
+      note: st.transportBanner(providers, missingNote, ptNote),
       sources: live.sources,
       extraOperators: live.extraOperators,
       nights,
@@ -476,17 +477,8 @@ export async function searchTransport(query: TripQuery): Promise<TransportSearch
       ? query.stops.map((s) => s.city.trim()).join(' → ')
       : query.destination.trim();
 
-  const isIntercontinental = live.distanceKm != null && live.distanceKm >= 2500;
-  const hint = live.sameCountryPT
-    ? 'A FlixBus ainda poderá não ter bilhetes abertos para esta data — tente outra data ou consulte diretamente a Rede Expressos / CP abaixo.'
-    : serpApiConfigured()
-      ? 'Não existem tarifas automáticas disponíveis nestas datas exatas para esta rota. Experimente ajustar 1–2 dias nas datas ou consulte diretamente nos links abaixo.'
-      : isIntercontinental
-        ? 'Para voos intercontinentais com preços ao vivo dentro da app, configure uma SERPAPI_KEY no ficheiro .env. Pode também consultar os links diretos abaixo.'
-        : 'Experimente outras datas ou consulte diretamente nos links abaixo.';
-
   throw new SearchNotFoundError(
-    `Não foram encontrados transportes automáticos disponíveis para ${query.origin.trim()} → ${destLabel} nas datas escolhidas. ${hint}`,
+    st.noTransportError(`${query.origin.trim()} → ${destLabel}`),
     live.extraOperators
   );
 }
@@ -529,19 +521,21 @@ export function extractCityStays(
 }
 
 export async function searchLodging(req: LodgingSearchRequest): Promise<LodgingSearchResult> {
+  const lang = safeLang(req.query.lang);
+  const st = serverT(lang);
   const stays = extractCityStays(req.query, req.selectedTransports);
   if (stays.length === 0) {
-    throw new Error('Selecione um transporte para cada etapa antes de pesquisar alojamentos.');
+    throw new Error(st.selectTransportFirst);
   }
 
   const bundles = await Promise.all(
-    stays.map((st) =>
+    stays.map((stCity) =>
       searchLiveCityLodging({
         query: req.query,
-        city: st.city,
-        checkIn: st.checkIn,
-        checkOut: st.checkOut,
-        nights: st.nights,
+        city: stCity.city,
+        checkIn: stCity.checkIn,
+        checkOut: stCity.checkOut,
+        nights: stCity.nights,
       })
     )
   );
@@ -549,9 +543,7 @@ export async function searchLodging(req: LodgingSearchRequest): Promise<LodgingS
   const cities: LodgingCityGroup[] = bundles.map((b) => b.group);
   const emptyCities = cities.filter((c) => c.options.length === 0);
   if (emptyCities.length === cities.length) {
-    throw new Error(
-      `Não foram encontrados alojamentos com disponibilidade confirmada online em ${emptyCities.map((c) => c.city).join(', ')} para as datas escolhidas. Experimente outras datas.`
-    );
+    throw new Error(st.noLodgingError(emptyCities.map((c) => c.city).join(', ')));
   }
 
   const sourceMap = new Map<string, SourceLink>();
@@ -564,7 +556,7 @@ export async function searchLodging(req: LodgingSearchRequest): Promise<LodgingS
 
   return {
     source: 'online',
-    note: `Top 6 alojamentos mais baratos com disponibilidade confirmada${cities.length > 1 ? ` em cada uma das ${cities.length} cidades` : ` em ${cities[0].city}`} (${guests} ${guests === 1 ? 'hóspede' : 'hóspedes'} · ${roomsCount} ${roomsCount === 1 ? 'quarto' : 'quartos'}), com fotografias, mapa interativo e comparação entre Booking.com, Google Hotels, Agoda, Expedia e Vio.`,
+    note: st.lodgingBanner(cities.length, cities[0].city, guests, roomsCount),
     sources: Array.from(sourceMap.values()),
     roomsCount,
     cities,

@@ -22,6 +22,7 @@ import type {
 } from '../types/trip';
 import { addDays, diffDays } from '../utils/dates';
 import { trackPartnerClick } from '../utils/affiliateLink';
+import { localizeDynamicText } from '../utils/localizeDynamic';
 import { ShareTripBar } from './ShareTripBar';
 import { SourceBanner } from './shared';
 
@@ -180,7 +181,7 @@ export const TransportStep: React.FC<Props> = ({
     legIndex: leg.legIndex,
     direction: leg.direction,
     mode: 'outro',
-    provider: 'Reserva externa',
+    provider: t.externalBooking,
     from: leg.from,
     to: leg.to,
     date: leg.targetDate,
@@ -235,7 +236,7 @@ export const TransportStep: React.FC<Props> = ({
     return (
       <section key={leg.legIndex}>
         <h3 className="list-title">
-          {leg.label}{' '}
+          {localizeDynamicText(leg.label, lang)}{' '}
           <span>
             {leg.from} → {leg.to} · {formatDate(leg.targetDate)}
           </span>
@@ -313,7 +314,7 @@ export const TransportStep: React.FC<Props> = ({
                     </div>
                     <div className="option-body">
                       <div className="option-title">
-                        {o.provider}
+                        {localizeDynamicText(o.provider, lang)}
                         {cheapest ? (
                           <span className="pill pill-green">{t.cheapest}</span>
                         ) : cheapestInMode ? (
@@ -332,7 +333,7 @@ export const TransportStep: React.FC<Props> = ({
                         )}
                       </div>
                       <div className="option-meta">
-                        {formatDate(o.date)} · {o.durationLabel} · {o.stopsLabel}
+                        {formatDate(o.date)} · {o.durationLabel} · {localizeDynamicText(o.stopsLabel, lang)}
                       </div>
                       {o.segments && o.segments.length >= 2 && (
                         <div className="segments-box">
@@ -375,7 +376,7 @@ export const TransportStep: React.FC<Props> = ({
                           ))}
                         </div>
                       )}
-                      {o.notes && <div className="option-meta">{o.notes}</div>}
+                      {o.notes && <div className="option-meta">{localizeDynamicText(o.notes, lang)}</div>}
                       <div className="option-links">
                         {o.segments && o.segments.length >= 2 && o.segments.some((s) => s.priceTotal > 0) ? (
                           o.segments.map((seg, sIdx) => (

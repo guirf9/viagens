@@ -7,6 +7,7 @@ import type {
 } from '../src/types/trip.js';
 import { addDays, candidateDatesForMonth, diffDays, todayStr } from '../src/utils/dates.js';
 import { geocodeCity, haversineKm, normalizeText, type GeoPlace } from './geo.js';
+import { serverT } from './i18n.js';
 import { resolveGlobalIata } from './links.js';
 import {
   fetchSerpApiOneWayFlights,
@@ -1408,6 +1409,8 @@ async function searchOneMultiCityLeg(args: {
 }
 
 export async function searchLiveTransports(query: TripQuery): Promise<LiveTransportBundle> {
+  const st = serverT(query.lang);
+
   // MODO APENAS IDA (1 única etapa: Origem -> Destino com todas as operadoras ordenadas por preço crescente)
   if (query.tripType === 'oneway') {
     const depDate =
@@ -1428,7 +1431,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
       query,
       legIndex: 0,
       direction: 'ida',
-      label: `Ida: ${origin} → ${destination}`,
+      label: st.legOut(origin, destination),
       from: origin,
       to: destination,
       date: depDate,
@@ -1469,7 +1472,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
       legSpecs.push({
         legIndex: i,
         direction: i === 0 ? 'ida' : 'intercidades',
-        label: i === 0 ? `Etapa 1 (Ida): ${from} → ${to}` : `Etapa ${i + 1}: ${from} → ${to}`,
+        label: i === 0 ? st.legStageOut(from, to) : st.legStage(i + 1, from, to),
         from,
         to,
         date: cursorDate,
@@ -1481,7 +1484,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     legSpecs.push({
       legIndex: cleanStops.length,
       direction: 'volta',
-      label: `Etapa ${cleanStops.length + 1} (Regresso): ${lastCity} → ${origin}`,
+      label: st.legStageReturn(cleanStops.length + 1, lastCity, origin),
       from: lastCity,
       to: origin,
       date: cursorDate,
@@ -2046,7 +2049,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     {
       legIndex: 0,
       direction: 'ida',
-      label: `Ida: ${query.origin.trim()} → ${query.destination.trim()}`,
+      label: st.legOut(query.origin.trim(), query.destination.trim()),
       from: query.origin.trim(),
       to: query.destination.trim(),
       targetDate: depDates[0],
@@ -2056,7 +2059,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     {
       legIndex: 1,
       direction: 'volta',
-      label: `Volta: ${query.destination.trim()} → ${query.origin.trim()}`,
+      label: st.legIn(query.destination.trim(), query.origin.trim()),
       from: query.destination.trim(),
       to: query.origin.trim(),
       targetDate: firstRet,

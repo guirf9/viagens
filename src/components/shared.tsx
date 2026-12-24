@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckCircle2, ExternalLink } from 'lucide-react';
 import { useI18n } from '../i18n';
 import type { SearchMeta } from '../types/trip';
+import { localizeDynamicText } from '../utils/localizeDynamic';
 
 export const eur = (n: number) =>
   new Intl.NumberFormat('pt-PT', {
@@ -12,22 +13,25 @@ export const eur = (n: number) =>
   }).format(n);
 
 export const SourceBanner: React.FC<{ meta: SearchMeta }> = ({ meta }) => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <div className="source-banner online">
       <div className="source-banner-head">
         <CheckCircle2 size={17} />
         <strong>{t.liveSearchHeader}</strong>
       </div>
-      <p>{meta.note}</p>
+      <p>{localizeDynamicText(meta.note, lang)}</p>
       {meta.sources.length > 0 && (
         <div className="source-links">
           <span>{t.sourcesConsulted}</span>
-          {meta.sources.map((s) => (
-            <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">
-              {s.title.length > 40 ? `${s.title.slice(0, 40)}…` : s.title} <ExternalLink size={11} />
-            </a>
-          ))}
+          {meta.sources.map((s) => {
+            const label = localizeDynamicText(s.title, lang);
+            return (
+              <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">
+                {label.length > 42 ? `${label.slice(0, 42)}…` : label} <ExternalLink size={11} />
+              </a>
+            );
+          })}
         </div>
       )}
     </div>

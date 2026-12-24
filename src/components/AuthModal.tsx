@@ -71,7 +71,7 @@ export const AuthModal: React.FC<Props> = ({
           : await loginUser({ email: email.trim(), password });
       onAuthenticated(res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível autenticar.');
+      setError(err instanceof Error ? err.message : t.errorAuthFailed);
     } finally {
       setSubmitting(false);
     }
@@ -105,7 +105,7 @@ export const AuthModal: React.FC<Props> = ({
             <h2>{mode === 'login' ? t.authWelcomeBack : t.authCreateTitle}</h2>
             <p>{contextMessage || t.authDefaultSub}</p>
           </div>
-          <button type="button" className="modal-close" aria-label="Fechar" onClick={onClose}>
+          <button type="button" className="modal-close" aria-label={t.closeLabel} onClick={onClose}>
             <X size={18} />
           </button>
         </div>

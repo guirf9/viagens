@@ -1,12 +1,17 @@
 import { addDays, diffDays } from '../src/utils/dates.js';
-import type { LodgingCityGroup, LodgingOption, SourceLink, TripQuery } from '../src/types/trip.js';
+import type { AppLanguage, LodgingCityGroup, LodgingOption, SourceLink, TripQuery } from '../src/types/trip.js';
 import { getCachedJson, setCachedJson } from './cache.js';
-import { geocodeCity, normalizeText } from './geo.js';
+import { geocodeCity, normalizeText, type GeoPlace } from './geo.js';
+import { buildGoogleHotelsUrl, fetchSearchApiGoogleHotels, searchApiConfigured } from './googleHotels.js';
+import { safeLang, serverT } from './i18n.js';
 import { lodgingLink } from './links.js';
 import { fetchSerpApiHotels, serpApiConfigured } from './serpapi.js';
 
 const XOTELO_TTL = 6 * 60 * 60; // 6 horas na Cloudflare D1
 const xoteloMemCache = new Map<string, LodgingOption[]>();
+
+const BUDGET_STAY_RE =
+  /hostel|budget|b&b|ibis|premiere classe|formule|f1\b|easyhotel|generator|meininger|a&o|st christopher|yellowsquare|ostello|youth|albergue|hostal|pens[aã]o|residencial|motel|guest ?house|affittacamere|camping|dorm|capsule|pod|campanile|kyriad|travelodge|premier inn|smart hotel|rooms\b|hi\s/i;
 
 const UA = { 'User-Agent': 'FairTryp/1.0 (https://fairtryp.com)' };
 
@@ -166,6 +171,182 @@ const TRIPADVISOR_LOCATION_KEYS: Record<string, string> = {
   xangai: 'g308272',
   shanghai: 'g308272',
   sydney: 'g255060',
+  // Expansão verificada ao vivo (Portugal, Europa, Balcãs, Américas, Ásia, Oceânia)
+  tavira: 'g285715',
+  obidos: 'g189160',
+  peniche: 'g608952',
+  sesimbra: 'g189162',
+  beja: 'g189105',
+  zagreb: 'g294454',
+  split: 'g295370',
+  dubrovnik: 'g295371',
+  zadar: 'g295374',
+  pula: 'g295373',
+  ljubljana: 'g274873',
+  liubliana: 'g274873',
+  bratislava: 'g274924',
+  bucharest: 'g294458',
+  bucareste: 'g294458',
+  sofia: 'g294452',
+  tirana: 'g294446',
+  valletta: 'g190328',
+  valeta: 'g190328',
+  reykjavik: 'g189970',
+  reiquiavique: 'g189970',
+  helsinki: 'g189934',
+  helsinquia: 'g189934',
+  tallinn: 'g274958',
+  talin: 'g274958',
+  riga: 'g274967',
+  vilnius: 'g274951',
+  granada: 'g187441',
+  alicante: 'g1064230',
+  'san sebastian': 'g187457',
+  donostia: 'g187457',
+  cordoba: 'g187430',
+  cordova: 'g187430',
+  salamanca: 'g187493',
+  vigo: 'g187509',
+  'santiago de compostela': 'g187508',
+  zaragoza: 'g187448',
+  saragoca: 'g187448',
+  santander: 'g187484',
+  belgrade: 'g294472',
+  belgrado: 'g294472',
+  luxembourg: 'g190356',
+  luxemburgo: 'g190356',
+  monaco: 'g190409',
+  gdansk: 'g274725',
+  wroclaw: 'g274812',
+  salzburg: 'g190441',
+  salzburgo: 'g190441',
+  innsbruck: 'g190445',
+  basel: 'g188049',
+  basileia: 'g188049',
+  bern: 'g188052',
+  berna: 'g188052',
+  antwerp: 'g188636',
+  antuerpia: 'g188636',
+  ghent: 'g188666',
+  gante: 'g188666',
+  rotterdam: 'g188632',
+  roterdao: 'g188632',
+  hamburg: 'g187331',
+  hamburgo: 'g187331',
+  cologne: 'g187371',
+  colonia: 'g187371',
+  dusseldorf: 'g187373',
+  stuttgart: 'g187291',
+  estugarda: 'g187291',
+  verona: 'g187871',
+  turin: 'g187855',
+  turim: 'g187855',
+  palermo: 'g187890',
+  catania: 'g187888',
+  bari: 'g187874',
+  pisa: 'g187899',
+  toulouse: 'g187175',
+  marseille: 'g187253',
+  marselha: 'g187253',
+  strasbourg: 'g187075',
+  estrasburgo: 'g187075',
+  nantes: 'g187198',
+  lille: 'g187178',
+  glasgow: 'g186534',
+  liverpool: 'g186337',
+  birmingham: 'g186402',
+  bristol: 'g186220',
+  belfast: 'g186470',
+  cork: 'g186600',
+  galway: 'g186609',
+  thessaloniki: 'g189473',
+  salonica: 'g189473',
+  santorini: 'g189433',
+  mykonos: 'g189430',
+  miconos: 'g189430',
+  crete: 'g189413',
+  creta: 'g189413',
+  rhodes: 'g189449',
+  rodes: 'g189449',
+  corfu: 'g189458',
+  nicosia: 'g190383',
+  larnaca: 'g190379',
+  paphos: 'g190384',
+  limassol: 'g190382',
+  bergen: 'g190502',
+  gothenburg: 'g189894',
+  gotemburgo: 'g189894',
+  malmo: 'g189839',
+  aarhus: 'g189530',
+  sarajevo: 'g294450',
+  podgorica: 'g304088',
+  kotor: 'g295381',
+  skopje: 'g295110',
+  tbilisi: 'g294195',
+  yerevan: 'g293932',
+  baku: 'g293934',
+  antalya: 'g297962',
+  izmir: 'g298006',
+  bodrum: 'g298658',
+  ankara: 'g298656',
+  casablanca: 'g293732',
+  fez: 'g293733',
+  rabat: 'g293736',
+  tangier: 'g293737',
+  tanger: 'g293737',
+  agadir: 'g293731',
+  tunis: 'g293758',
+  hurghada: 'g297549',
+  sharm: 'g297555',
+  luxor: 'g294205',
+  'abu dhabi': 'g294013',
+  amman: 'g293986',
+  'tel aviv': 'g293984',
+  chicago: 'g35805',
+  washington: 'g28970',
+  seattle: 'g60878',
+  austin: 'g30196',
+  'new orleans': 'g60864',
+  'nova orleaes': 'g60864',
+  honolulu: 'g60982',
+  montreal: 'g155032',
+  vancouver: 'g154943',
+  quebec: 'g155033',
+  medellin: 'g297478',
+  cartagena: 'g297476',
+  quito: 'g294308',
+  montevideo: 'g294323',
+  montevideu: 'g294323',
+  cusco: 'g294314',
+  florianopolis: 'g303576',
+  curitiba: 'g303441',
+  'belo horizonte': 'g303374',
+  brasilia: 'g303322',
+  'porto alegre': 'g303546',
+  natal: 'g303518',
+  maceio: 'g303216',
+  osaka: 'g298566',
+  hiroshima: 'g298561',
+  sapporo: 'g298560',
+  busan: 'g297884',
+  taipei: 'g293913',
+  hanoi: 'g293924',
+  'ho chi minh': 'g293925',
+  'kuala lumpur': 'g298570',
+  phuket: 'g293920',
+  'chiang mai': 'g293917',
+  manila: 'g298573',
+  jakarta: 'g294229',
+  mumbai: 'g304554',
+  'new delhi': 'g304551',
+  'nova deli': 'g304551',
+  jaipur: 'g304555',
+  goa: 'g297604',
+  melbourne: 'g255100',
+  brisbane: 'g255068',
+  perth: 'g255103',
+  auckland: 'g255106',
+  queenstown: 'g255122',
 };
 
 const dynamicKeyCache = new Map<string, string | null>();
@@ -211,37 +392,84 @@ async function fetchWikidataTripAdvisorId(qid: string): Promise<string | null> {
   return null;
 }
 
-async function resolveTripAdvisorKey(city: string): Promise<string | null> {
-  const norm = normalizeText(city);
-  for (const [k, code] of Object.entries(TRIPADVISOR_LOCATION_KEYS)) {
-    if (norm === k || norm.includes(k)) return code;
-  }
-  if (dynamicKeyCache.has(norm)) return dynamicKeyCache.get(norm) ?? null;
+async function resolveTripAdvisorKey(city: string, cityGeo?: GeoPlace | null): Promise<string | null> {
+  const candidates = Array.from(
+    new Set(
+      [city.trim(), cityGeo?.name?.trim(), cityGeo?.country?.trim()].filter(
+        (x): x is string => Boolean(x && x.length >= 2)
+      )
+    )
+  );
 
-  for (const lang of ['pt', 'en']) {
-    try {
-      const wpRes = await fetch(
-        `https://${lang}.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(city.trim())}&prop=pageprops&ppprop=wikibase_item&redirects=1&format=json`,
-        { headers: UA, signal: AbortSignal.timeout(6000) }
-      );
-      if (!wpRes.ok) continue;
-      const wpJson = (await wpRes.json()) as {
-        query?: { pages?: Record<string, { pageprops?: { wikibase_item?: string } }> };
-      };
-      const qid = Object.values(wpJson.query?.pages || {})[0]?.pageprops?.wikibase_item;
-      if (!qid) continue;
-
-      const key = await fetchWikidataTripAdvisorId(qid);
-      if (key) {
-        dynamicKeyCache.set(norm, key);
-        return key;
-      }
-    } catch {
-      // continue
+  for (const cand of candidates.slice(0, 2)) {
+    const norm = normalizeText(cand);
+    for (const [k, code] of Object.entries(TRIPADVISOR_LOCATION_KEYS)) {
+      if (norm === k || norm.includes(k)) return code;
     }
   }
 
-  dynamicKeyCache.set(norm, null);
+  const normPrimary = normalizeText(city);
+  if (dynamicKeyCache.has(normPrimary)) return dynamicKeyCache.get(normPrimary) ?? null;
+
+  const lookupNames = Array.from(
+    new Set(
+      [
+        city.trim(),
+        cityGeo?.name && cityGeo?.country ? `${cityGeo.name}, ${cityGeo.country}` : null,
+        cityGeo?.name || null,
+      ].filter((x): x is string => Boolean(x))
+    )
+  );
+
+  for (const queryName of lookupNames.slice(0, 2)) {
+    for (const lang of ['en', 'pt']) {
+      try {
+        const wpRes = await fetch(
+          `https://${lang}.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(queryName)}&prop=pageprops&ppprop=wikibase_item&redirects=1&format=json`,
+          { headers: UA, signal: AbortSignal.timeout(5000) }
+        );
+        if (!wpRes.ok) continue;
+        const wpJson = (await wpRes.json()) as {
+          query?: { pages?: Record<string, { pageprops?: { wikibase_item?: string } }> };
+        };
+        let qid = Object.values(wpJson.query?.pages || {})[0]?.pageprops?.wikibase_item;
+
+        if (!qid) {
+          const searchRes = await fetch(
+            `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(queryName)}&srlimit=1&format=json`,
+            { headers: UA, signal: AbortSignal.timeout(5000) }
+          );
+          if (searchRes.ok) {
+            const sj = (await searchRes.json()) as { query?: { search?: Array<{ title?: string }> } };
+            const hitTitle = sj.query?.search?.[0]?.title;
+            if (hitTitle) {
+              const p2 = await fetch(
+                `https://${lang}.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(hitTitle)}&prop=pageprops&ppprop=wikibase_item&redirects=1&format=json`,
+                { headers: UA, signal: AbortSignal.timeout(5000) }
+              );
+              if (p2.ok) {
+                const pj2 = (await p2.json()) as {
+                  query?: { pages?: Record<string, { pageprops?: { wikibase_item?: string } }> };
+                };
+                qid = Object.values(pj2.query?.pages || {})[0]?.pageprops?.wikibase_item;
+              }
+            }
+          }
+        }
+
+        if (!qid) continue;
+        const key = await fetchWikidataTripAdvisorId(qid);
+        if (key) {
+          dynamicKeyCache.set(normPrimary, key);
+          return key;
+        }
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  dynamicKeyCache.set(normPrimary, null);
   return null;
 }
 
@@ -262,15 +490,31 @@ interface XoteloRate {
   tax?: number | null;
 }
 
-function translateAccommType(type?: string): string {
+function translateAccommType(type: string | undefined, lang: AppLanguage = 'pt'): string {
+  const st = serverT(lang);
   const t = (type || '').toLowerCase();
-  if (t.includes('hostel')) return 'Hostel';
-  if (t.includes('b&b') || t.includes('bed')) return 'Alojamento Local / B&B';
-  if (t.includes('guest')) return 'Guest House';
-  if (t.includes('apart')) return 'Aparthotel / Apartamento';
-  if (t.includes('boutique')) return 'Hotel Boutique';
-  if (t.includes('resort')) return 'Resort';
-  return 'Hotel';
+  if (t.includes('hostel')) return st.accommTypes.hostel;
+  if (t.includes('b&b') || t.includes('bed')) return st.accommTypes.bnb;
+  if (t.includes('guest')) return st.accommTypes.guestHouse;
+  if (t.includes('apart')) return st.accommTypes.apartment;
+  if (t.includes('boutique')) return st.accommTypes.boutique;
+  if (t.includes('resort')) return st.accommTypes.resort;
+  return st.accommTypes.hotel;
+}
+
+function scoreBudgetCandidate(h: XoteloHotel): number {
+  const t = (h.accommodation_type || '').toLowerCase();
+  let s = 0;
+  if (t.includes('hostel')) s += 140;
+  else if (t.includes('b&b') || t.includes('bed') || t.includes('guest') || t.includes('specialty') || t.includes('inn')) {
+    s += 70;
+  }
+  if (BUDGET_STAY_RE.test(h.name || '')) s += 95;
+  const rating = h.review_summary?.rating ?? 5;
+  if (rating > 0 && rating <= 3.8) s += 45;
+  else if (rating <= 4.2) s += 20;
+  if ((h.review_summary?.count || 0) >= 20) s += 10;
+  return s;
 }
 
 export function buildPlatformLinks(args: {
@@ -280,6 +524,8 @@ export function buildPlatformLinks(args: {
   query: TripQuery;
 }): SourceLink[] {
   const { city, checkIn, checkOut, query } = args;
+  const lang = safeLang(query.lang);
+  const st = serverT(lang);
   const adults = Math.max(1, query.adults);
   const children = Math.max(0, query.children);
   const totalGuests = adults + children;
@@ -307,26 +553,29 @@ export function buildPlatformLinks(args: {
   });
   if (children > 0) vrboParams.set('children', String(children));
 
+  const airbnbDomain = lang === 'pt' ? 'airbnb.pt' : 'airbnb.com';
+  const vrboLocale = lang === 'pt' ? 'pt-pt' : lang === 'es' ? 'es-es' : lang === 'fr' ? 'fr-fr' : lang === 'de' ? 'de-de' : 'en-gb';
+
   return [
     {
-      title: 'Booking.com (menor preço)',
+      title: st.platforms.googleHotels,
+      url: buildGoogleHotelsUrl({ city, checkIn, checkOut, adults, children, lang }),
+    },
+    {
+      title: st.platforms.booking,
       url: lodgingLink({ name: '', city, checkIn, checkOut, query, searchByPrice: true }),
     },
     {
-      title: 'Airbnb (alojamento local)',
-      url: `https://www.airbnb.pt/s/${encodeURIComponent(city)}/homes?${airbnbParams.toString()}`,
+      title: st.platforms.airbnb,
+      url: `https://www.${airbnbDomain}/s/${encodeURIComponent(city)}/homes?${airbnbParams.toString()}`,
     },
     {
-      title: 'Hostelworld (hostels baratos)',
+      title: st.platforms.hostelworld,
       url: `https://www.hostelworld.com/pwa/s?${hostelParams.toString()}`,
     },
     {
-      title: 'Vrbo (apartamentos e casas)',
-      url: `https://www.vrbo.com/pt-pt/search?${vrboParams.toString()}`,
-    },
-    {
-      title: 'Google Hotels (comparar todas)',
-      url: `https://www.google.com/travel/hotels/${encodeURIComponent(city)}?hl=pt-PT&curr=EUR`,
+      title: st.platforms.vrbo,
+      url: `https://www.vrbo.com/${vrboLocale}/search?${vrboParams.toString()}`,
     },
   ];
 }
@@ -346,6 +595,8 @@ export async function searchLiveCityLodging(args: {
   nights: number;
 }): Promise<LiveCityLodgingBundle> {
   const { query, checkIn, checkOut, nights } = args;
+  const lang = safeLang(query.lang);
+  const st = serverT(lang);
   const city = args.city.trim();
   const adults = Math.max(1, query.adults);
   const children = Math.max(0, query.children);
@@ -355,17 +606,23 @@ export async function searchLiveCityLodging(args: {
   const extraPlatforms = buildPlatformLinks({ city, checkIn, checkOut, query });
   const sources: SourceLink[] = [];
 
-  const [cityGeo, serpResult, locationKey] = await Promise.all([
-    geocodeCity(city),
-    serpApiConfigured()
-      ? fetchSerpApiHotels({ query, city, checkIn, checkOut, nights })
+  const cityGeo = await geocodeCity(city);
+  const country = cityGeo?.country;
+
+  // Corre em paralelo: SearchApi Google Hotels (se configurado) + SerpApi Google Hotels + resolução TripAdvisor/Xotelo
+  const [searchApiResult, serpResult, locationKey] = await Promise.all([
+    searchApiConfigured()
+      ? fetchSearchApiGoogleHotels({ query, city, country, checkIn, checkOut, nights })
       : Promise.resolve({ options: [], sources: [] }),
-    resolveTripAdvisorKey(city),
+    serpApiConfigured()
+      ? fetchSerpApiHotels({ query, city, country, checkIn, checkOut, nights })
+      : Promise.resolve({ options: [], sources: [] }),
+    resolveTripAdvisorKey(city, cityGeo),
   ]);
 
   let xoteloOptions: LodgingOption[] = [];
   if (locationKey) {
-    const xoteloCacheKey = `xotelo|${locationKey}|${checkIn}|${checkOut}|${adults}|${rooms}`;
+    const xoteloCacheKey = `xotelo:v2|${locationKey}|${checkIn}|${checkOut}|${adults}|${rooms}|${lang}`;
     const cachedXotelo =
       xoteloMemCache.get(xoteloCacheKey) || (await getCachedJson<LodgingOption[]>(xoteloCacheKey));
     if (cachedXotelo) {
@@ -373,11 +630,46 @@ export async function searchLiveCityLodging(args: {
       xoteloOptions = cachedXotelo;
     } else {
       try {
-        const listUrl = `https://data.xotelo.com/api/list?location_key=${locationKey}&offset=0&limit=24&sort=best_value`;
-        const listRes = await fetch(listUrl, { headers: UA, signal: AbortSignal.timeout(7000) });
-        if (listRes.ok) {
-          const listJson = (await listRes.json()) as { result?: { list?: XoteloHotel[] } };
-          const candidates = (listJson.result?.list || []).slice(0, 22);
+        const list0Url = `https://data.xotelo.com/api/list?location_key=${locationKey}&offset=0&limit=100&sort=best_value`;
+        const list0Res = await fetch(list0Url, { headers: UA, signal: AbortSignal.timeout(7000) });
+        if (list0Res.ok) {
+          const list0Json = (await list0Res.json()) as {
+            result?: { total_count?: number; list?: XoteloHotel[] };
+          };
+          const firstPage = list0Json.result?.list || [];
+          const totalCount = list0Json.result?.total_count || firstPage.length;
+
+          // Em cidades maiores (>100 propriedades), explora offsets espalhados pelo catálogo para apanhar hostels, B&Bs e hotéis económicos!
+          const extraOffsets: number[] = [];
+          if (totalCount > 150) extraOffsets.push(Math.min(300, Math.floor(totalCount * 0.22)));
+          if (totalCount > 450) extraOffsets.push(Math.min(700, Math.floor(totalCount * 0.48)));
+          if (totalCount > 900) extraOffsets.push(Math.min(1200, Math.floor(totalCount * 0.72)));
+
+          const extraPages =
+            extraOffsets.length > 0
+              ? await Promise.all(
+                  extraOffsets.map((off) =>
+                    fetch(
+                      `https://data.xotelo.com/api/list?location_key=${locationKey}&offset=${off}&limit=100&sort=best_value`,
+                      { headers: UA, signal: AbortSignal.timeout(6500) }
+                    )
+                      .then((r) => (r.ok ? r.json() : null))
+                      .then((j) => (j as { result?: { list?: XoteloHotel[] } } | null)?.result?.list || [])
+                      .catch(() => [] as XoteloHotel[])
+                  )
+                )
+              : [];
+
+          const pool = Array.from(
+            new Map([...firstPage, ...extraPages.flat()].map((h) => [h.key, h])).values()
+          );
+
+          // Prioriza os 18 candidatos mais económicos (hostels, B&Bs, guest houses, marcas budget) + 8 hotéis best_value (garante 6 resultados mesmo em época baixa)
+          const budgetRanked = [...pool]
+            .sort((a, b) => scoreBudgetCandidate(b) - scoreBudgetCandidate(a))
+            .slice(0, 18);
+          const fallbackTop = firstPage.filter((h) => !budgetRanked.some((b) => b.key === h.key)).slice(0, 8);
+          const candidates = [...budgetRanked, ...fallbackTop].slice(0, 26);
 
           const chunks: Array<{ ci: string; co: string; n: number }> = [];
           let cursor = checkIn;
@@ -397,7 +689,7 @@ export async function searchLiveCityLodging(args: {
                     const rateUrl =
                       `https://data.xotelo.com/api/rates?hotel_key=${encodeURIComponent(h.key)}` +
                       `&chk_in=${ch.ci}&chk_out=${ch.co}&currency=EUR&adults=${adults}&rooms=${rooms}`;
-                    const rRes = await fetch(rateUrl, { headers: UA, signal: AbortSignal.timeout(6500) });
+                    const rRes = await fetch(rateUrl, { headers: UA, signal: AbortSignal.timeout(6000) });
                     if (!rRes.ok) return null;
                     const rJson = (await rRes.json()) as { result?: { rates?: XoteloRate[] } };
                     const validRates = (rJson.result?.rates || [])
@@ -430,30 +722,35 @@ export async function searchLiveCityLodging(args: {
                     : null;
 
                 const bookingUrl = lodgingLink({ name: h.name, city, checkIn, checkOut, query });
+                const googleHotelsUrl = buildGoogleHotelsUrl({
+                  name: h.name,
+                  city,
+                  checkIn,
+                  checkOut,
+                  adults,
+                  children,
+                  lang,
+                });
                 const comparedSummary = validRates
                   .slice(0, 4)
-                  .map((r) => `${r.name}: ${Math.round(r.rate * rooms)}€/noite`)
+                  .map((r) => `${r.name}: ${Math.round(r.rate * rooms)}€${st.perNightShort}`)
                   .join(' · ');
 
                 const roomBreakdown =
                   rooms > 1
-                    ? `${roomNightRate}€/quarto × ${rooms} quartos = ${groupPricePerNight}€/noite (${totalGuests} hóspedes)`
-                    : `${groupPricePerNight}€/noite (1 quarto · ${totalGuests} ${totalGuests === 1 ? 'hóspede' : 'hóspedes'})`;
+                    ? `${roomNightRate}€${st.perRoomShort} × ${rooms} ${st.roomWord(rooms)} = ${groupPricePerNight}€${st.perNightShort} (${totalGuests} ${st.guestWord(totalGuests)})`
+                    : `${groupPricePerNight}€${st.perNightShort} (1 ${st.roomWord(1)} · ${totalGuests} ${st.guestWord(totalGuests)})`;
 
-                const longStayNote =
-                  chunks.length > 1
-                    ? ` Estadia longa (${nights} noites) verificada em ${chunks.length} blocos consecutivos.`
-                    : '';
-
+                const longStayNote = chunks.length > 1 ? st.longStayNote(nights, chunks.length) : '';
                 const reviewsNote = h.review_summary?.count
-                  ? ` (${h.review_summary.count} avaliações)`
+                  ? ` (${st.reviewsWord(h.review_summary.count)})`
                   : '';
 
                 return {
                   id: `xotelo-${city}-${h.key}`,
                   city,
                   name: h.name,
-                  kind: translateAccommType(h.accommodation_type),
+                  kind: translateAccommType(h.accommodation_type, lang),
                   stars: null,
                   area: `${city}${reviewsNote}`,
                   pricePerNight: groupPricePerNight,
@@ -469,7 +766,8 @@ export async function searchLiveCityLodging(args: {
                   lat: h.geo?.latitude,
                   lon: h.geo?.longitude,
                   directHotelUrl: h.url || undefined,
-                  notes: `Disponível confirmado: ${roomBreakdown}.${longStayNote} Comparado: ${comparedSummary}.`,
+                  googleHotelsUrl,
+                  notes: `${st.confirmedAvailable}: ${roomBreakdown}.${longStayNote} ${st.comparedPrefix}: ${comparedSummary}.`,
                   bookingUrl,
                 };
               } catch {
@@ -490,17 +788,23 @@ export async function searchLiveCityLodging(args: {
     }
   }
 
-  sources.push(...serpResult.sources);
+  sources.push(...searchApiResult.sources, ...serpResult.sources);
   if (xoteloOptions.length > 0) {
     sources.push({
-      title: `Booking.com — ${city} (${totalGuests} hóspedes, menor preço)`,
+      title: st.bookingSource(city, totalGuests),
       url: lodgingLink({ name: '', city, checkIn, checkOut, query, searchByPrice: true }),
     });
+    if (searchApiResult.sources.length === 0 && serpResult.sources.length === 0) {
+      sources.push({
+        title: st.googleHotelsSource(city),
+        url: buildGoogleHotelsUrl({ city, checkIn, checkOut, adults, children, lang }),
+      });
+    }
   }
 
-  // Funde Google Hotels + Xotelo preservando fotos, coordenadas GPS e menor preço!
+  // Funde Google Hotels (SearchApi + SerpApi) + Xotelo Budget-Smart preservando fotos, GPS, link Google Hotels e menor preço!
   const byName = new Map<string, LodgingOption>();
-  for (const opt of [...serpResult.options, ...xoteloOptions]) {
+  for (const opt of [...searchApiResult.options, ...serpResult.options, ...xoteloOptions]) {
     const key = normalizeText(opt.name);
     const existing = byName.get(key);
     if (!existing) {
@@ -512,6 +816,7 @@ export async function searchLiveCityLodging(args: {
         lat: opt.lat ?? existing.lat,
         lon: opt.lon ?? existing.lon,
         directHotelUrl: opt.directHotelUrl || existing.directHotelUrl,
+        googleHotelsUrl: opt.googleHotelsUrl || existing.googleHotelsUrl,
       });
     } else {
       byName.set(key, {
@@ -520,6 +825,7 @@ export async function searchLiveCityLodging(args: {
         lat: existing.lat ?? opt.lat,
         lon: existing.lon ?? opt.lon,
         directHotelUrl: existing.directHotelUrl || opt.directHotelUrl,
+        googleHotelsUrl: existing.googleHotelsUrl || opt.googleHotelsUrl,
       });
     }
   }

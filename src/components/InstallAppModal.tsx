@@ -79,7 +79,7 @@ export const InstallAppModal: React.FC<Props> = ({
               </p>
             </div>
           </div>
-          <button type="button" className="modal-close" aria-label="Fechar" onClick={onClose}>
+          <button type="button" className="modal-close" aria-label={t.closeLabel} onClick={onClose}>
             <X size={18} />
           </button>
         </div>

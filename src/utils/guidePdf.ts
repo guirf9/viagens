@@ -27,12 +27,141 @@ const KIND_COLOR: Record<GuideItemKind, [number, number, number]> = {
   aviso: [166, 58, 43],
 };
 
-const KIND_LABEL: Record<GuideItemKind, string> = {
-  transporte: 'TRANSPORTE',
-  alojamento: 'ALOJAMENTO',
-  atividade: 'PONTO TURISTICO',
-  refeicao: 'REFEICAO',
-  aviso: 'AVISO',
+const PDF_LABELS: Record<
+  AppLanguage,
+  {
+    kinds: Record<GuideItemKind, string>;
+    about: string;
+    summary: string;
+    warnings: string;
+    itinerary: string;
+    attractions: string;
+    kmCenter: string;
+    practical: string;
+    gettingAround: string;
+    gastronomy: string;
+    tips: string;
+    extras: string;
+    promoCode: string;
+    openWord: string;
+    bookingLinks: string;
+    openOfficial: string;
+    qrTitle: string;
+    qrDescRoute: string;
+    qrDescGeneric: string;
+    pageOf: (p: number, t: number) => string;
+  }
+> = {
+  pt: {
+    kinds: { transporte: 'TRANSPORTE', alojamento: 'ALOJAMENTO', atividade: 'PONTO TURISTICO', refeicao: 'REFEICAO', aviso: 'AVISO' },
+    about: 'Sobre o destino',
+    summary: 'Resumo da viagem e reservas',
+    warnings: 'Avisos de horario e check-in/out',
+    itinerary: 'Roteiro dia a dia (com horarios)',
+    attractions: 'Guia completo de pontos turisticos',
+    kmCenter: 'km do centro',
+    practical: 'Informacao pratica local',
+    gettingAround: 'Como circular:',
+    gastronomy: 'Gastronomia e onde comer:',
+    tips: 'Dicas uteis',
+    extras: 'Extras recomendados e bilhetes sem filas',
+    promoCode: 'Codigo promocional:',
+    openWord: 'Abrir',
+    bookingLinks: 'Links diretos das reservas escolhidas',
+    openOfficial: 'Abrir pagina oficial de reserva ->',
+    qrTitle: 'Planeie ou partilhe a proxima viagem gratis em fairtryp.com',
+    qrDescRoute: 'Aponte a camara do telemovel para o QR Code para abrir esta rota no FairTryp: compare voos, comboios, autocarros e alojamentos sem taxas.',
+    qrDescGeneric: 'Aponte a camara do telemovel para o QR Code para comparar voos, comboios, autocarros, alojamentos no mapa e gerar novos guias PDF sem taxas.',
+    pageOf: (p, t) => `Pagina ${p} de ${t}`,
+  },
+  en: {
+    kinds: { transporte: 'TRANSPORT', alojamento: 'STAY', atividade: 'ATTRACTION', refeicao: 'MEAL', aviso: 'NOTICE' },
+    about: 'About the destination',
+    summary: 'Trip summary & bookings',
+    warnings: 'Schedule & check-in/out notices',
+    itinerary: 'Day-by-day itinerary (with times)',
+    attractions: 'Complete attractions guide',
+    kmCenter: 'km from center',
+    practical: 'Local practical info',
+    gettingAround: 'Getting around:',
+    gastronomy: 'Food & dining:',
+    tips: 'Useful tips',
+    extras: 'Recommended extras & skip-the-line tickets',
+    promoCode: 'Promo code:',
+    openWord: 'Open',
+    bookingLinks: 'Direct links for your selected bookings',
+    openOfficial: 'Open official booking page ->',
+    qrTitle: 'Plan or share your next trip free at fairtryp.com',
+    qrDescRoute: 'Point your phone camera at the QR Code to open this route on FairTryp: compare flights, trains, buses and stays with zero fees.',
+    qrDescGeneric: 'Point your phone camera at the QR Code to compare flights, trains, buses, stays on map and build free PDF travel guides.',
+    pageOf: (p, t) => `Page ${p} of ${t}`,
+  },
+  es: {
+    kinds: { transporte: 'TRANSPORTE', alojamento: 'ALOJAMIENTO', atividade: 'ATRACCION', refeicao: 'COMIDA', aviso: 'AVISO' },
+    about: 'Sobre el destino',
+    summary: 'Resumen del viaje y reservas',
+    warnings: 'Avisos de horario y check-in/out',
+    itinerary: 'Itinerario dia a dia (con horarios)',
+    attractions: 'Guia completa de puntos turisticos',
+    kmCenter: 'km del centro',
+    practical: 'Informacion practica local',
+    gettingAround: 'Como moverse:',
+    gastronomy: 'Gastronomia y donde comer:',
+    tips: 'Consejos utiles',
+    extras: 'Extras recomendados y entradas sin colas',
+    promoCode: 'Codigo promocional:',
+    openWord: 'Abrir',
+    bookingLinks: 'Enlaces directos de las reservas elegidas',
+    openOfficial: 'Abrir pagina oficial de reserva ->',
+    qrTitle: 'Planifica o comparte tu proximo viaje gratis en fairtryp.com',
+    qrDescRoute: 'Apunta la camara del movil al codigo QR para abrir esta ruta en FairTryp: compara vuelos, trenes, autobuses y alojamientos sin tasas.',
+    qrDescGeneric: 'Apunta la camara del movil al codigo QR para comparar vuelos, trenes, autobuses, alojamientos en el mapa y crear guias PDF gratis.',
+    pageOf: (p, t) => `Pagina ${p} de ${t}`,
+  },
+  fr: {
+    kinds: { transporte: 'TRANSPORT', alojamento: 'HEBERGEMENT', atividade: 'VISITE', refeicao: 'REPAS', aviso: 'AVIS' },
+    about: 'A propos de la destination',
+    summary: 'Resume du voyage et reservations',
+    warnings: 'Avis horaires et check-in/out',
+    itinerary: 'Itineraire jour par jour (avec horaires)',
+    attractions: 'Guide complet des lieux a visiter',
+    kmCenter: 'km du centre',
+    practical: 'Infos pratiques sur place',
+    gettingAround: 'Se deplacer :',
+    gastronomy: 'Gastronomie et restaurants :',
+    tips: 'Conseils utiles',
+    extras: 'Extras recommandes et billets coupe-file',
+    promoCode: 'Code promo :',
+    openWord: 'Ouvrir',
+    bookingLinks: 'Liens directs de vos reservations',
+    openOfficial: 'Ouvrir la page officielle de reservation ->',
+    qrTitle: 'Planifiez ou partagez votre prochain voyage sur fairtryp.com',
+    qrDescRoute: 'Scannez ce QR Code pour ouvrir cet itineraire sur FairTryp : comparez vols, trains, bus et hebergements sans frais.',
+    qrDescGeneric: 'Scannez ce QR Code pour comparer vols, trains, bus, hebergements sur carte et generer des guides PDF gratuits.',
+    pageOf: (p, t) => `Page ${p} sur ${t}`,
+  },
+  de: {
+    kinds: { transporte: 'TRANSPORT', alojamento: 'UNTERKUNFT', atividade: 'HIGHLIGHT', refeicao: 'ESSEN', aviso: 'HINWEIS' },
+    about: 'Ueber das Reiseziel',
+    summary: 'Reiseuebersicht und Buchungen',
+    warnings: 'Hinweise zu Zeiten und Check-in/out',
+    itinerary: 'Tagesprogramm (mit Uhrzeiten)',
+    attractions: 'Kompletter Sehenswuerdigkeiten-Guide',
+    kmCenter: 'km vom Zentrum',
+    practical: 'Praktische Tipps vor Ort',
+    gettingAround: 'Unterwegs vor Ort:',
+    gastronomy: 'Essen und Restaurants:',
+    tips: 'Nuetzliche Tipps',
+    extras: 'Empfohlene Extras und Tickets ohne Anstehen',
+    promoCode: 'Promo-Code:',
+    openWord: 'Oeffnen',
+    bookingLinks: 'Direktlinks zu deinen Buchungen',
+    openOfficial: 'Offizielle Buchungsseite oeffnen ->',
+    qrTitle: 'Plane oder teile deine naechste Reise gratis auf fairtryp.com',
+    qrDescRoute: 'Scanne den QR-Code, um diese Route auf FairTryp zu oeffnen: Fluege, Zuege, Busse und Hotels ohne Gebuehren vergleichen.',
+    qrDescGeneric: 'Scanne den QR-Code, um Fluege, Zuege, Busse und Hotels auf der Karte zu vergleichen und kostenlose PDF-Guides zu erstellen.',
+    pageOf: (p, t) => `Seite ${p} von ${t}`,
+  },
 };
 
 const NAVY: [number, number, number] = [15, 36, 64];
@@ -69,7 +198,8 @@ function drawVectorQrCode(doc: jsPDF, url: string, x: number, y: number, sizeMm:
   }
 }
 
-export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string }): jsPDF {
+export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string; lang?: AppLanguage }): jsPDF {
+  const pl = PDF_LABELS[options?.lang || 'pt'] || PDF_LABELS.pt;
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = 210;
   const H = 297;
@@ -157,13 +287,13 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
 
   /* ---- SOBRE O DESTINO ---- */
   if (guide.cityOverview) {
-    sectionHeader('Sobre o destino');
+    sectionHeader(pl.about);
     writeParagraph(guide.cityOverview, M, contentW, 9.8, 'normal', INK, 4.8);
     y += 5;
   }
 
   /* ---- RESUMO LOGÍSTICO (TRANSPORTES, CHECK-IN/OUT, CUSTOS) ---- */
-  sectionHeader('Resumo da viagem e reservas');
+  sectionHeader(pl.summary);
   const summaryLines = guide.summaryLines.flatMap((l) =>
     doc.splitTextToSize(clean(`- ${l}`), contentW - 8) as string[]
   );
@@ -199,7 +329,7 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(...KIND_COLOR.aviso);
-    doc.text('Avisos de horario e check-in/out', M + 4, y + 1);
+    doc.text(clean(pl.warnings), M + 4, y + 1);
     y += 6;
     for (const line of warnLines) {
       doc.setFont('helvetica', 'normal');
@@ -212,7 +342,7 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
   }
 
   /* ---- ROTEIRO DIA A DIA ---- */
-  sectionHeader('Roteiro dia a dia (com horarios)');
+  sectionHeader(pl.itinerary);
   for (const day of guide.days) {
     ensure(24);
     doc.setFillColor(...NAVY);
@@ -243,7 +373,7 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.2);
       doc.setTextColor(...color);
-      doc.text(KIND_LABEL[item.kind], M + 20, y - 0.3);
+      doc.text(pl.kinds[item.kind], M + 20, y - 0.3);
       y += 4;
 
       doc.setFont('helvetica', 'bold');
@@ -270,13 +400,13 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
 
   /* ---- PONTOS TURÍSTICOS ---- */
   if (guide.attractions.length > 0) {
-    sectionHeader('Guia completo de pontos turisticos');
+    sectionHeader(pl.attractions);
     for (const attr of guide.attractions) {
       const header = [
         attr.city ? `[${attr.city}]` : null,
         attr.name,
         attr.category ? `(${attr.category})` : null,
-        attr.distanceKm != null ? `- ${attr.distanceKm} km do centro` : null,
+        attr.distanceKm != null ? `- ${attr.distanceKm} ${pl.kmCenter}` : null,
       ]
         .filter(Boolean)
         .join(' ');
@@ -292,14 +422,14 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
 
   /* ---- COMO CIRCULAR E GASTRONOMIA ---- */
   if (guide.gettingAround || guide.foodAndDrink) {
-    sectionHeader('Informacao pratica local');
+    sectionHeader(pl.practical);
     if (guide.gettingAround) {
-      writeParagraph('Como circular:', M, contentW, 10, 'bold', NAVY, 4.8);
+      writeParagraph(pl.gettingAround, M, contentW, 10, 'bold', NAVY, 4.8);
       writeParagraph(guide.gettingAround, M + 2, contentW - 2, 9.2, 'normal', INK, 4.5);
       y += 3;
     }
     if (guide.foodAndDrink) {
-      writeParagraph('Gastronomia e onde comer:', M, contentW, 10, 'bold', NAVY, 4.8);
+      writeParagraph(pl.gastronomy, M, contentW, 10, 'bold', NAVY, 4.8);
       writeParagraph(guide.foodAndDrink, M + 2, contentW - 2, 9.2, 'normal', INK, 4.5);
       y += 3;
     }
@@ -307,7 +437,7 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
 
   /* ---- DICAS E LINKS DE RESERVA ---- */
   if (guide.tips.length > 0) {
-    sectionHeader('Dicas uteis');
+    sectionHeader(pl.tips);
     for (const t of guide.tips) {
       writeParagraph(`- ${t}`, M + 1, contentW - 1, 9.4, 'normal', INK, 4.7);
       y += 1;
@@ -316,14 +446,14 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
   }
 
   if (guide.extras && guide.extras.length > 0) {
-    sectionHeader('Extras recomendados e bilhetes sem filas');
+    sectionHeader(pl.extras);
     for (const ex of guide.extras) {
       ensure(16);
       const header = ex.badge ? `${ex.title} [${ex.badge}]` : ex.title;
       writeParagraph(header, M, contentW, 9.6, 'bold', NAVY, 4.5);
       writeParagraph(ex.description, M + 2, contentW - 2, 8.6, 'normal', MUTED, 4.1);
       if (ex.promoCode) {
-        writeParagraph(`Codigo promocional: ${ex.promoCode}`, M + 2, contentW - 2, 8.8, 'bold', [28, 124, 84], 4.2);
+        writeParagraph(`${pl.promoCode} ${ex.promoCode}`, M + 2, contentW - 2, 8.8, 'bold', [28, 124, 84], 4.2);
       }
       const tracked = trackedAbsoluteLink({
         url: ex.url,
@@ -335,26 +465,26 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
       doc.setFontSize(8.4);
       doc.setTextColor(28, 93, 153);
       ensure(5);
-      doc.textWithLink(clean(`${ex.ctaLabel} (${ex.partner}) -> Abrir`), M + 2, y, { url: tracked });
+      doc.textWithLink(clean(`${ex.ctaLabel} (${ex.partner}) -> ${pl.openWord}`), M + 2, y, { url: tracked });
       y += 6;
     }
     y += 2;
   }
 
   if (guide.bookingLinks.length > 0) {
-    sectionHeader('Links diretos das reservas escolhidas');
+    sectionHeader(pl.bookingLinks);
     for (const link of guide.bookingLinks) {
       ensure(10);
       writeParagraph(link.title, M, contentW, 9.2, 'bold', NAVY, 4.4);
       const tracked = trackedAbsoluteLink({
         url: link.url,
         partner: link.title.split('—')[1]?.trim() || link.title,
-        category: /alojamento/i.test(link.title) ? 'lodging' : 'transport',
+        category: /alojamento|accommodation|hébergement|unterkunft/i.test(link.title) ? 'lodging' : 'transport',
       });
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.2);
       doc.setTextColor(28, 93, 153);
-      doc.textWithLink(clean('Abrir pagina oficial de reserva ->'), M + 2, y, { url: tracked });
+      doc.textWithLink(clean(pl.openOfficial), M + 2, y, { url: tracked });
       y += 5.5;
     }
   }
@@ -380,14 +510,12 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.4);
   doc.setTextColor(...NAVY);
-  doc.text(clean('Planeie ou partilhe a proxima viagem gratis em fairtryp.com'), qrTextX, qrBoxTop + 8.5);
+  doc.text(clean(pl.qrTitle), qrTextX, qrBoxTop + 8.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(...INK);
-  const qrDesc = hasSpecificRoute
-    ? 'Aponte a camara do telemovel para o QR Code para abrir esta rota no FairTryp: compare voos, comboios, autocarros e alojamentos sem taxas.'
-    : 'Aponte a camara do telemovel para o QR Code para comparar voos, comboios, autocarros, alojamentos no mapa e gerar novos guias PDF sem taxas.';
+  const qrDesc = hasSpecificRoute ? pl.qrDescRoute : pl.qrDescGeneric;
   const qrDescLines = doc.splitTextToSize(clean(qrDesc), qrTextW) as string[];
   let qrY = qrBoxTop + 13.8;
   for (const line of qrDescLines.slice(0, 3)) {
@@ -419,7 +547,7 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string })
     doc.setFontSize(8);
     doc.setTextColor(135, 142, 150);
     doc.text(clean(`FairTryp (fairtryp.com) - ${guide.title}`), M, H - 8);
-    doc.text(`Pagina ${p} de ${total}`, W - M, H - 8, { align: 'right' });
+    doc.text(pl.pageOf(p, total), W - M, H - 8, { align: 'right' });
   }
 
   return doc;
@@ -436,7 +564,7 @@ export function downloadGuidePdf(
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
   const filename = `fairtryp-${slug || 'guia-de-viagem'}.pdf`;
-  const doc = buildGuidePdf(guide, { shareUrl: meta?.shareUrl });
+  const doc = buildGuidePdf(guide, { shareUrl: meta?.shareUrl, lang: meta?.lang });
   doc.save(filename);
 
   // Envia automaticamente cópia do PDF gerado para support@fairtryp.com em segundo plano

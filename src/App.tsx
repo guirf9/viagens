@@ -78,7 +78,13 @@ interface FeaturedRouteIdea {
   destination: string;
   stops?: Array<{ city: string; nights: number }>;
   nights: number;
-  tag: string;
+  tagKey:
+    | 'featuredTagRyanair'
+    | 'featuredTagPlaneBus'
+    | 'featuredTagCityBreak'
+    | 'featuredTagWeekend'
+    | 'featuredTagTrainBus'
+    | 'featuredTagMulti';
   badgeColor: 'cyan' | 'amber' | 'green';
   icon: 'plane' | 'train' | 'bus' | 'route';
 }
@@ -90,7 +96,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     origin: 'Lisboa',
     destination: 'Zagreb',
     nights: 4,
-    tag: 'Ryanair 1 escala',
+    tagKey: 'featuredTagRyanair',
     badgeColor: 'cyan',
     icon: 'plane',
   },
@@ -100,7 +106,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     origin: 'Lisboa',
     destination: 'Madrid',
     nights: 3,
-    tag: 'Avião · Autocarro',
+    tagKey: 'featuredTagPlaneBus',
     badgeColor: 'amber',
     icon: 'bus',
   },
@@ -110,7 +116,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     origin: 'Porto',
     destination: 'Paris',
     nights: 4,
-    tag: 'Escapadinha',
+    tagKey: 'featuredTagCityBreak',
     badgeColor: 'cyan',
     icon: 'plane',
   },
@@ -120,7 +126,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     origin: 'Lisboa',
     destination: 'Roma',
     nights: 4,
-    tag: 'Fim de semana',
+    tagKey: 'featuredTagWeekend',
     badgeColor: 'amber',
     icon: 'plane',
   },
@@ -130,7 +136,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     origin: 'Lisboa',
     destination: 'Porto',
     nights: 2,
-    tag: 'Comboio · FlixBus',
+    tagKey: 'featuredTagTrainBus',
     badgeColor: 'green',
     icon: 'train',
   },
@@ -144,7 +150,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
       { city: 'Barcelona', nights: 3 },
     ],
     nights: 6,
-    tag: 'Multidestino',
+    tagKey: 'featuredTagMulti',
     badgeColor: 'green',
     icon: 'route',
   },
@@ -490,7 +496,7 @@ export function App() {
       setGuideKey('');
       goTo(2);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro inesperado.');
+      setError(e instanceof Error ? e.message : t.errorUnexpected);
       setErrorLinks(e instanceof ApiError ? e.links : []);
     } finally {
       setLoading(null);
@@ -537,15 +543,15 @@ export function App() {
       legIndex: 0,
       direction: 'ida',
       mode: 'aviao',
-      provider: manualProvider.trim() || 'Voo escolhido',
+      provider: manualProvider.trim() || t.manualFlightFallback,
       from: query.origin.trim(),
       to: query.destination.trim(),
       date: depDate,
       departTime: manualOutDepart,
       arriveDate: depDate,
       arriveTime: manualOutArrive,
-      durationLabel: 'Voo escolhido',
-      stopsLabel: 'Conforme bilhete',
+      durationLabel: t.manualFlightFallback,
+      stopsLabel: t.manualAsTicket,
       priceTotal: outPrice,
       pricePerPerson: Math.round((outPrice / pax) * 100) / 100,
       approximate: false,
@@ -561,15 +567,15 @@ export function App() {
         legIndex: 1,
         direction: 'volta',
         mode: 'aviao',
-        provider: manualProvider.trim() || 'Voo escolhido',
+        provider: manualProvider.trim() || t.manualFlightFallback,
         from: query.destination.trim(),
         to: query.origin.trim(),
         date: retDate,
         departTime: manualInDepart,
         arriveDate: inArrDate,
         arriveTime: manualInArrive,
-        durationLabel: 'Voo escolhido',
-        stopsLabel: 'Conforme bilhete',
+        durationLabel: t.manualFlightFallback,
+        stopsLabel: t.manualAsTicket,
         priceTotal: Math.round((totalNum - outPrice) * 100) / 100,
         pricePerPerson: Math.round(((totalNum - outPrice) / pax) * 100) / 100,
         approximate: false,
@@ -585,15 +591,15 @@ export function App() {
     setShowManualFlight(false);
     setLoading('lodging');
     try {
-      const result = await searchLodging({ query, selectedTransports: chosen });
+      const result = await searchLodging({ query: { ...query, lang }, selectedTransports: chosen });
       setLodging(result);
-      setLodgingKey(chosen.map((c) => c.id).join('|'));
+      setLodgingKey(`${chosen.map((c) => c.id).join('|')}||${lang}`);
       setSelectedLodgings({});
       setGuide(null);
       setGuideKey('');
       goTo(3);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao pesquisar alojamento.');
+      setError(err instanceof Error ? err.message : t.errorUnexpected);
     } finally {
       setLoading(null);
     }
@@ -603,7 +609,7 @@ export function App() {
     const chosen = orderedSelectedTransports();
     const minLegs = query.tripType === 'oneway' ? 1 : 2;
     if (chosen.length < minLegs) return;
-    const key = chosen.map((c) => c.id).join('|');
+    const key = `${chosen.map((c) => c.id).join('|')}||${lang}`;
     if (lodging && lodgingKey === key) {
       goTo(3);
       return;
@@ -611,7 +617,7 @@ export function App() {
     setError(null);
     setLoading('lodging');
     try {
-      const result = await searchLodging({ query, selectedTransports: chosen });
+      const result = await searchLodging({ query: { ...query, lang }, selectedTransports: chosen });
       setLodging(result);
       setLodgingKey(key);
       setSelectedLodgings({});
@@ -619,7 +625,7 @@ export function App() {
       setGuideKey('');
       goTo(3);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro inesperado.');
+      setError(e instanceof Error ? e.message : t.errorUnexpected);
     } finally {
       setLoading(null);
     }
@@ -649,7 +655,7 @@ export function App() {
       setGuideKey(key);
       goTo(4);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro inesperado.');
+      setError(e instanceof Error ? e.message : t.errorUnexpected);
     } finally {
       setLoading(null);
     }
@@ -687,7 +693,7 @@ export function App() {
       setFavorites((prev) => [saved, ...prev]);
       setSavedGuideKeys((prev) => new Set(prev).add(guideKey));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível guardar nos favoritos.');
+      setError(err instanceof Error ? err.message : t.errorSaveFav);
     } finally {
       setSavingFavorite(false);
     }
@@ -735,7 +741,7 @@ export function App() {
       await deleteFavoriteTrip(id);
       setFavorites((prev) => prev.filter((f) => f.id !== id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível remover dos favoritos.');
+      setError(err instanceof Error ? err.message : t.errorRemoveFav);
     }
   };
 
@@ -992,7 +998,7 @@ export function App() {
                       >
                         <div className="field-row" style={{ marginBottom: '10px' }}>
                           <div className="field">
-                            <label>Operadora</label>
+                            <label>{t.manualOperator}</label>
                             <input
                               className="input"
                               value={manualProvider}
@@ -1001,7 +1007,7 @@ export function App() {
                             />
                           </div>
                           <div className="field">
-                            <label>Preço total (€)</label>
+                            <label>{t.manualTotalPrice}</label>
                             <input
                               className="input"
                               type="number"
@@ -1014,7 +1020,7 @@ export function App() {
                         </div>
                         <div className="field-row" style={{ marginBottom: '12px' }}>
                           <div className="field">
-                            <label>Ida</label>
+                            <label>{t.manualOutbound}</label>
                             <div style={{ display: 'flex', gap: '8px' }}>
                               <input
                                 className="input"
@@ -1034,7 +1040,7 @@ export function App() {
                           </div>
                           {query.tripType === 'roundtrip' && (
                             <div className="field">
-                              <label>Volta</label>
+                              <label>{t.manualReturn}</label>
                               <div style={{ display: 'flex', gap: '8px' }}>
                                 <input
                                   className="input"
@@ -1090,7 +1096,7 @@ export function App() {
                           <button
                             type="button"
                             className="btn-icon-close"
-                            aria-label="Fechar"
+                            aria-label={t.closeLabel}
                             onClick={() => setShowSharedBanner(false)}
                           >
                             <X size={16} />
@@ -1116,7 +1122,7 @@ export function App() {
                           <button
                             type="button"
                             className="btn-icon-close"
-                            aria-label="Fechar"
+                            aria-label={t.closeLabel}
                             onClick={() => setDismissedMobileBanner(true)}
                           >
                             <X size={16} />
@@ -1153,7 +1159,7 @@ export function App() {
                                 {idea.icon === 'train' && <Train size={12} />}
                                 {idea.icon === 'bus' && <Bus size={12} />}
                                 {idea.icon === 'route' && <Route size={12} />}
-                                {idea.tag}
+                                {t[idea.tagKey]}
                               </span>
                               <span className="route-idea-nights">
                                 {idea.nights} {idea.nights === 1 ? t.nightSingular : t.nightPlural}

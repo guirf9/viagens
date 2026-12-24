@@ -12,6 +12,7 @@ import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
 import type { LodgingOption, LodgingSearchResult, TripQuery } from '../types/trip';
 import { trackPartnerClick } from '../utils/affiliateLink';
+import { localizeDynamicText } from '../utils/localizeDynamic';
 import { ShareTripBar } from './ShareTripBar';
 import { SourceBanner } from './shared';
 
@@ -210,7 +211,7 @@ export const LodgingStep: React.FC<Props> = ({
                 })
               }
             >
-              {plat.title} <ExternalLink size={13} />
+              {localizeDynamicText(plat.title, lang)} <ExternalLink size={13} />
             </a>
           ))}
         </div>
@@ -226,6 +227,9 @@ export const LodgingStep: React.FC<Props> = ({
               o.lat != null && o.lon != null
                 ? `https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lon}`
                 : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${o.name} ${o.city}`)}`;
+            const googleHotelsUrl =
+              o.googleHotelsUrl ||
+              `https://www.google.com/travel/search?q=${encodeURIComponent(`${o.name} ${o.city} ${activeGroup.checkIn} to ${activeGroup.checkOut}`)}&hl=${lang}&curr=EUR`;
 
             return (
               <div
@@ -266,8 +270,8 @@ export const LodgingStep: React.FC<Props> = ({
                       {o.availableConfirmed && <span className="pill pill-green">{t.available}</span>}
                     </div>
                     <div className="option-meta">
-                      {o.kind}
-                      {o.stars ? ` · ${o.stars} ★` : ''} · {o.area}
+                      {localizeDynamicText(o.kind, lang)}
+                      {o.stars ? ` · ${o.stars} ★` : ''} · {localizeDynamicText(o.area, lang)}
                       {o.rating ? (
                         <>
                           {' '}
@@ -279,7 +283,7 @@ export const LodgingStep: React.FC<Props> = ({
                       {t.checkInFrom} <strong>{o.checkInTime}</strong> · {t.checkOutUntil}{' '}
                       <strong>{o.checkOutTime}</strong>
                     </div>
-                    {o.notes && <div className="option-meta">{o.notes}</div>}
+                    {o.notes && <div className="option-meta">{localizeDynamicText(o.notes, lang)}</div>}
                     <div className="option-links">
                       <a
                         href={o.bookingUrl}
@@ -297,6 +301,23 @@ export const LodgingStep: React.FC<Props> = ({
                         }}
                       >
                         {t.goDirectBooking} ({o.providerName || 'Booking.com'}) <ExternalLink size={12} />
+                      </a>
+                      <a
+                        href={googleHotelsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          trackPartnerClick({
+                            url: googleHotelsUrl,
+                            partner: 'Google Hotels',
+                            category: 'lodging',
+                            city: o.city,
+                            lang,
+                          });
+                        }}
+                      >
+                        {t.compareGoogleHotels} <ExternalLink size={11} />
                       </a>
                       <button type="button" className="link-btn" onClick={(e) => handleViewOnMap(o, e)}>
                         <MapPin size={13} /> {t.viewOnMap}

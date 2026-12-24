@@ -9,10 +9,12 @@ import type {
 import { addDays, diffDays, formatDatePt, todayStr } from '../src/utils/dates.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
+import { buildGoogleHotelsUrl } from './googleHotels.js';
+import { safeLang, serverT } from './i18n.js';
 import { iataFor, lodgingLink, transportLinks } from './links.js';
 
 const SERP_FLIGHT_TTL = 6 * 60 * 60; // 6 horas na Cloudflare D1
-const SERP_HOTEL_TTL = 8 * 60 * 60; // 8 horas na Cloudflare D1
+const SERP_HOTEL_TTL = 12 * 60 * 60; // 12 horas na Cloudflare D1 (poupa créditos Google Hotels)
 const SERP_TRANSIT_TTL = 7 * 24 * 60 * 60; // 7 dias na Cloudflare D1 (horários/tarifas de referência)
 
 export function serpApiConfigured(): boolean {
@@ -477,14 +479,15 @@ interface SerpHotelProp {
   link?: string;
   gps_coordinates?: { latitude?: number; longitude?: number };
   images?: Array<{ thumbnail?: string; original_image?: string }>;
-  rate_per_night?: { extracted_lowest?: number };
-  total_rate?: { extracted_lowest?: number };
-  prices?: Array<{ source?: string; rate_per_night?: { extracted_lowest?: number } }>;
+  rate_per_night?: { extracted_lowest?: number; extracted_before_taxes_fees?: number };
+  total_rate?: { extracted_lowest?: number; extracted_before_taxes_fees?: number };
+  prices?: Array<{ source?: string; rate_per_night?: { extracted_lowest?: number }; link?: string }>;
 }
 
 export async function fetchSerpApiHotels(args: {
   query: TripQuery;
   city: string;
+  country?: string;
   checkIn: string;
   checkOut: string;
   nights: number;
@@ -492,9 +495,11 @@ export async function fetchSerpApiHotels(args: {
   const apiKey = getEnv('SERPAPI_KEY');
   if (!apiKey) return { options: [], sources: [] };
 
+  const lang = safeLang(args.query.lang);
+  const st = serverT(lang);
   const city = args.city.trim();
   const childrenCount = Math.max(0, args.query.children);
-  const cacheKey = `serp:hotel|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${args.query.adults}|${childrenCount}`;
+  const cacheKey = `serp:hotel:v2|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${args.query.adults}|${childrenCount}|${lang}`;
   const cachedHotels =
     serpHotelCache.get(cacheKey) ||
     (await getCachedJson<{ options: LodgingOption[]; sources: SourceLink[] }>(cacheKey));
@@ -503,50 +508,94 @@ export async function fetchSerpApiHotels(args: {
     return cachedHotels;
   }
 
-  const params = new URLSearchParams({
-    engine: 'google_hotels',
-    q: `alojamento ${city}`,
-    check_in_date: args.checkIn,
-    check_out_date: args.checkOut,
-    adults: String(Math.max(1, args.query.adults)),
-    sort_by: '3',
-    currency: 'EUR',
-    hl: 'pt',
-    gl: 'pt',
-    api_key: apiKey,
-  });
-  if (childrenCount > 0) {
-    params.set('children', String(childrenCount));
-    params.set('children_ages', Array(childrenCount).fill('8').join(','));
-  }
+  const runGoogleHotelsQuery = async (vacationRentals: boolean): Promise<{ props: SerpHotelProp[]; quotaError: boolean }> => {
+    const qText = args.country ? `Hotels in ${city}, ${args.country}` : `Hotels in ${city}`;
+    const params = new URLSearchParams({
+      engine: 'google_hotels',
+      q: qText,
+      check_in_date: args.checkIn,
+      check_out_date: args.checkOut,
+      adults: String(Math.max(1, args.query.adults)),
+      sort_by: '3',
+      currency: 'EUR',
+      hl: lang,
+      gl: lang === 'en' ? 'gb' : lang,
+      api_key: apiKey,
+    });
+    if (childrenCount > 0) {
+      params.set('children', String(childrenCount));
+      params.set('children_ages', Array(childrenCount).fill('8').join(','));
+    }
+    if (vacationRentals) params.set('vacation_rentals', 'true');
+
+    const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.status === 429) return { props: [], quotaError: true };
+    if (!res.ok) return { props: [], quotaError: false };
+    const data = (await res.json()) as {
+      error?: string;
+      properties?: SerpHotelProp[];
+      ads?: SerpHotelProp[];
+    };
+    if (data.error && /run out of searches|quota|limit/i.test(data.error)) {
+      return { props: [], quotaError: true };
+    }
+    return {
+      props: [...(data.properties || []), ...(data.ads || [])],
+      quotaError: false,
+    };
+  };
 
   try {
-    const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
-      signal: AbortSignal.timeout(25000),
-    });
-    if (!res.ok) return { options: [], sources: [] };
-    const data = (await res.json()) as { properties?: SerpHotelProp[] };
-    const valid = (data.properties || [])
-      .filter((p) => p.name && (p.total_rate?.extracted_lowest || p.rate_per_night?.extracted_lowest))
-      .sort(
-        (a, b) =>
-          (a.total_rate?.extracted_lowest || (a.rate_per_night?.extracted_lowest || 99999) * args.nights) -
-          (b.total_rate?.extracted_lowest || (b.rate_per_night?.extracted_lowest || 99999) * args.nights)
-      )
-      .slice(0, 8);
+    const first = await runGoogleHotelsQuery(false);
+    if (first.quotaError) return { options: [], sources: [] };
+
+    const extractPrice = (p: SerpHotelProp): { total: number; perNight: number } | null => {
+      const rawTotal =
+        p.total_rate?.extracted_lowest || p.total_rate?.extracted_before_taxes_fees || 0;
+      const rawNight =
+        p.rate_per_night?.extracted_lowest || p.rate_per_night?.extracted_before_taxes_fees || 0;
+      if (rawTotal > 0) {
+        return {
+          total: Math.round(rawTotal),
+          perNight: Math.round(rawNight > 0 ? rawNight : rawTotal / Math.max(1, args.nights)),
+        };
+      }
+      if (rawNight > 0) {
+        return {
+          total: Math.round(rawNight * Math.max(1, args.nights)),
+          perNight: Math.round(rawNight),
+        };
+      }
+      return null;
+    };
+
+    let rawProps = first.props;
+    const pricedCount = rawProps.filter((p) => p.name && extractPrice(p)).length;
+    if (pricedCount < 3) {
+      const vr = await runGoogleHotelsQuery(true);
+      if (!vr.quotaError && vr.props.length > 0) {
+        rawProps = [...rawProps, ...vr.props];
+      }
+    }
+
+    const valid = rawProps
+      .map((p) => ({ p, price: p.name ? extractPrice(p) : null }))
+      .filter((x): x is { p: SerpHotelProp; price: { total: number; perNight: number } } => x.price !== null)
+      .sort((a, b) => a.price.total - b.price.total)
+      .slice(0, 10);
 
     const rooms = Math.max(1, Math.ceil((args.query.adults + childrenCount) / 2));
 
-    const options: LodgingOption[] = valid.map((p, idx) => {
-      const total = Math.round(
-        p.total_rate?.extracted_lowest || (p.rate_per_night?.extracted_lowest || 0) * args.nights
-      );
-      const perNight = Math.round(p.rate_per_night?.extracted_lowest || total / args.nights);
-      const bestSource = p.prices?.[0]?.source || 'Google Hotels';
-      const compared = (p.prices || [])
-        .slice(0, 4)
+    const options: LodgingOption[] = valid.map(({ p, price }, idx) => {
+      const otaPrices = (p.prices || [])
         .filter((x) => x.source && x.rate_per_night?.extracted_lowest)
-        .map((x) => `${x.source}: ${Math.round(x.rate_per_night!.extracted_lowest!)}€/noite`)
+        .sort((a, b) => (a.rate_per_night?.extracted_lowest || 99999) - (b.rate_per_night?.extracted_lowest || 99999));
+      const bestSource = otaPrices[0]?.source || 'Google Hotels';
+      const compared = otaPrices
+        .slice(0, 4)
+        .map((x) => `${x.source}: ${Math.round(x.rate_per_night!.extracted_lowest!)}€${st.perNightShort}`)
         .join(' · ');
 
       const checkInTime = p.check_in_time?.match(/\d{2}:\d{2}/)?.[0] || '15:00';
@@ -562,16 +611,32 @@ export async function fetchSerpApiHotels(args: {
         checkOut: args.checkOut,
         query: args.query,
       });
+      const googleHotelsUrl = buildGoogleHotelsUrl({
+        name: p.name!,
+        city,
+        checkIn: args.checkIn,
+        checkOut: args.checkOut,
+        adults: args.query.adults,
+        children: childrenCount,
+        lang,
+      });
+
+      const isHostel = /hostel|albergue|ostello/i.test(`${p.type || ''} ${p.name}`);
+      const kind = isHostel
+        ? st.accommTypes.hostel
+        : p.type === 'vacation rental'
+          ? st.accommTypes.vacationRental
+          : st.accommTypes.hotel;
 
       return {
         id: `serp-hotel-${city}-${idx}`,
         city,
         name: p.name!,
-        kind: p.type === 'vacation rental' ? 'Apartamento / Alojamento Local' : 'Hotel',
+        kind,
         stars: p.extracted_hotel_class || null,
-        area: `${city}${p.reviews ? ` (${p.reviews} avaliações)` : ''}`,
-        pricePerNight: perNight,
-        priceTotal: total,
+        area: `${city}${p.reviews ? ` (${st.reviewsWord(p.reviews)})` : ''}`,
+        pricePerNight: price.perNight,
+        priceTotal: price.total,
         checkInTime,
         checkOutTime,
         rating: p.overall_rating ? Math.round(p.overall_rating * 2 * 10) / 10 : null,
@@ -583,17 +648,30 @@ export async function fetchSerpApiHotels(args: {
         lat,
         lon,
         directHotelUrl: p.link || undefined,
-        notes: compared ? `Disponibilidade confirmada. Comparado: ${compared}.` : `Disponibilidade confirmada via ${bestSource}.`,
-        bookingUrl: p.link || bookingSearchUrl,
+        googleHotelsUrl,
+        notes: compared
+          ? `${st.confirmedAvailable} (Google Hotels). ${st.comparedPrefix}: ${compared}.`
+          : st.confirmedVia(`${bestSource} / Google Hotels`),
+        bookingUrl: otaPrices[0]?.link || bookingSearchUrl,
       };
     });
 
-    const sources: SourceLink[] = [
-      {
-        title: `Google Hotels — ${city} (Booking, Airbnb, Expedia, Agoda)`,
-        url: `https://www.google.com/travel/hotels/${encodeURIComponent(city)}?hl=pt-PT&curr=EUR`,
-      },
-    ];
+    const sources: SourceLink[] =
+      options.length > 0
+        ? [
+            {
+              title: st.googleHotelsSource(city),
+              url: buildGoogleHotelsUrl({
+                city,
+                checkIn: args.checkIn,
+                checkOut: args.checkOut,
+                adults: args.query.adults,
+                children: childrenCount,
+                lang,
+              }),
+            },
+          ]
+        : [];
     const result = { options, sources };
     if (options.length > 0) {
       serpHotelCache.set(cacheKey, result);
