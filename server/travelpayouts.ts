@@ -183,7 +183,7 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
     }
   }
 
-  const marker = getEnv('AFFILIATE_TRAVELPAYOUTS_MARKER')?.trim() || '623574';
+  const marker = getEnv('AFFILIATE_TRAVELPAYOUTS_MARKER')?.trim() || '828453';
   const paxCount = Math.max(1, args.query.adults + args.query.children);
   const maxTransfers = args.isIntercontinental ? 2 : 1;
   const maxDurMin = args.isIntercontinental ? 36 * 60 : 16 * 60;
@@ -291,7 +291,7 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
     }
   }
 
-  const marker = getEnv('AFFILIATE_TRAVELPAYOUTS_MARKER')?.trim() || '623574';
+  const marker = getEnv('AFFILIATE_TRAVELPAYOUTS_MARKER')?.trim() || '828453';
   const paxCount = Math.max(1, args.query.adults + args.query.children);
   const maxTransfers = args.isIntercontinental ? 2 : 1;
   const maxDurMin = args.isIntercontinental ? 36 * 60 : 16 * 60;
