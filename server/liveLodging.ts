@@ -639,11 +639,10 @@ export async function searchLiveCityLodging(args: {
           const firstPage = list0Json.result?.list || [];
           const totalCount = list0Json.result?.total_count || firstPage.length;
 
-          // Em cidades maiores (>100 propriedades), explora offsets espalhados pelo catálogo para apanhar hostels, B&Bs e hotéis económicos!
+          // Em cidades maiores (>150 propriedades), explora até 2 offsets espalhados pelo catálogo para apanhar hostels, B&Bs e hotéis económicos sem estourar subrequests!
           const extraOffsets: number[] = [];
-          if (totalCount > 150) extraOffsets.push(Math.min(300, Math.floor(totalCount * 0.22)));
-          if (totalCount > 450) extraOffsets.push(Math.min(700, Math.floor(totalCount * 0.48)));
-          if (totalCount > 900) extraOffsets.push(Math.min(1200, Math.floor(totalCount * 0.72)));
+          if (totalCount > 150) extraOffsets.push(Math.min(300, Math.floor(totalCount * 0.28)));
+          if (totalCount > 600) extraOffsets.push(Math.min(900, Math.floor(totalCount * 0.62)));
 
           const extraPages =
             extraOffsets.length > 0
@@ -664,12 +663,15 @@ export async function searchLiveCityLodging(args: {
             new Map([...firstPage, ...extraPages.flat()].map((h) => [h.key, h])).values()
           );
 
-          // Prioriza os 18 candidatos mais económicos (hostels, B&Bs, guest houses, marcas budget) + 8 hotéis best_value (garante 6 resultados mesmo em época baixa)
-          const budgetRanked = [...pool]
-            .sort((a, b) => scoreBudgetCandidate(b) - scoreBudgetCandidate(a))
-            .slice(0, 18);
-          const fallbackTop = firstPage.filter((h) => !budgetRanked.some((b) => b.key === h.key)).slice(0, 8);
-          const candidates = [...budgetRanked, ...fallbackTop].slice(0, 26);
+          // Equilibra candidatos ultra-económicos (hostels/B&Bs/budget) + hotéis abertos todo o ano (evita 404 em destinos sazonais como Dubrovnik no inverno)
+          const budgetAll = [...pool].sort((a, b) => scoreBudgetCandidate(b) - scoreBudgetCandidate(a));
+          const budgetTop = budgetAll.slice(0, 14);
+          const budgetKeys = new Set(budgetTop.map((h) => h.key));
+          const reliableHotels = firstPage.filter((h) => !budgetKeys.has(h.key)).slice(0, 10);
+
+          // Divide em 2 lotes moderados (<=10 pedidos concorrentes por lote) para evitar throttling/timeouts da Xotelo no Cloudflare Worker!
+          const batch1: XoteloHotel[] = [...budgetTop.slice(0, 6), ...reliableHotels.slice(0, 4)];
+          const batch2: XoteloHotel[] = [...budgetTop.slice(6, 12), ...reliableHotels.slice(4, 8)];
 
           const chunks: Array<{ ci: string; co: string; n: number }> = [];
           let cursor = checkIn;
@@ -681,102 +683,111 @@ export async function searchLiveCityLodging(args: {
             cursor = next;
           }
 
-          const priced = await Promise.all(
-            candidates.map(async (h): Promise<LodgingOption | null> => {
-              try {
-                const chunkResults = await Promise.all(
-                  chunks.map(async (ch) => {
-                    const rateUrl =
-                      `https://data.xotelo.com/api/rates?hotel_key=${encodeURIComponent(h.key)}` +
-                      `&chk_in=${ch.ci}&chk_out=${ch.co}&currency=EUR&adults=${adults}&rooms=${rooms}`;
-                    const rRes = await fetch(rateUrl, { headers: UA, signal: AbortSignal.timeout(6000) });
-                    if (!rRes.ok) return null;
-                    const rJson = (await rRes.json()) as { result?: { rates?: XoteloRate[] } };
-                    const validRates = (rJson.result?.rates || [])
-                      .filter((r) => typeof r.rate === 'number' && r.rate > 0)
-                      .sort((a, b) => a.rate - b.rate);
-                    if (validRates.length === 0) return null;
-                    return { best: validRates[0], validRates, nights: ch.n };
-                  })
-                );
+          const priceOneHotel = async (h: XoteloHotel): Promise<LodgingOption | null> => {
+            try {
+              const chunkResults = await Promise.all(
+                chunks.map(async (ch) => {
+                  const rateUrl =
+                    `https://data.xotelo.com/api/rates?hotel_key=${encodeURIComponent(h.key)}` +
+                    `&chk_in=${ch.ci}&chk_out=${ch.co}&currency=EUR&adults=${adults}&rooms=${rooms}`;
+                  const rRes = await fetch(rateUrl, { headers: UA, signal: AbortSignal.timeout(8500) });
+                  if (!rRes.ok) return null;
+                  const rJson = (await rRes.json()) as { result?: { rates?: XoteloRate[] } };
+                  const validRates = (rJson.result?.rates || [])
+                    .filter((r) => typeof r.rate === 'number' && r.rate > 0)
+                    .sort((a, b) => a.rate - b.rate);
+                  if (validRates.length === 0) return null;
+                  return { best: validRates[0], validRates, nights: ch.n };
+                })
+              );
 
-                if (chunkResults.some((c) => c === null)) return null;
-                const okChunks = chunkResults as Array<{
-                  best: XoteloRate;
-                  validRates: XoteloRate[];
-                  nights: number;
-                }>;
+              if (chunkResults.some((c) => c === null)) return null;
+              const okChunks = chunkResults as Array<{
+                best: XoteloRate;
+                validRates: XoteloRate[];
+                nights: number;
+              }>;
 
-                const groupPriceTotal = okChunks.reduce(
-                  (sum, c) => sum + Math.round(c.best.rate) * rooms * c.nights,
-                  0
-                );
-                const groupPricePerNight = Math.round(groupPriceTotal / Math.max(1, nights));
-                const roomNightRate = Math.round(groupPricePerNight / rooms);
-                const best = okChunks[0].best;
-                const validRates = okChunks[0].validRates;
+              const groupPriceTotal = okChunks.reduce(
+                (sum, c) => sum + Math.round(c.best.rate) * rooms * c.nights,
+                0
+              );
+              const groupPricePerNight = Math.round(groupPriceTotal / Math.max(1, nights));
+              const roomNightRate = Math.round(groupPricePerNight / rooms);
+              const best = okChunks[0].best;
+              const validRates = okChunks[0].validRates;
 
-                const rating10 =
-                  typeof h.review_summary?.rating === 'number' && h.review_summary.rating > 0
-                    ? Math.round(h.review_summary.rating * 2 * 10) / 10
-                    : null;
+              const rating10 =
+                typeof h.review_summary?.rating === 'number' && h.review_summary.rating > 0
+                  ? Math.round(h.review_summary.rating * 2 * 10) / 10
+                  : null;
 
-                const bookingUrl = lodgingLink({ name: h.name, city, checkIn, checkOut, query });
-                const googleHotelsUrl = buildGoogleHotelsUrl({
-                  name: h.name,
-                  city,
-                  checkIn,
-                  checkOut,
-                  adults,
-                  children,
-                  lang,
-                });
-                const comparedSummary = validRates
-                  .slice(0, 4)
-                  .map((r) => `${r.name}: ${Math.round(r.rate * rooms)}€${st.perNightShort}`)
-                  .join(' · ');
+              const bookingUrl = lodgingLink({ name: h.name, city, checkIn, checkOut, query });
+              const googleHotelsUrl = buildGoogleHotelsUrl({
+                name: h.name,
+                city,
+                checkIn,
+                checkOut,
+                adults,
+                children,
+                lang,
+              });
+              const comparedSummary = validRates
+                .slice(0, 4)
+                .map((r) => `${r.name}: ${Math.round(r.rate * rooms)}€${st.perNightShort}`)
+                .join(' · ');
 
-                const roomBreakdown =
-                  rooms > 1
-                    ? `${roomNightRate}€${st.perRoomShort} × ${rooms} ${st.roomWord(rooms)} = ${groupPricePerNight}€${st.perNightShort} (${totalGuests} ${st.guestWord(totalGuests)})`
-                    : `${groupPricePerNight}€${st.perNightShort} (1 ${st.roomWord(1)} · ${totalGuests} ${st.guestWord(totalGuests)})`;
+              const roomBreakdown =
+                rooms > 1
+                  ? `${roomNightRate}€${st.perRoomShort} × ${rooms} ${st.roomWord(rooms)} = ${groupPricePerNight}€${st.perNightShort} (${totalGuests} ${st.guestWord(totalGuests)})`
+                  : `${groupPricePerNight}€${st.perNightShort} (1 ${st.roomWord(1)} · ${totalGuests} ${st.guestWord(totalGuests)})`;
 
-                const longStayNote = chunks.length > 1 ? st.longStayNote(nights, chunks.length) : '';
-                const reviewsNote = h.review_summary?.count
-                  ? ` (${st.reviewsWord(h.review_summary.count)})`
-                  : '';
+              const longStayNote = chunks.length > 1 ? st.longStayNote(nights, chunks.length) : '';
+              const reviewsNote = h.review_summary?.count
+                ? ` (${st.reviewsWord(h.review_summary.count)})`
+                : '';
 
-                return {
-                  id: `xotelo-${city}-${h.key}`,
-                  city,
-                  name: h.name,
-                  kind: translateAccommType(h.accommodation_type, lang),
-                  stars: null,
-                  area: `${city}${reviewsNote}`,
-                  pricePerNight: groupPricePerNight,
-                  priceTotal: groupPriceTotal,
-                  checkInTime: h.accommodation_type?.toLowerCase().includes('hostel') ? '14:00' : '15:00',
-                  checkOutTime: '11:00',
-                  rating: rating10,
-                  approximate: false,
-                  availableConfirmed: true,
-                  roomsCount: rooms,
-                  providerName: best.name,
-                  imageUrl: h.image || undefined,
-                  lat: h.geo?.latitude,
-                  lon: h.geo?.longitude,
-                  directHotelUrl: h.url || undefined,
-                  googleHotelsUrl,
-                  notes: `${st.confirmedAvailable}: ${roomBreakdown}.${longStayNote} ${st.comparedPrefix}: ${comparedSummary}.`,
-                  bookingUrl,
-                };
-              } catch {
-                return null;
-              }
-            })
+              return {
+                id: `xotelo-${city}-${h.key}`,
+                city,
+                name: h.name,
+                kind: translateAccommType(h.accommodation_type, lang),
+                stars: null,
+                area: `${city}${reviewsNote}`,
+                pricePerNight: groupPricePerNight,
+                priceTotal: groupPriceTotal,
+                checkInTime: h.accommodation_type?.toLowerCase().includes('hostel') ? '14:00' : '15:00',
+                checkOutTime: '11:00',
+                rating: rating10,
+                approximate: false,
+                availableConfirmed: true,
+                roomsCount: rooms,
+                providerName: best.name,
+                imageUrl: h.image || undefined,
+                lat: h.geo?.latitude,
+                lon: h.geo?.longitude,
+                directHotelUrl: h.url || undefined,
+                googleHotelsUrl,
+                notes: `${st.confirmedAvailable}: ${roomBreakdown}.${longStayNote} ${st.comparedPrefix}: ${comparedSummary}.`,
+                bookingUrl,
+              };
+            } catch {
+              return null;
+            }
+          };
+
+          const batch1Res = (await Promise.all(batch1.map(priceOneHotel))).filter(
+            (x): x is LodgingOption => x !== null
           );
+          let allPriced = [...batch1Res];
+          if (allPriced.length < 6 && batch2.length > 0) {
+            const batch2Res = (await Promise.all(batch2.map(priceOneHotel))).filter(
+              (x): x is LodgingOption => x !== null
+            );
+            allPriced = [...allPriced, ...batch2Res];
+          }
 
-          xoteloOptions = priced.filter((x): x is LodgingOption => x !== null);
+          xoteloOptions = allPriced;
           if (xoteloOptions.length > 0) {
             xoteloMemCache.set(xoteloCacheKey, xoteloOptions);
             setCachedJson(xoteloCacheKey, xoteloOptions, XOTELO_TTL);
