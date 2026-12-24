@@ -186,6 +186,12 @@ export interface GuideExtra {
   partner: string;
   city?: string;
   url: string;
+  /** Segundo botão/link opcional no mesmo cartão (ex.: Airalo ao lado da Yesim no cartão eSIM) */
+  secondaryCta?: {
+    ctaLabel: string;
+    partner: string;
+    url: string;
+  };
 }
 
 export interface TripGuide {

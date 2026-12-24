@@ -2120,8 +2120,15 @@ h1, h2, h3 {
   line-height: 1.5;
 }
 
-.extra-cta {
+.extra-cta-group {
   margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.extra-cta {
+  width: 100%;
   padding: 8px 12px;
   font-size: 0.8rem;
   text-decoration: none;

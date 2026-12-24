@@ -147,6 +147,24 @@ const EU_EEA_ROAMING_CODES = new Set([
 /** Aeroportos secundários/distantes onde transfers ou carro fazem grande diferença. */
 const SECONDARY_AIRPORTS = /\((STN|LTN|BGY|BVA|CRL|CIA|NRN|HHN|TRF|NYO|FMM|TSF|GRO|REU)\)/i;
 
+const DISPLAY_LOCALE: Record<AppLanguage, string> = {
+  pt: 'pt-PT',
+  en: 'en-GB',
+  es: 'es-ES',
+  fr: 'fr-FR',
+  de: 'de-DE',
+};
+
+function localizeCountryName(countryCode: string | undefined, fallback: string, lang: AppLanguage): string {
+  if (!countryCode || countryCode.length !== 2) return fallback;
+  try {
+    const dn = new Intl.DisplayNames([DISPLAY_LOCALE[lang] || 'pt-PT'], { type: 'region' });
+    return dn.of(countryCode.toUpperCase()) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 /**
  * Gera recomendações contextuais relevantes para a viagem escolhida (sem spam — apenas o que faz sentido nesta rota),
  * localizadas no idioma selecionado pelo utilizador (PT, EN, ES, FR, DE).
@@ -189,23 +207,14 @@ export function buildContextualExtras(args: {
       insStdDesc:
         'Proteção para cancelamento de voos, atrasos, bagagem extraviada e assistência médica 24h durante toda a viagem.',
       insStdCta: 'Simular seguro',
-      esimNonEuBadge: 'Fora do roaming UE',
-      airaloNonEuTitle: (place: string) => `Airalo eSIM em ${place}`,
-      airaloNonEuDesc: (place: string) =>
-        `Evite tarifas caras de roaming em ${place}: instale o eSIM em 2 minutos antes de embarcar e aterre já com internet.`,
-      airaloNonEuCta: 'Ver planos Airalo eSIM',
+      esimCombinedNonEuTitle: (place: string) => `eSIM de dados em ${place} (Yesim -20% · Airalo)`,
+      esimCombinedNonEuDesc: (place: string) =>
+        `Evite roaming caro em ${place}: use o código YESIMX na Yesim para 20% OFF na 1.ª compra ou compare os planos globais da Airalo com ativação imediata.`,
+      esimCombinedEuTitle: 'eSIM para viagem (Yesim -20% · Airalo)',
+      esimCombinedEuDesc: (c: string) =>
+        `Viaja de fora da UE ou precisa de dados extra em ${c}? Use o código YESIMX na Yesim (-20% na 1.ª compra) ou compare os planos da Airalo em 200+ destinos.`,
       yesimBadge: '20% OFF · Código YESIMX',
-      yesimNonEuTitle: (place: string) => `Yesim eSIM em ${place} (-20%)`,
-      yesimNonEuDesc:
-        'Obtenha 20% de desconto na primeira compra com o código promocional YESIMX. Dados móveis ilimitados ou por pacote sem trocar de cartão SIM.',
       yesimCta: 'Ativar 20% na Yesim',
-      yesimEuTitle: 'eSIM para viagem (Yesim -20% / Airalo)',
-      yesimEuDesc: (c: string) =>
-        `Viaja de fora da UE ou precisa de dados extra em ${c}? Use o código YESIMX na Yesim para 20% de desconto na 1.ª compra.`,
-      airaloGlobalBadge: 'eSIM global',
-      airaloEuTitle: (place: string) => `Airalo eSIM (${place})`,
-      airaloEuDesc:
-        'Compare também os planos eSIM da Airalo com ativação imediata no telemóvel em mais de 200 destinos.',
       airaloEuCta: 'Ver planos Airalo',
       trSecBadge: 'Aeroporto secundário',
       trNightBadge: 'Chegada noturna',
@@ -251,23 +260,14 @@ export function buildContextualExtras(args: {
       insStdDesc:
         'Coverage for flight cancellations, delays, lost luggage and 24/7 medical assistance throughout your trip.',
       insStdCta: 'Compare insurance',
-      esimNonEuBadge: 'Outside EU roaming',
-      airaloNonEuTitle: (place: string) => `Airalo eSIM in ${place}`,
-      airaloNonEuDesc: (place: string) =>
-        `Avoid expensive roaming fees in ${place}: install your eSIM in 2 minutes before boarding and land connected.`,
-      airaloNonEuCta: 'View Airalo eSIM plans',
+      esimCombinedNonEuTitle: (place: string) => `Travel eSIM in ${place} (Yesim -20% · Airalo)`,
+      esimCombinedNonEuDesc: (place: string) =>
+        `Avoid costly roaming in ${place}: use code YESIMX on Yesim for 20% off your first purchase, or compare Airalo eSIM plans with instant activation.`,
+      esimCombinedEuTitle: 'Travel eSIM (Yesim -20% · Airalo)',
+      esimCombinedEuDesc: (c: string) =>
+        `Traveling from outside the EU or need extra data in ${c}? Use code YESIMX on Yesim for 20% off, or compare Airalo eSIM plans across 200+ destinations.`,
       yesimBadge: '20% OFF · Code YESIMX',
-      yesimNonEuTitle: (place: string) => `Yesim eSIM in ${place} (-20%)`,
-      yesimNonEuDesc:
-        'Get 20% off your first purchase with promo code YESIMX. Unlimited or data-pack eSIM without swapping physical SIM cards.',
       yesimCta: 'Activate 20% on Yesim',
-      yesimEuTitle: 'Travel eSIM (Yesim -20% / Airalo)',
-      yesimEuDesc: (c: string) =>
-        `Traveling from outside the EU or need extra data in ${c}? Use code YESIMX on Yesim for 20% off your first purchase.`,
-      airaloGlobalBadge: 'Global eSIM',
-      airaloEuTitle: (place: string) => `Airalo eSIM (${place})`,
-      airaloEuDesc:
-        'Also compare Airalo eSIM plans with instant activation on your phone in 200+ destinations.',
       airaloEuCta: 'View Airalo plans',
       trSecBadge: 'Secondary airport',
       trNightBadge: 'Late-night arrival',
@@ -313,23 +313,14 @@ export function buildContextualExtras(args: {
       insStdDesc:
         'Protección ante cancelaciones de vuelos, retrasos, equipaje perdido y asistencia médica 24h durante todo el viaje.',
       insStdCta: 'Calcular seguro',
-      esimNonEuBadge: 'Fuera del roaming UE',
-      airaloNonEuTitle: (place: string) => `Airalo eSIM en ${place}`,
-      airaloNonEuDesc: (place: string) =>
-        `Evita cargos elevados de roaming en ${place}: instala tu eSIM en 2 minutos antes de volar y aterriza conectado.`,
-      airaloNonEuCta: 'Ver planes Airalo eSIM',
+      esimCombinedNonEuTitle: (place: string) => `eSIM de datos en ${place} (Yesim -20% · Airalo)`,
+      esimCombinedNonEuDesc: (place: string) =>
+        `Evita cargos de roaming en ${place}: usa el código YESIMX en Yesim para 20% de descuento o compara planes globales de Airalo con activación inmediata.`,
+      esimCombinedEuTitle: 'eSIM de viaje (Yesim -20% · Airalo)',
+      esimCombinedEuDesc: (c: string) =>
+        `¿Viajas desde fuera de la UE o necesitas datos extra en ${c}? Usa el código YESIMX en Yesim (-20%) o compara planes eSIM de Airalo en 200+ destinos.`,
       yesimBadge: '20% DTO · Código YESIMX',
-      yesimNonEuTitle: (place: string) => `Yesim eSIM en ${place} (-20%)`,
-      yesimNonEuDesc:
-        'Consigue 20% de descuento en tu primera compra con el código YESIMX. Datos móviles ilimitados o por paquete sin cambiar de SIM.',
       yesimCta: 'Activar 20% en Yesim',
-      yesimEuTitle: 'eSIM de viaje (Yesim -20% / Airalo)',
-      yesimEuDesc: (c: string) =>
-        `¿Viajas desde fuera de la UE o necesitas datos extra en ${c}? Usa el código YESIMX en Yesim para 20% de descuento.`,
-      airaloGlobalBadge: 'eSIM global',
-      airaloEuTitle: (place: string) => `Airalo eSIM (${place})`,
-      airaloEuDesc:
-        'Compara también planes eSIM de Airalo con activación inmediata en más de 200 destinos.',
       airaloEuCta: 'Ver planes Airalo',
       trSecBadge: 'Aeropuerto secundario',
       trNightBadge: 'Llegada nocturna',
@@ -375,23 +366,14 @@ export function buildContextualExtras(args: {
       insStdDesc:
         'Protection pour annulation de vol, retards, bagages perdus et assistance médicale 24h/24 pendant tout le séjour.',
       insStdCta: 'Simuler une assurance',
-      esimNonEuBadge: 'Hors itinérance UE',
-      airaloNonEuTitle: (place: string) => `Airalo eSIM (${place})`,
-      airaloNonEuDesc: (place: string) =>
-        `Évitez les frais d'itinérance élevés à ${place} : installez votre eSIM en 2 minutes avant d'embarquer.`,
-      airaloNonEuCta: 'Voir les forfaits Airalo',
+      esimCombinedNonEuTitle: (place: string) => `eSIM données à ${place} (Yesim -20% · Airalo)`,
+      esimCombinedNonEuDesc: (place: string) =>
+        `Évitez l'itinérance chère à ${place} : utilisez le code YESIMX sur Yesim (-20%) ou comparez les forfaits eSIM Airalo avec activation immédiate.`,
+      esimCombinedEuTitle: 'eSIM voyage (Yesim -20% · Airalo)',
+      esimCombinedEuDesc: (c: string) =>
+        `Vous voyagez hors UE ou besoin de données à ${c} ? Utilisez YESIMX sur Yesim (-20%) ou comparez les forfaits eSIM Airalo dans 200+ destinations.`,
       yesimBadge: '-20% · Code YESIMX',
-      yesimNonEuTitle: (place: string) => `Yesim eSIM à ${place} (-20%)`,
-      yesimNonEuDesc:
-        'Profitez de 20% de réduction sur votre premier achat avec le code YESIMX. Données mobiles sans changer de carte SIM.',
       yesimCta: 'Activer -20% sur Yesim',
-      yesimEuTitle: 'eSIM voyage (Yesim -20% / Airalo)',
-      yesimEuDesc: (c: string) =>
-        `Vous voyagez hors UE ou avez besoin de données supplémentaires à ${c} ? Utilisez le code YESIMX sur Yesim (-20%).`,
-      airaloGlobalBadge: 'eSIM mondiale',
-      airaloEuTitle: (place: string) => `Airalo eSIM (${place})`,
-      airaloEuDesc:
-        'Comparez également les forfaits eSIM Airalo avec activation immédiate dans plus de 200 destinations.',
       airaloEuCta: 'Voir les plans Airalo',
       trSecBadge: 'Aéroport secondaire',
       trNightBadge: 'Arrivée nocturne',
@@ -437,23 +419,14 @@ export function buildContextualExtras(args: {
       insStdDesc:
         'Schutz bei Flugausfällen, Verspätungen, verlorenem Gepäck und 24/7 medizinischer Hilfe während der gesamten Reise.',
       insStdCta: 'Versicherung berechnen',
-      esimNonEuBadge: 'Außerhalb EU-Roaming',
-      airaloNonEuTitle: (place: string) => `Airalo eSIM in ${place}`,
-      airaloNonEuDesc: (place: string) =>
-        `Vermeide hohe Roaming-Gebühren in ${place}: eSIM in 2 Minuten vor dem Abflug installieren und sofort online landen.`,
-      airaloNonEuCta: 'Airalo eSIM-Tarife ansehen',
+      esimCombinedNonEuTitle: (place: string) => `Reise-eSIM für ${place} (Yesim -20% · Airalo)`,
+      esimCombinedNonEuDesc: (place: string) =>
+        `Vermeide hohe Roaming-Kosten in ${place}: nutze Code YESIMX bei Yesim für 20% Rabatt oder vergleiche Airalo eSIM-Tarife mit Sofortaktivierung.`,
+      esimCombinedEuTitle: 'Reise-eSIM (Yesim -20% · Airalo)',
+      esimCombinedEuDesc: (c: string) =>
+        `Reist du von außerhalb der EU oder brauchst Extra-Daten in ${c}? Nutze Code YESIMX bei Yesim (-20%) oder vergleiche Airalo eSIM in 200+ Zielen.`,
       yesimBadge: '20% RABATT · Code YESIMX',
-      yesimNonEuTitle: (place: string) => `Yesim eSIM in ${place} (-20%)`,
-      yesimNonEuDesc:
-        '20% Rabatt auf den ersten Kauf mit dem Promo-Code YESIMX. Mobile Daten ohne SIM-Kartenwechsel.',
       yesimCta: '20% bei Yesim aktivieren',
-      yesimEuTitle: 'Reise-eSIM (Yesim -20% / Airalo)',
-      yesimEuDesc: (c: string) =>
-        `Reist du von außerhalb der EU oder brauchst zusätzliche Daten in ${c}? Nutze Code YESIMX bei Yesim für 20% Rabatt.`,
-      airaloGlobalBadge: 'Globale eSIM',
-      airaloEuTitle: (place: string) => `Airalo eSIM (${place})`,
-      airaloEuDesc:
-        'Vergleiche auch Airalo eSIM-Tarife mit sofortiger Aktivierung in über 200 Reisezielen.',
       airaloEuCta: 'Airalo-Tarife ansehen',
       trSecBadge: 'Nebenflughafen',
       trNightBadge: 'Nachtankunft',
@@ -521,7 +494,7 @@ export function buildContextualExtras(args: {
       url: insuranceUrl,
     });
   } else if (nonEuCity) {
-    const place = nonEuCity.country || nonEuCity.name;
+    const place = localizeCountryName(nonEuCity.countryCode, nonEuCity.country || nonEuCity.name, lang);
     extras.push({
       kind: 'seguro',
       badge: tx.insNonEuBadge,
@@ -544,55 +517,45 @@ export function buildContextualExtras(args: {
     });
   }
 
-  // 3. eSIM de dados móveis (Airalo + Yesim com 20% desconto YESIMX)
+  // 3. eSIM de dados móveis — 1 único cartão combinado com 2 links diretos (Yesim -20% YESIMX + Airalo)
   const hasFlight = args.transports.some((t) => t.mode === 'aviao');
   const airaloUrl = getEnv('AFFILIATE_AIRALO_URL')?.trim() || 'https://airalo.tpx.gr/PXBW2MAh';
   const yesimUrl = getEnv('AFFILIATE_YESIM_URL')?.trim() || 'https://yesim.tpx.gr/yhsfRt7o';
 
   if (nonEuCity) {
-    const place = nonEuCity.country || nonEuCity.name;
-    extras.push({
-      kind: 'esim',
-      badge: tx.esimNonEuBadge,
-      title: tx.airaloNonEuTitle(place),
-      description: tx.airaloNonEuDesc(place),
-      ctaLabel: tx.airaloNonEuCta,
-      partner: 'Airalo',
-      city: nonEuCity.name,
-      url: airaloUrl,
-    });
+    const place = localizeCountryName(nonEuCity.countryCode, nonEuCity.country || nonEuCity.name, lang);
     extras.push({
       kind: 'esim',
       badge: tx.yesimBadge,
       promoCode: 'YESIMX',
-      title: tx.yesimNonEuTitle(place),
-      description: tx.yesimNonEuDesc,
+      title: tx.esimCombinedNonEuTitle(place),
+      description: tx.esimCombinedNonEuDesc(place),
       ctaLabel: tx.yesimCta,
       partner: 'Yesim',
       city: nonEuCity.name,
       url: yesimUrl,
+      secondaryCta: {
+        ctaLabel: tx.airaloEuCta,
+        partner: 'Airalo',
+        url: airaloUrl,
+      },
     });
   } else if (hasFlight) {
     extras.push({
       kind: 'esim',
       badge: tx.yesimBadge,
       promoCode: 'YESIMX',
-      title: tx.yesimEuTitle,
-      description: tx.yesimEuDesc(mainCity?.name || tx.tripWord),
+      title: tx.esimCombinedEuTitle,
+      description: tx.esimCombinedEuDesc(mainCity?.name || tx.tripWord),
       ctaLabel: tx.yesimCta,
       partner: 'Yesim',
       city: mainCity?.name,
       url: yesimUrl,
-    });
-    extras.push({
-      kind: 'esim',
-      badge: tx.airaloGlobalBadge,
-      title: tx.airaloEuTitle(mainCity?.country || mainCity?.name || tx.europeWord),
-      description: tx.airaloEuDesc,
-      ctaLabel: tx.airaloEuCta,
-      partner: 'Airalo',
-      city: mainCity?.name,
-      url: airaloUrl,
+      secondaryCta: {
+        ctaLabel: tx.airaloEuCta,
+        partner: 'Airalo',
+        url: airaloUrl,
+      },
     });
   }
 

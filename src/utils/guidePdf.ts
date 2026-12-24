@@ -466,7 +466,23 @@ export function buildGuidePdf(guide: TripGuide, options?: { shareUrl?: string; l
       doc.setTextColor(28, 93, 153);
       ensure(5);
       doc.textWithLink(clean(`${ex.ctaLabel} (${ex.partner}) -> ${pl.openWord}`), M + 2, y, { url: tracked });
-      y += 6;
+      y += ex.secondaryCta ? 4.8 : 6;
+      if (ex.secondaryCta) {
+        const tracked2 = trackedAbsoluteLink({
+          url: ex.secondaryCta.url,
+          partner: ex.secondaryCta.partner,
+          category: ex.kind,
+          city: ex.city,
+        });
+        ensure(5);
+        doc.textWithLink(
+          clean(`${ex.secondaryCta.ctaLabel} (${ex.secondaryCta.partner}) -> ${pl.openWord}`),
+          M + 2,
+          y,
+          { url: tracked2 }
+        );
+        y += 6;
+      }
     }
     y += 2;
   }

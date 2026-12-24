@@ -365,23 +365,44 @@ export const GuideStep: React.FC<Props> = ({
                     )}
                   </button>
                 )}
-                <a
-                  href={ex.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-secondary extra-cta"
-                  onClick={() =>
-                    trackPartnerClick({
-                      url: ex.url,
-                      partner: ex.partner,
-                      category: ex.kind,
-                      city: ex.city,
-                      lang,
-                    })
-                  }
-                >
-                  {ex.ctaLabel} <ExternalLink size={13} />
-                </a>
+                <div className="extra-cta-group">
+                  <a
+                    href={ex.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-secondary extra-cta"
+                    onClick={() =>
+                      trackPartnerClick({
+                        url: ex.url,
+                        partner: ex.partner,
+                        category: ex.kind,
+                        city: ex.city,
+                        lang,
+                      })
+                    }
+                  >
+                    {ex.ctaLabel} <ExternalLink size={13} />
+                  </a>
+                  {ex.secondaryCta && (
+                    <a
+                      href={ex.secondaryCta.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary extra-cta"
+                      onClick={() =>
+                        trackPartnerClick({
+                          url: ex.secondaryCta!.url,
+                          partner: ex.secondaryCta!.partner,
+                          category: ex.kind,
+                          city: ex.city,
+                          lang,
+                        })
+                      }
+                    >
+                      {ex.secondaryCta.ctaLabel} <ExternalLink size={13} />
+                    </a>
+                  )}
+                </div>
               </div>
             ))}
           </div>
