@@ -22,6 +22,8 @@ export interface DataStore {
   saveSupportMessage(msg: StoredSupportMessage): Promise<void>;
   recordAffiliateClick(click: StoredAffiliateClick): Promise<void>;
   getAffiliateStats(): Promise<AffiliateStatsSummary>;
+  getCache?(key: string): Promise<string | null>;
+  setCache?(key: string, valueJson: string, ttlSeconds: number): Promise<void>;
 }
 
 const enc = new TextEncoder();

@@ -67,6 +67,8 @@ const ALLOWED_REDIRECT_HOSTS = [
   'gettransfer.com',
   'welcomepickups.com',
   'kiwi.com',
+  'aviasales.com',
+  'aviasales.pt',
   'tp.media',
   'tpx.gr',
   'travelpayouts.com',

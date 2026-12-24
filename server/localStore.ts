@@ -8,11 +8,17 @@ import type {
 } from '../src/types/trip.js';
 import type { DataStore, StoredUser } from './auth.js';
 
+interface CacheEntry {
+  valueJson: string;
+  expiresAt: string;
+}
+
 interface DbShape {
   users: StoredUser[];
   favorites: Record<string, SavedFavoriteTrip[]>;
   supportMessages: StoredSupportMessage[];
   affiliateClicks: StoredAffiliateClick[];
+  apiCache: Record<string, CacheEntry>;
 }
 
 const DB_PATH = path.resolve(process.cwd(), '.data', 'fairtryp-db.json');
@@ -26,9 +32,10 @@ async function readDb(): Promise<DbShape> {
       favorites: parsed.favorites && typeof parsed.favorites === 'object' ? parsed.favorites : {},
       supportMessages: Array.isArray(parsed.supportMessages) ? parsed.supportMessages : [],
       affiliateClicks: Array.isArray(parsed.affiliateClicks) ? parsed.affiliateClicks : [],
+      apiCache: parsed.apiCache && typeof parsed.apiCache === 'object' ? parsed.apiCache : {},
     };
   } catch {
-    return { users: [], favorites: {}, supportMessages: [], affiliateClicks: [] };
+    return { users: [], favorites: {}, supportMessages: [], affiliateClicks: [], apiCache: {} };
   }
 }
 
@@ -106,5 +113,28 @@ export const localStore: DataStore = {
         .map(([category, clicks]) => ({ category, clicks }))
         .sort((a, b) => b.clicks - a.clicks),
     };
+  },
+
+  async getCache(key: string): Promise<string | null> {
+    const db = await readDb();
+    const entry = db.apiCache[key];
+    if (!entry) return null;
+    if (entry.expiresAt <= new Date().toISOString()) return null;
+    return entry.valueJson;
+  },
+
+  async setCache(key: string, valueJson: string, ttlSeconds: number): Promise<void> {
+    const db = await readDb();
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    // Limpeza oportunista de chaves expiradas
+    for (const [k, v] of Object.entries(db.apiCache)) {
+      if (v.expiresAt <= nowIso) delete db.apiCache[k];
+    }
+    db.apiCache[key] = {
+      valueJson,
+      expiresAt: new Date(now + Math.max(60, ttlSeconds) * 1000).toISOString(),
+    };
+    await writeDb(db);
   },
 };

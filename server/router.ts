@@ -16,6 +16,7 @@ import {
 } from '../src/utils/validation.js';
 import { buildGuide, SearchNotFoundError, searchLodging, searchTransport } from './agent.js';
 import { decorateAffiliateUrl, isAllowedPartnerUrl } from './affiliates.js';
+import { setRuntimeCacheStore } from './cache.js';
 import { getEnv } from './env.js';
 import {
   extractBearerToken,
@@ -113,6 +114,7 @@ export async function handleApiRequest(args: {
   waitUntil?: (promise: Promise<unknown>) => void;
 }): Promise<ApiResponse> {
   const { method, pathname, searchParams, body, authHeader, store } = args;
+  setRuntimeCacheStore(store, args.waitUntil);
   const mailer = args.mailer || createConsoleEmailSender();
   const runBg = (p: Promise<unknown>) => {
     const safe = p.catch((err) => console.error('Background task error:', err));

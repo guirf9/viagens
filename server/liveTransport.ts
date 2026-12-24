@@ -16,6 +16,11 @@ import {
   type SerpTransitResult,
 } from './serpapi.js';
 import { fetchRegioJetLeg, resolveRegioJetCity } from './regiojet.js';
+import {
+  fetchTravelpayoutsOneWayFlights,
+  fetchTravelpayoutsRoundTripFlights,
+  travelpayoutsConfigured,
+} from './travelpayouts.js';
 
 const UA = { 'User-Agent': 'FairTryp/1.0 (https://fairtryp.com)' };
 
@@ -850,16 +855,33 @@ async function fetchCrossLowCostConnectingLeg(args: {
         const arr1 = parseIsoLocal(f1.arrivalDate!);
         const minLayover = NON_SCHENGEN_HUBS.has(hubCode) ? 150 : 120;
 
-        const leg2Opts = await fetchSerpApiOneWayFlights({
-          query: args.query,
-          legIndex: args.legIndex,
-          direction: args.direction,
-          fromCity: hubName,
-          toCity: args.destCityName,
-          date: arr1.date,
-          originIataOverride: hubCode,
-          destIataOverride: destCode,
-        });
+        // Tenta primeiro a Travelpayouts Flight API (gratuita, 200 req/h) para poupar créditos SerpApi!
+        let leg2Opts: TransportOption[] = [];
+        if (travelpayoutsConfigured()) {
+          leg2Opts = await fetchTravelpayoutsOneWayFlights({
+            query: args.query,
+            legIndex: args.legIndex,
+            direction: args.direction,
+            originIata: hubCode,
+            destIata: destCode,
+            fromCity: hubName,
+            toCity: args.destCityName,
+            departureAt: arr1.date,
+            excludeRyanair: true,
+          });
+        }
+        if (leg2Opts.length === 0) {
+          leg2Opts = await fetchSerpApiOneWayFlights({
+            query: args.query,
+            legIndex: args.legIndex,
+            direction: args.direction,
+            fromCity: hubName,
+            toCity: args.destCityName,
+            date: arr1.date,
+            originIataOverride: hubCode,
+            destIataOverride: destCode,
+          });
+        }
 
         // Apenas voos DIRETOS reais de outra companhia (Vueling, easyJet, Wizz Air, Transavia, Aegean, TAP, etc.)
         const validLeg2 = leg2Opts
@@ -1119,10 +1141,11 @@ async function searchOneMultiCityLeg(args: {
   }
 
   // Google Maps Transit LIVE via SerpApi (CP, Rede Expressos, Gipsyy, ALSA, Renfe, Iryo, SNCF, Eurostar, Trenitalia, Italo, DB, etc.)
+  // Corre em Portugal (sameCountryPT) e rotas terrestres europeias até 950 km (onde comboio/autocarro regional faz sentido), com cache de 7 dias em D1!
   const canTryTransit =
     serpApiConfigured() &&
     !isIntercontinental &&
-    (distanceKm == null || distanceKm <= 1600) &&
+    (sameCountryPT || distanceKm == null || distanceKm <= 950) &&
     !/funchal|ponta delgada|madeira|acores|açores|terceira|tenerife|maiorka|maiorca|ibiza|reiquiavique|reykjavik|malta|chipre/i.test(
       `${from} ${to}`
     );
@@ -1223,15 +1246,49 @@ async function searchOneMultiCityLeg(args: {
       : resolveGlobalIata(to, toGeo, maxIataDist),
   ]);
 
-  if (serpApiConfigured() && fromIata && toIata && fromIata !== toIata) {
-    sources.push({
-      title: `Google Voos (${fromIata} → ${toIata})`,
-      url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
-        `Flights from ${fromIata} to ${toIata} on ${date} one way`
-      )}&curr=EUR&hl=pt-PT`,
-    });
+  // Travelpayouts Flight API (gratuita, 200 pedidos/hora — todas as companhias aéreas)
+  if (travelpayoutsConfigured() && fromIata && toIata && fromIata !== toIata) {
     tasks.push(
-      fetchSerpApiOneWayFlights({
+      fetchTravelpayoutsOneWayFlights({
+        query,
+        legIndex,
+        direction,
+        originIata: fromIata,
+        destIata: toIata,
+        fromCity: from,
+        toCity: to,
+        departureAt: query.dateMode === 'flexible' ? date.slice(0, 7) : date,
+        isIntercontinental,
+      })
+    );
+  }
+
+  let flatOptions = (await Promise.all(tasks)).flat();
+
+  // SerpApi Google Voos: usado em fallback quando Travelpayouts + Ryanair ainda não trouxeram cobertura suficiente
+  // (em intercontinental se < 2 voos; na Europa se < 2 voos ou sem outra companhia quando o voo mais barato > 75€/pax),
+  // sempre protegido pela cache persistente de 6h na Cloudflare D1!
+  if (serpApiConfigured() && fromIata && toIata && fromIata !== toIata) {
+    const paxCountLocal = Math.max(1, query.adults + query.children);
+    const flightsFound = flatOptions.filter((o) => o.mode === 'aviao');
+    const nonRyrFlights = flightsFound.filter((o) => !o.id.startsWith('ryr-'));
+    const cheapestSoFar =
+      flightsFound.length > 0
+        ? Math.min(...flightsFound.map((o) => o.pricePerPerson ?? o.priceTotal / paxCountLocal))
+        : Infinity;
+
+    const needsSerpFlights = isIntercontinental
+      ? flightsFound.length < 2
+      : flightsFound.length < 2 || (nonRyrFlights.length === 0 && cheapestSoFar > 75);
+
+    if (needsSerpFlights) {
+      sources.push({
+        title: `Google Voos (${fromIata} → ${toIata})`,
+        url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
+          `Flights from ${fromIata} to ${toIata} on ${date} one way`
+        )}&curr=EUR&hl=pt-PT`,
+      });
+      const serpOpts = await fetchSerpApiOneWayFlights({
         query,
         legIndex,
         direction,
@@ -1240,11 +1297,10 @@ async function searchOneMultiCityLeg(args: {
         date,
         originIataOverride: fromIata,
         destIataOverride: toIata,
-      })
-    );
+      });
+      flatOptions = [...flatOptions, ...serpOpts];
+    }
   }
-
-  let flatOptions = (await Promise.all(tasks)).flat();
 
   // Fallback inteligente: tenta 2 voos Ryanair mesmo quando existe rota direta mas está sem voos no dia exato ou cara (>70€/pax),
   // e tenta também 2.º par de aeroportos ou combinação multi-companhia low-cost (Ryanair + Vueling/easyJet/Wizz Air/Transavia)!
@@ -1557,10 +1613,11 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   }
 
   // 1c. Google Maps Transit LIVE via SerpApi (CP, Rede Expressos, Gipsyy, ALSA, Renfe, Iryo, SNCF, Eurostar, Trenitalia, Italo, DB, etc.)
+  // Corre em Portugal (sameCountryPT) e rotas terrestres europeias até 950 km, com cache persistente de 7 dias na D1!
   const canTryTransit =
     serpApiConfigured() &&
     !isIntercontinental &&
-    (distanceKm == null || distanceKm <= 1600) &&
+    (sameCountryPT || distanceKm == null || distanceKm <= 950) &&
     !/funchal|ponta delgada|madeira|acores|açores|terceira|tenerife|maiorka|maiorca|ibiza|reiquiavique|reykjavik|malta|chipre/i.test(
       `${query.origin} ${query.destination}`
     );
@@ -1729,7 +1786,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     }
   }
 
-  // 3. Google Voos LIVE via SerpApi (TODAS as companhias aéreas: TAP, EasyJet, Wizz Air, Vueling, Transavia, Air France, Lufthansa, Emirates, etc.)
+  // 3. Travelpayouts Flight API (gratuita, 200 pedidos/hora — todas as companhias aéreas) + Google Voos via SerpApi (cache D1 6h)
   const maxIataDist = isLongDistance ? 220 : 45;
   const [globalOriginIata, globalDestIata] = await Promise.all([
     airportPairs[0]?.o.airport.code
@@ -1743,19 +1800,65 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   const firstRet =
     query.dateMode === 'specific' && query.returnDate ? query.returnDate : addDays(depDates[0], nights);
 
-  if (serpApiConfigured() && globalOriginIata && globalDestIata && globalOriginIata !== globalDestIata) {
-    sources.push({
-      title: `Google Voos (${globalOriginIata} ↔ ${globalDestIata} · todas as companhias)`,
-      url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
-        `Flights from ${globalOriginIata} to ${globalDestIata} on ${depDates[0]} through ${firstRet}`
-      )}&curr=EUR&hl=pt-PT`,
-    });
+  if (travelpayoutsConfigured() && globalOriginIata && globalDestIata && globalOriginIata !== globalDestIata) {
+    const tpDepParam = query.dateMode === 'flexible' ? depDates[0].slice(0, 7) : depDates[0];
+    const tpRetParam = query.dateMode === 'flexible' ? firstRet.slice(0, 7) : firstRet;
     tasks.push(
-      fetchSerpApiRoundTripFlights(query, depDates[0], firstRet, globalOriginIata, globalDestIata)
+      fetchTravelpayoutsRoundTripFlights({
+        query,
+        originIata: globalOriginIata,
+        destIata: globalDestIata,
+        departureAt: tpDepParam,
+        returnAt: tpRetParam,
+        isIntercontinental,
+      })
     );
   }
 
   let flatResults = (await Promise.all(tasks)).flat();
+
+  // Google Voos via SerpApi (com cache persistente 6h na Cloudflare D1):
+  // Corre automaticamente sempre que Travelpayouts + Ryanair ainda não cobriram bem ida e volta
+  // (em intercontinental se < 2 pares; na Europa se faltar voo na ida/volta ou sem companhia além da Ryanair acima de 75€/pax).
+  if (serpApiConfigured() && globalOriginIata && globalDestIata && globalOriginIata !== globalDestIata) {
+    const paxCountCheck = Math.max(1, query.adults + query.children);
+    const outFlightsInit = flatResults.filter((o) => o.direction === 'ida' && o.mode === 'aviao');
+    const inFlightsInit = flatResults.filter((o) => o.direction === 'volta' && o.mode === 'aviao');
+    const nonRyrOut = outFlightsInit.filter((o) => !o.id.startsWith('ryr-'));
+    const nonRyrIn = inFlightsInit.filter((o) => !o.id.startsWith('ryr-'));
+    const minOutInit =
+      outFlightsInit.length > 0
+        ? Math.min(...outFlightsInit.map((o) => o.pricePerPerson ?? o.priceTotal / paxCountCheck))
+        : Infinity;
+    const minInInit =
+      inFlightsInit.length > 0
+        ? Math.min(...inFlightsInit.map((o) => o.pricePerPerson ?? o.priceTotal / paxCountCheck))
+        : Infinity;
+
+    const needsSerpRt = isIntercontinental
+      ? outFlightsInit.length < 2 || inFlightsInit.length < 2
+      : outFlightsInit.length < 2 ||
+        inFlightsInit.length < 2 ||
+        (nonRyrOut.length === 0 && minOutInit > 75) ||
+        (nonRyrIn.length === 0 && minInInit > 75);
+
+    if (needsSerpRt) {
+      sources.push({
+        title: `Google Voos (${globalOriginIata} ↔ ${globalDestIata} · todas as companhias)`,
+        url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
+          `Flights from ${globalOriginIata} to ${globalDestIata} on ${depDates[0]} through ${firstRet}`
+        )}&curr=EUR&hl=pt-PT`,
+      });
+      const serpRt = await fetchSerpApiRoundTripFlights(
+        query,
+        depDates[0],
+        firstRet,
+        globalOriginIata,
+        globalDestIata
+      );
+      flatResults = [...flatResults, ...serpRt];
+    }
+  }
 
   // Fase 2 (Ida e Volta independentes): garante junção Ryanair 1-escala quando não há voo direto no dia exato OU o direto está caro (>70€/pax),
   // testa 2.º aeroporto alternativo quando existe, e combina também Ryanair + outras low-cost (Vueling, easyJet, Wizz Air, Transavia)!
@@ -1852,7 +1955,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     }
 
     // Fase 3: Junção multi-companhia low-cost (Ryanair + Vueling/easyJet/Wizz Air/Transavia/Aegean) na ida e/ou volta
-    // sempre que não houver voo barato (<85€/pax) nessa direção!
+    // sempre que não houver voo barato (<95€/pax) nessa direção!
     if (globalOriginIata && globalDestIata) {
       const crossTasks: Promise<TransportOption[]>[] = [];
       const outFlights = flatResults.filter((o) => o.direction === 'ida' && o.mode === 'aviao');
@@ -1860,7 +1963,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
       const minOutPerPax = outFlights.length > 0 ? Math.min(...outFlights.map(perPax)) : Infinity;
       const minInPerPax = inFlights.length > 0 ? Math.min(...inFlights.map(perPax)) : Infinity;
 
-      if (minOutPerPax > 85 || outFlights.length < 2) {
+      if (minOutPerPax > 95 || outFlights.length < 2) {
         const usedOutHubs = new Set(
           flatResults
             .filter((o) => o.direction === 'ida' && o.id.startsWith('ryr-conn-') && perPax(o) <= 80)
@@ -1881,7 +1984,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         );
       }
 
-      if (minInPerPax > 85 || inFlights.length < 2) {
+      if (minInPerPax > 95 || inFlights.length < 2) {
         const usedInHubs = new Set(
           flatResults
             .filter((o) => o.direction === 'volta' && o.id.startsWith('ryr-conn-') && perPax(o) <= 80)

@@ -7,8 +7,13 @@ import type {
   TripQuery,
 } from '../src/types/trip.js';
 import { addDays, diffDays, formatDatePt, todayStr } from '../src/utils/dates.js';
+import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
 import { iataFor, lodgingLink, transportLinks } from './links.js';
+
+const SERP_FLIGHT_TTL = 6 * 60 * 60; // 6 horas na Cloudflare D1
+const SERP_HOTEL_TTL = 8 * 60 * 60; // 8 horas na Cloudflare D1
+const SERP_TRANSIT_TTL = 7 * 24 * 60 * 60; // 7 dias na Cloudflare D1 (horários/tarifas de referência)
 
 export function serpApiConfigured(): boolean {
   return Boolean(getEnv('SERPAPI_KEY'));
@@ -203,9 +208,10 @@ export async function fetchSerpApiOneWayFlights(args: {
   const arrIata = serpAirportCodeFromIata(args.destIataOverride || iataFor(args.toCity));
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
-  const cacheKey = `ow|${depIata}|${arrIata}|${args.date}|${args.query.adults}|${args.query.children}`;
-  const cached = serpFlightCache.get(cacheKey);
+  const cacheKey = `serp:ow|${depIata}|${arrIata}|${args.date}|${args.query.adults}|${args.query.children}`;
+  const cached = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cached) {
+    serpFlightCache.set(cacheKey, cached);
     return cached.map((o, i) => ({
       ...o,
       id: `serp-${args.legIndex}-${o.date}-${i}`,
@@ -257,7 +263,10 @@ export async function fetchSerpApiOneWayFlights(args: {
         isRoundTripHalf: false,
       })
     );
-    if (mapped.length > 0) serpFlightCache.set(cacheKey, mapped);
+    if (mapped.length > 0) {
+      serpFlightCache.set(cacheKey, mapped);
+      setCachedJson(cacheKey, mapped, SERP_FLIGHT_TTL);
+    }
     return mapped;
   } catch {
     return [];
@@ -279,8 +288,12 @@ export async function fetchSerpApiRoundTripFlights(
   const arrIata = serpAirportCodeFromIata(destIataOverride || iataFor(query.destination.trim()));
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
-  const cacheKey = `rt|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${query.adults}|${query.children}`;
-  if (serpFlightCache.has(cacheKey)) return serpFlightCache.get(cacheKey)!;
+  const cacheKey = `serp:rt|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${query.adults}|${query.children}`;
+  const cachedRt = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
+  if (cachedRt) {
+    serpFlightCache.set(cacheKey, cachedRt);
+    return cachedRt;
+  }
 
   const baseParams = {
     engine: 'google_flights',
@@ -339,7 +352,10 @@ export async function fetchSerpApiRoundTripFlights(
         }),
       ]);
       const combinedOw = [...owOut, ...owIn];
-      if (combinedOw.length > 0) serpFlightCache.set(cacheKey, combinedOw);
+      if (combinedOw.length > 0) {
+        serpFlightCache.set(cacheKey, combinedOw);
+        setCachedJson(cacheKey, combinedOw, SERP_FLIGHT_TTL);
+      }
       return combinedOw;
     }
 
@@ -414,6 +430,7 @@ export async function fetchSerpApiRoundTripFlights(
     const combined = [...outOptions, ...inOptions];
     if (outOptions.length > 0 && inOptions.length > 0) {
       serpFlightCache.set(cacheKey, combined);
+      setCachedJson(cacheKey, combined, SERP_FLIGHT_TTL);
     }
     return combined;
   } catch {
@@ -449,8 +466,14 @@ export async function fetchSerpApiHotels(args: {
 
   const city = args.city.trim();
   const childrenCount = Math.max(0, args.query.children);
-  const cacheKey = `${city}|${args.checkIn}|${args.checkOut}|${args.query.adults}|${childrenCount}`;
-  if (serpHotelCache.has(cacheKey)) return serpHotelCache.get(cacheKey)!;
+  const cacheKey = `serp:hotel|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${args.query.adults}|${childrenCount}`;
+  const cachedHotels =
+    serpHotelCache.get(cacheKey) ||
+    (await getCachedJson<{ options: LodgingOption[]; sources: SourceLink[] }>(cacheKey));
+  if (cachedHotels) {
+    serpHotelCache.set(cacheKey, cachedHotels);
+    return cachedHotels;
+  }
 
   const params = new URLSearchParams({
     engine: 'google_hotels',
@@ -544,7 +567,10 @@ export async function fetchSerpApiHotels(args: {
       },
     ];
     const result = { options, sources };
-    if (options.length > 0) serpHotelCache.set(cacheKey, result);
+    if (options.length > 0) {
+      serpHotelCache.set(cacheKey, result);
+      setCachedJson(cacheKey, result, SERP_HOTEL_TTL);
+    }
     return result;
   } catch {
     return { options: [], sources: [] };
@@ -778,17 +804,32 @@ export async function fetchSerpApiTransit(args: {
   const paxCount = Math.max(1, args.adults + args.children);
   const { unix, isReferenceFare } = pickTransitQueryUnix(args.date);
 
-  const cacheKey = `${args.origin.toLowerCase()}|${args.destination.toLowerCase()}|${args.date}|${paxCount}|${args.skipFlixBus ? 'nofb' : 'all'}`;
-  const cached = serpTransitCache.get(cacheKey);
+  // Para tarifas de referência (>12 dias), partilha cache de 7 dias na D1 por dia-da-semana e recalcula total para paxCount!
+  const weekday = new Date(`${args.date}T12:00:00Z`).getUTCDay();
+  const cacheKey = isReferenceFare
+    ? `serp:transit|${args.origin.toLowerCase()}|${args.destination.toLowerCase()}|wd${weekday}|${args.skipFlixBus ? 'nofb' : 'all'}`
+    : `serp:transit|${args.origin.toLowerCase()}|${args.destination.toLowerCase()}|${args.date}|${args.skipFlixBus ? 'nofb' : 'all'}`;
+  const cached = serpTransitCache.get(cacheKey) || (await getCachedJson<SerpTransitResult>(cacheKey));
   if (cached) {
+    serpTransitCache.set(cacheKey, cached);
     return {
       ...cached,
-      options: cached.options.map((o, idx) => ({
-        ...o,
-        id: `gmaps-${args.legIndex}-${args.date}-${idx}`,
-        legIndex: args.legIndex,
-        direction: args.direction,
-      })),
+      options: cached.options.map((o, idx) => {
+        const perPerson = o.pricePerPerson ?? o.priceTotal;
+        const total = Math.round(perPerson * paxCount * 100) / 100;
+        const dayDelta = Math.max(0, diffDays(o.date, o.arriveDate));
+        const arriveDate = dayDelta > 0 ? addDays(args.date, dayDelta) : args.date;
+        return {
+          ...o,
+          id: `gmaps-${args.legIndex}-${args.date}-${idx}`,
+          legIndex: args.legIndex,
+          direction: args.direction,
+          date: args.date,
+          arriveDate,
+          priceTotal: total,
+          pricePerPerson: perPerson,
+        };
+      }),
     };
   }
 
@@ -956,5 +997,6 @@ export async function fetchSerpApiTransit(args: {
   };
 
   serpTransitCache.set(cacheKey, result);
+  setCachedJson(cacheKey, result, isReferenceFare ? SERP_TRANSIT_TTL : SERP_FLIGHT_TTL);
   return result;
 }

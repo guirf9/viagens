@@ -53,3 +53,13 @@ CREATE TABLE IF NOT EXISTS affiliate_clicks (
 
 CREATE INDEX IF NOT EXISTS idx_affiliate_clicks_partner
   ON affiliate_clicks (partner, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS api_cache (
+  cache_key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_cache_expires
+  ON api_cache (expires_at);

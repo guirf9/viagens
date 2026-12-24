@@ -57,6 +57,7 @@ export interface WorkerEnv {
   AUTH_SECRET?: string;
   AFFILIATE_BOOKING_AID?: string;
   AFFILIATE_TRAVELPAYOUTS_MARKER?: string;
+  TRAVELPAYOUTS_API_TOKEN?: string;
   AFFILIATE_GETYOURGUIDE_ID?: string;
   AFFILIATE_AIRALO_REF?: string;
   AFFILIATE_AIRALO_URL?: string;

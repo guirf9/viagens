@@ -170,5 +170,28 @@ export function createD1Store(db: D1Database): DataStore {
         })),
       };
     },
+
+    async getCache(key: string): Promise<string | null> {
+      const nowIso = new Date().toISOString();
+      const row = await db
+        .prepare('SELECT value_json FROM api_cache WHERE cache_key = ? AND expires_at > ? LIMIT 1')
+        .bind(key, nowIso)
+        .first<{ value_json?: string }>();
+      return row?.value_json ?? null;
+    },
+
+    async setCache(key: string, valueJson: string, ttlSeconds: number): Promise<void> {
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const expIso = new Date(now + Math.max(60, ttlSeconds) * 1000).toISOString();
+      await db
+        .prepare(
+          `INSERT INTO api_cache (cache_key, value_json, expires_at, created_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(cache_key) DO UPDATE SET value_json = excluded.value_json, expires_at = excluded.expires_at, created_at = excluded.created_at`
+        )
+        .bind(key, valueJson, expIso, nowIso)
+        .run();
+    },
   };
 }
