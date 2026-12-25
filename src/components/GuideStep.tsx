@@ -21,6 +21,7 @@ import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
 import type { AuthUser, GuideExtraKind, GuideItemKind, TripGuide, TripQuery } from '../types/trip';
 import { trackPartnerClick } from '../utils/affiliateLink';
+import { localizeDynamicText } from '../utils/localizeDynamic';
 import { buildShareUrl } from '../utils/shareTrip';
 import { GetYourGuideWidget } from './GetYourGuideWidget';
 import { ShareTripBar } from './ShareTripBar';
@@ -192,7 +193,7 @@ export const GuideStep: React.FC<Props> = ({
         </div>
         <ul>
           {guide.summaryLines.map((l) => (
-            <li key={l}>{localizePrices(l)}</li>
+            <li key={l}>{localizePrices(localizeDynamicText(l, lang))}</li>
           ))}
         </ul>
         {guide.bookingLinks.length > 0 && (
@@ -209,12 +210,14 @@ export const GuideStep: React.FC<Props> = ({
                   trackPartnerClick({
                     url: link.url,
                     partner: link.title.split('—')[1]?.trim() || link.title,
-                    category: /alojamento/i.test(link.title) ? 'lodging' : 'transport',
+                    category: /alojamento|stay|lodging|alojamiento|hébergement|unterkunft/i.test(link.title)
+                      ? 'lodging'
+                      : 'transport',
                     lang,
                   })
                 }
               >
-                {link.title} <ExternalLink size={13} />
+                {localizeDynamicText(link.title, lang)} <ExternalLink size={13} />
               </a>
             ))}
           </div>

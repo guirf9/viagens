@@ -1,4 +1,5 @@
 import type {
+  AppLanguage,
   SourceLink,
   TransportLegGroup,
   TransportOption,
@@ -6,8 +7,9 @@ import type {
   TripQuery,
 } from '../src/types/trip.js';
 import { addDays, candidateDatesForMonth, diffDays, todayStr } from '../src/utils/dates.js';
+import { localizeDynamicText } from '../src/utils/localizeDynamic.js';
 import { geocodeCity, haversineKm, normalizeText, type GeoPlace } from './geo.js';
-import { serverT } from './i18n.js';
+import { googleHl, safeLang, serverT } from './i18n.js';
 import { resolveGlobalIata } from './links.js';
 import {
   fetchSerpApiOneWayFlights,
@@ -64,19 +66,36 @@ interface MatchedAirport {
   isNearbyHub: boolean;
 }
 
-let ryanairAirportsCache: RyanairAirport[] | null = null;
+const ryanairAirportsCacheByLang = new Map<AppLanguage, RyanairAirport[]>();
 
-async function getRyanairAirports(): Promise<RyanairAirport[]> {
-  if (ryanairAirportsCache) return ryanairAirportsCache;
+function ryanairMarket(lang: AppLanguage): string {
+  if (lang === 'en') return 'en-gb';
+  if (lang === 'es') return 'es-es';
+  if (lang === 'fr') return 'fr-fr';
+  if (lang === 'de') return 'de-de';
+  return 'pt-pt';
+}
+
+function ryanairSitePath(lang: AppLanguage): string {
+  if (lang === 'en') return 'gb/en';
+  if (lang === 'es') return 'es/es';
+  if (lang === 'fr') return 'fr/fr';
+  if (lang === 'de') return 'de/de';
+  return 'pt/pt';
+}
+
+async function getRyanairAirports(lang: AppLanguage = 'pt'): Promise<RyanairAirport[]> {
+  const cached = ryanairAirportsCacheByLang.get(lang);
+  if (cached) return cached;
   try {
-    const res = await fetch('https://www.ryanair.com/api/views/locate/5/airports/pt/active', {
+    const res = await fetch(`https://www.ryanair.com/api/views/locate/5/airports/${lang}/active`, {
       headers: UA,
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return [];
     const data = (await res.json()) as RyanairAirport[];
     if (Array.isArray(data) && data.length > 0) {
-      ryanairAirportsCache = data;
+      ryanairAirportsCacheByLang.set(lang, data);
       return data;
     }
   } catch {
@@ -88,9 +107,10 @@ async function getRyanairAirports(): Promise<RyanairAirport[]> {
 async function resolveRyanairAirports(
   cityName: string,
   geo: GeoPlace | null,
-  allowNearbyHubRadiusKm = 0
+  allowNearbyHubRadiusKm = 0,
+  lang: AppLanguage = 'pt'
 ): Promise<MatchedAirport[]> {
-  const airports = await getRyanairAirports();
+  const airports = await getRyanairAirports(lang);
   if (airports.length === 0) return [];
 
   const norm = normalizeText(cityName);
@@ -142,11 +162,15 @@ async function resolveRyanairAirports(
   return [];
 }
 
-async function resolveFlixCity(cityName: string, geo: GeoPlace | null): Promise<FlixCity | null> {
+async function resolveFlixCity(
+  cityName: string,
+  geo: GeoPlace | null,
+  lang: AppLanguage = 'pt'
+): Promise<FlixCity | null> {
   try {
     const cleanCity = cityName.replace(/[~!@#$%^&*+=<>?]/g, '').trim();
     const cc = geo?.countryCode ? `&country=${geo.countryCode.toLowerCase()}` : '';
-    const url = `https://global.api.flixbus.com/search/autocomplete/cities?q=${encodeURIComponent(cleanCity)}&lang=pt${cc}`;
+    const url = `https://global.api.flixbus.com/search/autocomplete/cities?q=${encodeURIComponent(cleanCity)}&lang=${lang}${cc}`;
     const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
     const list = (await res.json()) as FlixCity[];
@@ -177,18 +201,21 @@ function buildFlixBookingUrl(args: {
   date: string;
   adults: number;
   children: number;
+  lang?: AppLanguage;
 }): string {
   const [y, m, d] = args.date.split('-');
+  const loc = safeLang(args.lang);
+  const host = loc === 'pt' ? 'shop.flixbus.pt' : 'shop.flixbus.com';
   const params = new URLSearchParams({
     departureCity: args.fromCity.id,
     arrivalCity: args.toCity.id,
     route: `${args.fromCity.name}-${args.toCity.name}`,
     rideDate: `${d}.${m}.${y}`,
     adult: String(Math.max(1, args.adults)),
-    _locale: 'pt',
+    _locale: loc,
   });
   if (args.children > 0) params.set('children', String(args.children));
-  return `https://shop.flixbus.pt/search?${params.toString()}`;
+  return `https://${host}/search?${params.toString()}`;
 }
 
 function buildRyanairBookingUrl(args: {
@@ -197,6 +224,7 @@ function buildRyanairBookingUrl(args: {
   date: string;
   adults: number;
   children: number;
+  lang?: AppLanguage;
 }): string {
   const params = new URLSearchParams({
     adults: String(Math.max(1, args.adults)),
@@ -214,7 +242,7 @@ function buildRyanairBookingUrl(args: {
     tpOriginIata: args.originIata,
     tpDestinationIata: args.destIata,
   });
-  return `https://www.ryanair.com/pt/pt/trip/flights/select?${params.toString()}`;
+  return `https://www.ryanair.com/${ryanairSitePath(safeLang(args.lang))}/trip/flights/select?${params.toString()}`;
 }
 
 function parseIsoLocal(iso: string): { date: string; time: string } {
@@ -231,8 +259,10 @@ async function fetchFlixLeg(args: {
   date: string;
   adults: number;
   children: number;
+  lang?: AppLanguage;
 }): Promise<TransportOption[]> {
   const [y, m, d] = args.date.split('-');
+  const loc = safeLang(args.lang);
   const paxCount = Math.max(1, args.adults + args.children);
   const productsObj: Record<string, number> = { adult: Math.max(1, args.adults) };
   if (args.children > 0) productsObj.children = args.children;
@@ -243,7 +273,7 @@ async function fetchFlixLeg(args: {
     `&to_city_id=${encodeURIComponent(args.toCity.id)}` +
     `&departure_date=${d}.${m}.${y}` +
     `&products=${encodeURIComponent(JSON.stringify(productsObj))}` +
-    `&currency=EUR&locale=pt&search_by=cities&include_after_midnight_rides=1`;
+    `&currency=EUR&locale=${loc}&search_by=cities&include_after_midnight_rides=1`;
 
   try {
     const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(9000) });
@@ -293,6 +323,16 @@ async function fetchFlixLeg(args: {
         typeof r.available?.seats === 'number' ? ` · ${r.available.seats} lugares livres` : '';
       const feeText = fee > 0 ? ` + ${fee.toFixed(2)}€ taxa FlixBus` : '';
 
+      const legsCount = r.legs?.length || 1;
+      const transfers = Math.max(0, legsCount - 1);
+      const rawTransfer = (r.transfer_type || '').trim();
+      const stopsLabel =
+        transfers >= 1
+          ? `${transfers} ${transfers === 1 ? 'transbordo' : 'transbordos'}`
+          : /transfer|mudan|transbord|umstieg|corresp/i.test(rawTransfer)
+            ? 'Transferência'
+            : 'Direto';
+
       return {
         id: `flix-${args.legIndex}-${args.date}-${idx}`,
         legIndex: args.legIndex,
@@ -306,7 +346,7 @@ async function fetchFlixLeg(args: {
         arriveDate: arr.date,
         arriveTime: arr.time,
         durationLabel,
-        stopsLabel: r.transfer_type || 'Direto',
+        stopsLabel,
         priceTotal: totalWithFee,
         pricePerPerson: perPersonFinal,
         approximate: false,
@@ -341,7 +381,9 @@ async function fetchRyanairLeg(args: {
   children: number;
   maxResults?: number;
   nearbyHubNote?: string;
+  lang?: AppLanguage;
 }): Promise<TransportOption[]> {
+  const loc = safeLang(args.lang);
   const fetchRange = async (fromD: string, toD: string) => {
     const url =
       `https://www.ryanair.com/api/farfnd/v4/oneWayFares` +
@@ -349,7 +391,7 @@ async function fetchRyanairLeg(args: {
       `&arrivalAirportIataCode=${args.destIata}` +
       `&outboundDepartureDateFrom=${fromD}` +
       `&outboundDepartureDateTo=${toD}` +
-      `&currency=EUR&market=pt-pt`;
+      `&currency=EUR&market=${ryanairMarket(loc)}`;
     const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(9000) });
     if (!res.ok) return [];
     const data = (await res.json()) as { fares?: RyanairFare[] };
@@ -416,10 +458,11 @@ async function fetchRyanairLeg(args: {
           date: dep.date,
           adults: args.adults,
           children: args.children,
+          lang: loc,
         }),
         compareUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(
           `Flights from ${args.originIata} to ${args.destIata} on ${dep.date} one way`
-        )}&curr=EUR&hl=pt-PT`,
+        )}&curr=EUR&hl=${googleHl(loc)}`,
       };
     });
   } catch {
@@ -492,9 +535,10 @@ async function getRyanairRoutes(iata: string): Promise<Set<string>> {
  */
 async function fetchRyanairDepartures(
   originIata: string,
-  date: string
+  date: string,
+  lang: AppLanguage = 'pt'
 ): Promise<NonNullable<RyanairFare['outbound']>[]> {
-  const key = `${originIata.toUpperCase()}|${date}`;
+  const key = `${lang}|${originIata.toUpperCase()}|${date}`;
   const cached = ryanairDepCache.get(key);
   if (cached) return cached;
 
@@ -503,7 +547,7 @@ async function fetchRyanairDepartures(
     `?departureAirportIataCode=${originIata.toUpperCase()}` +
     `&outboundDepartureDateFrom=${date}` +
     `&outboundDepartureDateTo=${date}` +
-    `&currency=EUR&market=pt-pt&limit=200`;
+    `&currency=EUR&market=${ryanairMarket(lang)}&limit=200`;
 
   const fetchList = async (url: string) => {
     try {
@@ -554,7 +598,9 @@ async function fetchRyanairConnectingLeg(args: {
   adults: number;
   children: number;
   nearbyHubNote?: string;
+  lang?: AppLanguage;
 }): Promise<TransportOption[]> {
+  const loc = safeLang(args.lang);
   try {
     const origCode = args.originIata.toUpperCase();
     const destCode = args.destIata.toUpperCase();
@@ -567,7 +613,7 @@ async function fetchRyanairConnectingLeg(args: {
     );
     if (commonHubs.size === 0) return [];
 
-    const allDeps = await fetchRyanairDepartures(origCode, args.date);
+    const allDeps = await fetchRyanairDepartures(origCode, args.date, loc);
     const matchingHubDeps = allDeps.filter((o) => commonHubs.has(o.arrivalAirport!.iataCode!.toUpperCase()));
     if (matchingHubDeps.length === 0) return [];
 
@@ -607,7 +653,7 @@ async function fetchRyanairConnectingLeg(args: {
         `&arrivalAirportIataCode=${destCode}` +
         `&outboundDepartureDateFrom=${targetDate}` +
         `&outboundDepartureDateTo=${targetDate}` +
-        `&currency=EUR&market=pt-pt`;
+        `&currency=EUR&market=${ryanairMarket(loc)}`;
       if (timeFrom) u += `&outboundDepartureTimeFrom=${encodeURIComponent(timeFrom)}`;
       if (timeTo) u += `&outboundDepartureTimeTo=${encodeURIComponent(timeTo)}`;
       try {
@@ -696,6 +742,7 @@ async function fetchRyanairConnectingLeg(args: {
             date: dep1.date,
             adults: args.adults,
             children: args.children,
+            lang: loc,
           });
           const url2 = buildRyanairBookingUrl({
             originIata: hubCode,
@@ -703,6 +750,7 @@ async function fetchRyanairConnectingLeg(args: {
             date: dep2.date,
             adults: args.adults,
             children: args.children,
+            lang: loc,
           });
 
           const seg1: TransportSegment = {
@@ -761,7 +809,7 @@ async function fetchRyanairConnectingLeg(args: {
               bookingUrl: url1,
               compareUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(
                 `Flights from ${origCode} to ${destCode} on ${dep1.date} one way`
-              )}&curr=EUR&hl=pt-PT`,
+              )}&curr=EUR&hl=${googleHl(loc)}`,
               segments: [seg1, seg2],
             },
           });
@@ -817,10 +865,11 @@ async function fetchCrossLowCostConnectingLeg(args: {
   excludeHubs?: Set<string>;
 }): Promise<TransportOption[]> {
   if (!serpApiConfigured()) return [];
+  const loc = safeLang(args.query.lang);
   try {
     const origCode = args.originIata.toUpperCase();
     const destCode = args.destIata.toUpperCase();
-    const allDeps = await fetchRyanairDepartures(origCode, args.date);
+    const allDeps = await fetchRyanairDepartures(origCode, args.date, loc);
     if (allDeps.length === 0) return [];
 
     // Escolhe os 2 melhores mega-hubs multi-companhia com voo Ryanair barato e chegada a tempo de ligação no mesmo dia
@@ -922,6 +971,7 @@ async function fetchCrossLowCostConnectingLeg(args: {
           date: dep1.date,
           adults: args.query.adults,
           children: args.query.children,
+          lang: loc,
         });
 
         const seg1: TransportSegment = {
@@ -1006,13 +1056,16 @@ function buildExtraLinksForRoute(args: {
   isIntercontinental: boolean;
   adults: number;
   children: number;
+  lang?: AppLanguage;
 }): SourceLink[] {
+  const loc = safeLang(args.lang);
+  const hl = googleHl(loc);
   const links: SourceLink[] = [];
   if (args.sameCountryPT) {
     links.push(
       { title: 'Rede Expressos', url: 'https://rede-expressos.pt/pt' },
       { title: 'CP — Comboios de Portugal', url: 'https://www.cp.pt/passageiros/pt/comprar-bilhetes' },
-      { title: 'Omio (autocarro + comboio)', url: 'https://www.omio.pt/' }
+      { title: 'Omio (autocarro + comboio)', url: loc === 'pt' ? 'https://www.omio.pt/' : 'https://www.omio.com/' }
     );
     return links;
   }
@@ -1029,7 +1082,7 @@ function buildExtraLinksForRoute(args: {
         title: `Google Voos (${fromCode} → ${toCode})`,
         url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
           `Flights from ${fromCode} to ${toCode} ${dateClause}`
-        )}&curr=EUR&hl=pt-PT`,
+        )}&curr=EUR&hl=${hl}`,
       },
       {
         title: `Skyscanner (${fromCode} → ${toCode})`,
@@ -1044,16 +1097,50 @@ function buildExtraLinksForRoute(args: {
     return links;
   }
 
-  links.push({ title: 'Omio (comboio, autocarro e avião)', url: 'https://www.omio.pt/' });
+  links.push({ title: 'Omio (comboio, autocarro e avião)', url: loc === 'pt' ? 'https://www.omio.pt/' : 'https://www.omio.com/' });
   if (args.fromIata && args.toIata) {
     links.push({
       title: `Google Voos (${args.fromIata} → ${args.toIata})`,
       url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
         `Flights from ${args.fromIata} to ${args.toIata} on ${args.date}`
-      )}&curr=EUR&hl=pt-PT`,
+      )}&curr=EUR&hl=${hl}`,
     });
   }
   return links;
+}
+
+function localizeTransportOption(o: TransportOption, lang: AppLanguage): TransportOption {
+  if (lang === 'pt') return o;
+  return {
+    ...o,
+    provider: localizeDynamicText(o.provider, lang),
+    stopsLabel: localizeDynamicText(o.stopsLabel, lang),
+    notes: o.notes ? localizeDynamicText(o.notes, lang) : o.notes,
+    segments: o.segments?.map((s) => ({
+      ...s,
+      provider: localizeDynamicText(s.provider, lang),
+    })),
+  };
+}
+
+function localizeSourceLinks(links: SourceLink[], lang: AppLanguage): SourceLink[] {
+  if (lang === 'pt') return links;
+  return links.map((l) => ({ ...l, title: localizeDynamicText(l.title, lang) }));
+}
+
+function localizeTransportBundle(bundle: LiveTransportBundle, lang: AppLanguage): LiveTransportBundle {
+  if (lang === 'pt') return bundle;
+  return {
+    ...bundle,
+    legs: bundle.legs.map((leg) => ({
+      ...leg,
+      options: leg.options.map((o) => localizeTransportOption(o, lang)),
+      extraOperators: localizeSourceLinks(leg.extraOperators, lang),
+    })),
+    options: bundle.options.map((o) => localizeTransportOption(o, lang)),
+    sources: localizeSourceLinks(bundle.sources, lang),
+    extraOperators: localizeSourceLinks(bundle.extraOperators, lang),
+  };
 }
 
 export interface LiveTransportBundle {
@@ -1076,7 +1163,8 @@ async function searchOneMultiCityLeg(args: {
   date: string;
 }): Promise<{ group: TransportLegGroup; sources: SourceLink[] }> {
   const { query, legIndex, direction, label, from, to, date } = args;
-  const [fromGeo, toGeo] = await Promise.all([geocodeCity(from), geocodeCity(to)]);
+  const lang = safeLang(query.lang);
+  const [fromGeo, toGeo] = await Promise.all([geocodeCity(from, lang), geocodeCity(to, lang)]);
   const distanceKm =
     fromGeo && toGeo ? Math.round(haversineKm(fromGeo.lat, fromGeo.lon, toGeo.lat, toGeo.lon)) : null;
   const sameCountryPT = fromGeo?.countryCode === 'PT' && toGeo?.countryCode === 'PT';
@@ -1086,10 +1174,10 @@ async function searchOneMultiCityLeg(args: {
   const nearbyRadius = isLongDistance && !isIntercontinental ? 220 : 0;
 
   const [flixFrom, flixTo, ryrFroms, ryrTos, rjFrom, rjTo] = await Promise.all([
-    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(from, fromGeo),
-    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(to, toGeo),
-    isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(from, fromGeo, nearbyRadius),
-    isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(to, toGeo, nearbyRadius),
+    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(from, fromGeo, lang),
+    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(to, toGeo, lang),
+    isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(from, fromGeo, nearbyRadius, lang),
+    isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(to, toGeo, nearbyRadius, lang),
     skipGroundEurope ? Promise.resolve(null) : resolveRegioJetCity(from, fromGeo),
     skipGroundEurope ? Promise.resolve(null) : resolveRegioJetCity(to, toGeo),
   ]);
@@ -1108,6 +1196,7 @@ async function searchOneMultiCityLeg(args: {
         date,
         adults: query.adults,
         children: query.children,
+        lang,
       }),
     });
     tasks.push(
@@ -1119,6 +1208,7 @@ async function searchOneMultiCityLeg(args: {
         date,
         adults: query.adults,
         children: query.children,
+        lang,
       })
     );
   }
@@ -1197,6 +1287,7 @@ async function searchOneMultiCityLeg(args: {
         adults: query.adults,
         children: query.children,
         nearbyHubNote: hubNote,
+        lang,
       })
     );
   }
@@ -1221,6 +1312,7 @@ async function searchOneMultiCityLeg(args: {
           date,
           adults: query.adults,
           children: query.children,
+          lang,
         }),
       });
       tasks.push(
@@ -1233,6 +1325,7 @@ async function searchOneMultiCityLeg(args: {
           adults: query.adults,
           children: query.children,
           nearbyHubNote: hubNote,
+          lang,
         })
       );
     }
@@ -1288,7 +1381,7 @@ async function searchOneMultiCityLeg(args: {
         title: `Google Voos (${fromIata} → ${toIata})`,
         url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
           `Flights from ${fromIata} to ${toIata} on ${date} one way`
-        )}&curr=EUR&hl=pt-PT`,
+        )}&curr=EUR&hl=${googleHl(lang)}`,
       });
       const serpOpts = await fetchSerpApiOneWayFlights({
         query,
@@ -1331,6 +1424,7 @@ async function searchOneMultiCityLeg(args: {
           date,
           adults: query.adults,
           children: query.children,
+          lang,
         })
       );
       if (pairs.length > 1 && exactDayDirectFlights.length === 0) {
@@ -1344,6 +1438,7 @@ async function searchOneMultiCityLeg(args: {
             date,
             adults: query.adults,
             children: query.children,
+            lang,
           })
         );
       }
@@ -1409,7 +1504,8 @@ async function searchOneMultiCityLeg(args: {
 }
 
 export async function searchLiveTransports(query: TripQuery): Promise<LiveTransportBundle> {
-  const st = serverT(query.lang);
+  const lang = safeLang(query.lang);
+  const st = serverT(lang);
 
   // MODO APENAS IDA (1 única etapa: Origem -> Destino com todas as operadoras ordenadas por preço crescente)
   if (query.tripType === 'oneway') {
@@ -1420,7 +1516,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
 
     const origin = query.origin.trim();
     const destination = query.destination.trim();
-    const [originGeo, destGeo] = await Promise.all([geocodeCity(origin), geocodeCity(destination)]);
+    const [originGeo, destGeo] = await Promise.all([geocodeCity(origin, lang), geocodeCity(destination, lang)]);
     const distanceKm =
       originGeo && destGeo
         ? Math.round(haversineKm(originGeo.lat, originGeo.lon, destGeo.lat, destGeo.lon))
@@ -1437,14 +1533,17 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
       date: depDate,
     });
 
-    return {
-      legs: [legRes.group],
-      options: legRes.group.options,
-      sources: legRes.sources,
-      distanceKm,
-      sameCountryPT,
-      extraOperators: legRes.group.extraOperators,
-    };
+    return localizeTransportBundle(
+      {
+        legs: [legRes.group],
+        options: legRes.group.options,
+        sources: legRes.sources,
+        distanceKm,
+        sameCountryPT,
+        extraOperators: legRes.group.extraOperators,
+      },
+      lang
+    );
   }
 
   // MODO MULTIDESTINO (2 ou mais cidades em sequência: Origem -> C1 -> C2 -> ... -> Origem)
@@ -1505,20 +1604,23 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
       for (const e of l.extraOperators) extraMap.set(e.title, e);
     }
 
-    return {
-      legs,
-      options: allOptions,
-      sources: Array.from(sourceMap.values()),
-      distanceKm: null,
-      sameCountryPT: false,
-      extraOperators: Array.from(extraMap.values()).slice(0, 6),
-    };
+    return localizeTransportBundle(
+      {
+        legs,
+        options: allOptions,
+        sources: Array.from(sourceMap.values()),
+        distanceKm: null,
+        sameCountryPT: false,
+        extraOperators: Array.from(extraMap.values()).slice(0, 6),
+      },
+      lang
+    );
   }
 
   // MODO IDA E VOLTA (consulta TODAS as operadoras disponíveis: FlixBus, FlixTrain, Ryanair, Google Voos/SerpApi e ordena por preço crescente)
   const [originGeo, destGeo] = await Promise.all([
-    geocodeCity(query.origin),
-    geocodeCity(query.destination),
+    geocodeCity(query.origin, lang),
+    geocodeCity(query.destination, lang),
   ]);
 
   const distanceKm =
@@ -1543,10 +1645,10 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   const nearbyRadius = isLongDistance && !isIntercontinental ? 220 : 0;
 
   const [flixOrigin, flixDest, ryrOrigins, ryrDests, rjOrigin, rjDest] = await Promise.all([
-    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(query.origin, originGeo),
-    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(query.destination, destGeo),
-    isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(query.origin, originGeo, nearbyRadius),
-    isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(query.destination, destGeo, nearbyRadius),
+    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(query.origin, originGeo, lang),
+    skipGroundEurope ? Promise.resolve(null) : resolveFlixCity(query.destination, destGeo, lang),
+    isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(query.origin, originGeo, nearbyRadius, lang),
+    isIntercontinental ? Promise.resolve([]) : resolveRyanairAirports(query.destination, destGeo, nearbyRadius, lang),
     skipGroundEurope ? Promise.resolve(null) : resolveRegioJetCity(query.origin, originGeo),
     skipGroundEurope ? Promise.resolve(null) : resolveRegioJetCity(query.destination, destGeo),
   ]);
@@ -1566,6 +1668,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         date: depDates[0],
         adults: query.adults,
         children: query.children,
+        lang,
       }),
     });
     for (const dep of depDates) {
@@ -1580,6 +1683,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: dep,
           adults: query.adults,
           children: query.children,
+          lang,
         }),
         fetchFlixLeg({
           legIndex: 1,
@@ -1589,6 +1693,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: ret,
           adults: query.adults,
           children: query.children,
+          lang,
         })
       );
     }
@@ -1727,6 +1832,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           children: query.children,
           maxResults: query.dateMode === 'flexible' ? 16 : 6,
           nearbyHubNote: outNote,
+          lang,
         }),
         fetchRyanairLeg({
           legIndex: 1,
@@ -1739,6 +1845,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           children: query.children,
           maxResults: query.dateMode === 'flexible' ? 16 : 6,
           nearbyHubNote: inNote,
+          lang,
         })
       );
     }
@@ -1763,6 +1870,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             date: firstDep,
             adults: query.adults,
             children: query.children,
+            lang,
           }),
         });
       }
@@ -1780,6 +1888,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: dOut,
               adults: query.adults,
               children: query.children,
+              lang,
             })
           );
         }
@@ -1793,6 +1902,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: dIn,
               adults: query.adults,
               children: query.children,
+              lang,
             })
           );
         }
@@ -1861,7 +1971,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         title: `Google Voos (${globalOriginIata} ↔ ${globalDestIata} · todas as companhias)`,
         url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
           `Flights from ${globalOriginIata} to ${globalDestIata} on ${depDates[0]} through ${firstRet}`
-        )}&curr=EUR&hl=pt-PT`,
+        )}&curr=EUR&hl=${googleHl(lang)}`,
       });
       const serpRt = await fetchSerpApiRoundTripFlights(
         query,
@@ -1910,6 +2020,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: dOut,
               adults: query.adults,
               children: query.children,
+              lang,
             })
           );
         }
@@ -1927,6 +2038,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: dIn,
               adults: query.adults,
               children: query.children,
+              lang,
             })
           );
         }
@@ -1945,6 +2057,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: depDates[0],
               adults: query.adults,
               children: query.children,
+              lang,
             })
           );
         }
@@ -1958,6 +2071,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: firstRet,
               adults: query.adults,
               children: query.children,
+              lang,
             })
           );
         }
@@ -2037,6 +2151,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     isIntercontinental,
     adults: query.adults,
     children: query.children,
+    lang,
   });
   const extraMap = new Map<string, SourceLink>();
   for (const e of [...discoveredExtras, ...baseExtras]) extraMap.set(e.title.toLowerCase(), e);
@@ -2068,12 +2183,15 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     },
   ];
 
-  return {
-    legs,
-    options: results,
-    sources,
-    distanceKm,
-    sameCountryPT,
-    extraOperators,
-  };
+  return localizeTransportBundle(
+    {
+      legs,
+      options: results,
+      sources,
+      distanceKm,
+      sameCountryPT,
+      extraOperators,
+    },
+    lang
+  );
 }

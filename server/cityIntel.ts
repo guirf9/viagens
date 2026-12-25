@@ -171,7 +171,7 @@ export async function fetchCityIntel(city: string, lang: AppLanguage = 'pt'): Pr
   const cacheKey = `${safeLang}:${normalizeText(trimmed)}`;
   if (intelCache.has(cacheKey)) return intelCache.get(cacheKey)!;
 
-  const geo = await geocodeCity(trimmed);
+  const geo = await geocodeCity(trimmed, safeLang);
   const canonicalName = geo?.name || trimmed;
   const sources: Array<{ title: string; url: string }> = [];
 

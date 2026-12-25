@@ -22,6 +22,7 @@ import {
   fromMinutes,
   toMinutes,
 } from '../src/utils/dates.js';
+import { localizeDynamicText } from '../src/utils/localizeDynamic.js';
 import { searchLiveTransports } from './liveTransport.js';
 import { searchLiveCityLodging } from './liveLodging.js';
 import { fetchCityIntel } from './cityIntel.js';
@@ -582,8 +583,14 @@ function transportItem(opt: TransportOption, lang: AppLanguage = 'pt'): GuideIte
   return {
     time: opt.departTime,
     kind: 'transporte',
-    title: gs.departureTitle(opt.from, opt.to, opt.provider),
-    details: gs.departureDetails(opt.arriveTime, nextDay, opt.durationLabel, opt.stopsLabel, opt.priceTotal),
+    title: gs.departureTitle(opt.from, opt.to, localizeDynamicText(opt.provider, lang)),
+    details: gs.departureDetails(
+      opt.arriveTime,
+      nextDay,
+      opt.durationLabel,
+      localizeDynamicText(opt.stopsLabel, lang),
+      opt.priceTotal
+    ),
   };
 }
 
@@ -600,7 +607,7 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
   // Recolhe informação turística real e país/coordenadas de CADA cidade visitada em paralelo (no idioma escolhido)
   const [intels, cityGeos] = await Promise.all([
     Promise.all(stays.map((st) => fetchCityIntel(st.city, lang))),
-    Promise.all(stays.map((st) => geocodeCity(st.city))),
+    Promise.all(stays.map((st) => geocodeCity(st.city, lang))),
   ]);
 
   const isOneWay = req.query.tripType === 'oneway';
@@ -902,10 +909,10 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
       t.segments && t.segments.length >= 2
         ? t.segments.map(
             (s, sIdx) =>
-              `${gs.transportWord} ${idx + 1}.${sIdx + 1}: ${s.provider}${s.flightNumber ? ` ${s.flightNumber}` : ''} (${s.from} → ${s.to}) · ${fmtD(s.date)} ${s.departTime}→${s.arriveTime}${s.priceTotal > 0 ? ` · ${s.priceTotal} EUR` : ''}`
+              `${gs.transportWord} ${idx + 1}.${sIdx + 1}: ${localizeDynamicText(s.provider, lang)}${s.flightNumber ? ` ${s.flightNumber}` : ''} (${s.from} → ${s.to}) · ${fmtD(s.date)} ${s.departTime}→${s.arriveTime}${s.priceTotal > 0 ? ` · ${s.priceTotal} EUR` : ''}`
           )
         : [
-            `${gs.transportWord} ${idx + 1}: ${t.provider} (${t.from} → ${t.to}) · ${fmtD(t.date)} ${t.departTime}→${t.arriveTime} · ${t.priceTotal} EUR`,
+            `${gs.transportWord} ${idx + 1}: ${localizeDynamicText(t.provider, lang)} (${t.from} → ${t.to}) · ${fmtD(t.date)} ${t.departTime}→${t.arriveTime} · ${t.priceTotal} EUR`,
           ]
     ),
     ...lodgings.map(
@@ -919,12 +926,12 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
     ...transports.flatMap((t, idx) =>
       t.segments && t.segments.length >= 2 && t.segments.some((s) => s.priceTotal > 0)
         ? t.segments.map((s, sIdx) => ({
-            title: `${gs.transportWord} ${idx + 1} · ${gs.flightWord} ${sIdx + 1} — ${s.provider} (${s.from.split('(')[0].trim()} → ${s.to.split('(')[0].trim()}, ${s.date})`,
+            title: `${gs.transportWord} ${idx + 1} · ${gs.flightWord} ${sIdx + 1} — ${localizeDynamicText(s.provider, lang)} (${s.from.split('(')[0].trim()} → ${s.to.split('(')[0].trim()}, ${s.date})`,
             url: s.bookingUrl,
           }))
         : [
             {
-              title: `${gs.transportWord} ${idx + 1} — ${t.provider} (${t.date})`,
+              title: `${gs.transportWord} ${idx + 1} — ${localizeDynamicText(t.provider, lang)} (${t.date})`,
               url: t.bookingUrl,
             },
           ]

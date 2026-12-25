@@ -204,15 +204,25 @@ export const TransportStep: React.FC<Props> = ({
 
   const sequenceError = useMemo(() => {
     if (isOneWay) return null;
+    const afterWord =
+      lang === 'pt'
+        ? 'após'
+        : lang === 'es'
+          ? 'después de'
+          : lang === 'fr'
+            ? 'après'
+            : lang === 'de'
+              ? 'nach'
+              : 'after';
     for (let i = 0; i < result.legs.length - 1; i++) {
       const a = selectedByLeg[i];
       const b = selectedByLeg[i + 1];
       if (a && b && diffDays(a.arriveDate, b.date) < 1) {
-        return `${t.stageWord} ${i + 2} (${result.legs[i + 1].from} → ${result.legs[i + 1].to}) ≥ 1 ${t.nightSingular} after ${t.stageWord} ${i + 1}.`;
+        return `${t.stageWord} ${i + 2} (${result.legs[i + 1].from} → ${result.legs[i + 1].to}) ≥ 1 ${t.nightSingular} ${afterWord} ${t.stageWord} ${i + 1}.`;
       }
     }
     return null;
-  }, [isOneWay, result.legs, selectedByLeg, t]);
+  }, [isOneWay, result.legs, selectedByLeg, t, lang]);
 
   const totalPrice = selectedList.reduce((s, o) => s + o.priceTotal, 0);
 
@@ -265,7 +275,7 @@ export const TransportStep: React.FC<Props> = ({
                     className="btn btn-secondary"
                     style={{ padding: '6px 11px', fontSize: '0.8rem', textDecoration: 'none' }}
                   >
-                    {op.title} <ExternalLink size={12} />
+                    {localizeDynamicText(op.title, lang)} <ExternalLink size={12} />
                   </a>
                 ))}
               </div>
@@ -341,7 +351,7 @@ export const TransportStep: React.FC<Props> = ({
                             <div key={`${o.id}-seg-${sIdx}`} className="segment-row">
                               <div className="segment-info">
                                 <span className="segment-tag">
-                                  {sIdx + 1} · {seg.provider}
+                                  {sIdx + 1} · {localizeDynamicText(seg.provider, lang)}
                                   {seg.flightNumber ? ` ${seg.flightNumber}` : ''}
                                 </span>
                                 <span>
@@ -396,7 +406,7 @@ export const TransportStep: React.FC<Props> = ({
                                 });
                               }}
                             >
-                              {t.goDirectTo} {seg.provider} ({sIdx + 1}/{o.segments!.length}) <ExternalLink size={12} />
+                              {t.goDirectTo} {localizeDynamicText(seg.provider, lang)} ({sIdx + 1}/{o.segments!.length}) <ExternalLink size={12} />
                             </a>
                           ))
                         ) : (
@@ -415,7 +425,7 @@ export const TransportStep: React.FC<Props> = ({
                               });
                             }}
                           >
-                            {t.goDirectTo} {o.provider} <ExternalLink size={12} />
+                            {t.goDirectTo} {localizeDynamicText(o.provider, lang)} <ExternalLink size={12} />
                           </a>
                         )}
                         {o.compareUrl && (
@@ -537,7 +547,8 @@ export const TransportStep: React.FC<Props> = ({
                     </span>
                   </div>
                   <div style={{ fontSize: '0.78rem', color: '#516170' }}>
-                    {s.bestOut?.provider || s.bestIn?.provider} · {s.bestOut?.durationLabel || s.bestIn?.durationLabel}
+                    {localizeDynamicText(s.bestOut?.provider || s.bestIn?.provider, lang)} ·{' '}
+                    {s.bestOut?.durationLabel || s.bestIn?.durationLabel}
                     {s.pairNights != null
                       ? ` · ${s.pairNights} ${s.pairNights === 1 ? t.nightSingular : t.nightPlural}`
                       : ''}
@@ -643,7 +654,7 @@ export const TransportStep: React.FC<Props> = ({
               className="btn btn-secondary"
               style={{ padding: '7px 12px', fontSize: '0.82rem', textDecoration: 'none' }}
             >
-              {op.title} <ExternalLink size={13} />
+              {localizeDynamicText(op.title, lang)} <ExternalLink size={13} />
             </a>
           ))}
         </div>

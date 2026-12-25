@@ -4,51 +4,12 @@ import { suggestPlaces, type PlaceSuggestion } from '../api';
 import { useI18n } from '../i18n';
 import { LANGUAGE_META } from '../i18n/translations';
 import type { AppLanguage } from '../types/trip';
+import { CITY_EXONYMS, localizeCityName } from '../utils/localizeDynamic';
 
 interface CuratedPlace extends PlaceSuggestion {
   aliases?: string[];
   names?: Partial<Record<AppLanguage, string>>;
 }
-
-const CITY_EXONYMS: Record<string, Partial<Record<AppLanguage, string>>> = {
-  Lisboa: { en: 'Lisbon', fr: 'Lisbonne', de: 'Lissabon' },
-  Sevilha: { en: 'Seville', es: 'Sevilla', fr: 'Séville', de: 'Sevilla' },
-  Valência: { en: 'Valencia', es: 'Valencia', fr: 'Valence', de: 'Valencia' },
-  Bilbau: { en: 'Bilbao', es: 'Bilbao', fr: 'Bilbao', de: 'Bilbao' },
-  'Palma de Maiorca': { en: 'Palma de Mallorca', es: 'Palma de Mallorca', fr: 'Palma de Majorque', de: 'Palma de Mallorca' },
-  Marselha: { en: 'Marseille', es: 'Marsella', fr: 'Marseille', de: 'Marseille' },
-  Bordéus: { en: 'Bordeaux', es: 'Burdeos', fr: 'Bordeaux', de: 'Bordeaux' },
-  Londres: { en: 'London', es: 'Londres', fr: 'Londres', de: 'London' },
-  Edimburgo: { en: 'Edinburgh', es: 'Edimburgo', fr: 'Édimbourg', de: 'Edinburgh' },
-  Roma: { en: 'Rome', es: 'Roma', fr: 'Rome', de: 'Rom' },
-  Milão: { en: 'Milan', es: 'Milán', fr: 'Milan', de: 'Mailand' },
-  Veneza: { en: 'Venice', es: 'Venecia', fr: 'Venise', de: 'Venedig' },
-  Florença: { en: 'Florence', es: 'Florencia', fr: 'Florence', de: 'Florenz' },
-  Nápoles: { en: 'Naples', es: 'Nápoles', fr: 'Naples', de: 'Neapel' },
-  Bolonha: { en: 'Bologna', es: 'Bolonia', fr: 'Bologne', de: 'Bologna' },
-  Amesterdão: { en: 'Amsterdam', es: 'Ámsterdam', fr: 'Amsterdam', de: 'Amsterdam' },
-  Bruxelas: { en: 'Brussels', es: 'Bruselas', fr: 'Bruxelles', de: 'Brüssel' },
-  Berlim: { en: 'Berlin', es: 'Berlín', fr: 'Berlin', de: 'Berlin' },
-  Munique: { en: 'Munich', es: 'Múnich', fr: 'Munich', de: 'München' },
-  Zurique: { en: 'Zurich', es: 'Zúrich', fr: 'Zurich', de: 'Zürich' },
-  Genebra: { en: 'Geneva', es: 'Ginebra', fr: 'Genève', de: 'Genf' },
-  Viena: { en: 'Vienna', es: 'Viena', fr: 'Vienne', de: 'Wien' },
-  Praga: { en: 'Prague', es: 'Praga', fr: 'Prague', de: 'Prag' },
-  Budapeste: { en: 'Budapest', es: 'Budapest', fr: 'Budapest', de: 'Budapest' },
-  Cracóvia: { en: 'Krakow', es: 'Cracovia', fr: 'Cracovie', de: 'Krakau' },
-  Varsóvia: { en: 'Warsaw', es: 'Varsovia', fr: 'Varsovie', de: 'Warschau' },
-  Atenas: { en: 'Athens', es: 'Atenas', fr: 'Athènes', de: 'Athen' },
-  Copenhaga: { en: 'Copenhagen', es: 'Copenhague', fr: 'Copenhague', de: 'Kopenhagen' },
-  Estocolmo: { en: 'Stockholm', es: 'Estocolmo', fr: 'Stockholm', de: 'Stockholm' },
-  Reiquiavique: { en: 'Reykjavik', es: 'Reikiavik', fr: 'Reykjavik', de: 'Reykjavik' },
-  Istambul: { en: 'Istanbul', es: 'Estambul', fr: 'Istanbul', de: 'Istanbul' },
-  Marraquexe: { en: 'Marrakech', es: 'Marrakech', fr: 'Marrakech', de: 'Marrakesch' },
-  'Nova Iorque': { en: 'New York', es: 'Nueva York', fr: 'New York', de: 'New York' },
-  Tóquio: { en: 'Tokyo', es: 'Tokio', fr: 'Tokyo', de: 'Tokio' },
-  Banguecoque: { en: 'Bangkok', es: 'Bangkok', fr: 'Bangkok', de: 'Bangkok' },
-  Singapura: { en: 'Singapore', es: 'Singapur', fr: 'Singapour', de: 'Singapur' },
-  'Cidade do Cabo': { en: 'Cape Town', es: 'Ciudad del Cabo', fr: 'Le Cap', de: 'Kapstadt' },
-};
 
 function localizeCountry(code: string, fallback: string, lang: AppLanguage): string {
   if (!code || code.length !== 2) return fallback;
@@ -61,10 +22,9 @@ function localizeCountry(code: string, fallback: string, lang: AppLanguage): str
 }
 
 function localizeCuratedPlace(p: CuratedPlace, lang: AppLanguage): PlaceSuggestion {
-  const displayName = CITY_EXONYMS[p.name]?.[lang] || p.name;
   return {
     ...p,
-    name: displayName,
+    name: localizeCityName(p.name, lang),
     country: localizeCountry(p.countryCode, p.country, lang),
   };
 }
@@ -358,7 +318,7 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
             <button
               type="button"
               className="autocomplete-clear-btn"
-              aria-label="Limpar"
+              aria-label={t.closeLabel}
               tabIndex={-1}
               onMouseDown={(e) => {
                 e.preventDefault();

@@ -14,6 +14,7 @@ import { useI18n } from '../i18n';
 import { MONTH_NAMES_BY_LANG, fmtTemplate } from '../i18n/translations';
 import type { AppLanguage, TripQuery, TripStop, TripType } from '../types/trip';
 import { addDays, diffDays, todayStr } from '../utils/dates';
+import { localizeCityName } from '../utils/localizeDynamic';
 import { PlaceAutocompleteInput } from './PlaceAutocompleteInput';
 
 const QUICK_DESTINATIONS = ['Porto', 'Leiria', 'Funchal', 'Madrid', 'Barcelona', 'Paris', 'Londres', 'Roma'];
@@ -37,17 +38,17 @@ function makeStop(city = '', nights = 3): TripStop {
   };
 }
 
-export function defaultQuery(): TripQuery {
+export function defaultQuery(lang: AppLanguage = 'pt'): TripQuery {
   const dep = addDays(todayStr(), 45);
   return {
     tripType: 'roundtrip',
-    origin: 'Lisboa',
+    origin: localizeCityName('Lisboa', lang),
     destination: '',
     stops: [makeStop('Madrid', 3), makeStop('Barcelona', 3)],
     dateMode: 'specific',
     departureDate: dep,
     returnDate: addDays(dep, 4),
-    flexibleMonth: upcomingMonths('pt')[1],
+    flexibleMonth: upcomingMonths(lang)[1],
     flexibleNights: 4,
     stayNights: 3,
     adults: 2,
@@ -379,14 +380,20 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           )}
 
           <div className="chip-row" style={{ marginTop: '10px' }}>
-            {QUICK_DESTINATIONS.map((city) => {
+            {QUICK_DESTINATIONS.map((rawCity) => {
+              const city = localizeCityName(rawCity, lang);
               const active =
                 value.tripType !== 'multicity'
-                  ? value.destination.trim().toLowerCase() === city.toLowerCase()
-                  : value.stops.some((s) => s.city.trim().toLowerCase() === city.toLowerCase());
+                  ? value.destination.trim().toLowerCase() === city.toLowerCase() ||
+                    value.destination.trim().toLowerCase() === rawCity.toLowerCase()
+                  : value.stops.some(
+                      (s) =>
+                        s.city.trim().toLowerCase() === city.toLowerCase() ||
+                        s.city.trim().toLowerCase() === rawCity.toLowerCase()
+                    );
               return (
                 <button
-                  key={city}
+                  key={rawCity}
                   type="button"
                   className={`chip ${active ? 'chip-active' : ''}`}
                   onClick={() => handleQuickCityClick(city)}

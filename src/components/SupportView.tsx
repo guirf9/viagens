@@ -10,7 +10,24 @@ import {
 import { sendSupportMessage } from '../api';
 import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
-import type { AuthUser } from '../types/trip';
+import type { AppLanguage, AuthUser } from '../types/trip';
+import { localizeDynamicText } from '../utils/localizeDynamic';
+
+const SUPPORT_EMAIL_PH: Record<AppLanguage, string> = {
+  pt: 'nome@exemplo.com',
+  en: 'name@example.com',
+  es: 'nombre@ejemplo.com',
+  fr: 'nom@exemple.com',
+  de: 'name@beispiel.de',
+};
+
+const SUPPORT_NAME_PH: Record<AppLanguage, string> = {
+  pt: 'Ex: Maria Silva',
+  en: 'e.g. Alex Smith',
+  es: 'Ej: María García',
+  fr: 'Ex : Camille Martin',
+  de: 'z. B. Lukas Weber',
+};
 
 interface Props {
   user: AuthUser | null;
@@ -21,7 +38,7 @@ export const SupportView: React.FC<Props> = ({ user, onBackToPlanner }) => {
   const { t, lang } = useI18n();
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
-  const [category, setCategory] = useState(t.supportCatBooking);
+  const [categoryIdx, setCategoryIdx] = useState(0);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -35,6 +52,7 @@ export const SupportView: React.FC<Props> = ({ user, onBackToPlanner }) => {
     t.supportCatPartnership,
     t.supportCatOther,
   ];
+  const category = categories[categoryIdx] || categories[0];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,7 +71,7 @@ export const SupportView: React.FC<Props> = ({ user, onBackToPlanner }) => {
       setSubject('');
       setMessage('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao enviar mensagem.');
+      setError(err instanceof Error ? err.message : t.errorUnexpected);
     } finally {
       setSubmitting(false);
     }
@@ -97,7 +115,7 @@ export const SupportView: React.FC<Props> = ({ user, onBackToPlanner }) => {
             <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {error && (
                 <div className="error-box" role="alert" style={{ marginBottom: 0 }}>
-                  {error}
+                  {localizeDynamicText(error, lang)}
                 </div>
               )}
 
@@ -111,7 +129,7 @@ export const SupportView: React.FC<Props> = ({ user, onBackToPlanner }) => {
                     minLength={2}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Ex: Maria Silva"
+                    placeholder={SUPPORT_NAME_PH[lang]}
                   />
                 </div>
                 <div className="field">
@@ -123,7 +141,7 @@ export const SupportView: React.FC<Props> = ({ user, onBackToPlanner }) => {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nome@exemplo.com"
+                    placeholder={SUPPORT_EMAIL_PH[lang]}
                   />
                 </div>
               </div>
@@ -134,11 +152,11 @@ export const SupportView: React.FC<Props> = ({ user, onBackToPlanner }) => {
                   <select
                     id="sup-cat"
                     className="select"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
+                    value={categoryIdx}
+                    onChange={(e) => setCategoryIdx(Number(e.target.value) || 0)}
                   >
-                    {categories.map((c) => (
-                      <option key={c} value={c}>
+                    {categories.map((c, idx) => (
+                      <option key={idx} value={idx}>
                         {c}
                       </option>
                     ))}

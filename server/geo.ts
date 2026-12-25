@@ -1,3 +1,5 @@
+import type { AppLanguage } from '../src/types/trip.js';
+
 export interface GeoPlace {
   name: string;
   countryCode: string;
@@ -9,16 +11,29 @@ export interface GeoPlace {
 
 const UA = { 'User-Agent': 'FairTryp/1.0 (https://fairtryp.com)' };
 
-const geoCache = new Map<string, GeoPlace | null>([
-  ['lisboa', { name: 'Lisboa', countryCode: 'PT', country: 'Portugal', lat: 38.7167, lon: -9.1333 }],
-  ['porto', { name: 'Porto', countryCode: 'PT', country: 'Portugal', lat: 41.1496, lon: -8.611 }],
-  ['faro', { name: 'Faro', countryCode: 'PT', country: 'Portugal', lat: 37.0194, lon: -7.9322 }],
-  ['funchal', { name: 'Funchal', countryCode: 'PT', country: 'Portugal', lat: 32.6669, lon: -16.9241 }],
-  ['ponta delgada', { name: 'Ponta Delgada', countryCode: 'PT', country: 'Portugal', lat: 37.7333, lon: -25.6667 }],
-  ['leiria', { name: 'Leiria', countryCode: 'PT', country: 'Portugal', lat: 39.7436, lon: -8.807 }],
-  ['coimbra', { name: 'Coimbra', countryCode: 'PT', country: 'Portugal', lat: 40.2056, lon: -8.4196 }],
-  ['braga', { name: 'Braga', countryCode: 'PT', country: 'Portugal', lat: 41.5503, lon: -8.42 }],
-]);
+const LISBON_BY_LANG: Record<AppLanguage, string> = {
+  pt: 'Lisboa',
+  en: 'Lisbon',
+  es: 'Lisboa',
+  fr: 'Lisbonne',
+  de: 'Lissabon',
+};
+
+const PT_BASE_CITIES: Record<string, GeoPlace> = {
+  lisboa: { name: 'Lisboa', countryCode: 'PT', country: 'Portugal', lat: 38.7167, lon: -9.1333 },
+  lisbon: { name: 'Lisboa', countryCode: 'PT', country: 'Portugal', lat: 38.7167, lon: -9.1333 },
+  lisbonne: { name: 'Lisboa', countryCode: 'PT', country: 'Portugal', lat: 38.7167, lon: -9.1333 },
+  lissabon: { name: 'Lisboa', countryCode: 'PT', country: 'Portugal', lat: 38.7167, lon: -9.1333 },
+  porto: { name: 'Porto', countryCode: 'PT', country: 'Portugal', lat: 41.1496, lon: -8.611 },
+  faro: { name: 'Faro', countryCode: 'PT', country: 'Portugal', lat: 37.0194, lon: -7.9322 },
+  funchal: { name: 'Funchal', countryCode: 'PT', country: 'Portugal', lat: 32.6669, lon: -16.9241 },
+  'ponta delgada': { name: 'Ponta Delgada', countryCode: 'PT', country: 'Portugal', lat: 37.7333, lon: -25.6667 },
+  leiria: { name: 'Leiria', countryCode: 'PT', country: 'Portugal', lat: 39.7436, lon: -8.807 },
+  coimbra: { name: 'Coimbra', countryCode: 'PT', country: 'Portugal', lat: 40.2056, lon: -8.4196 },
+  braga: { name: 'Braga', countryCode: 'PT', country: 'Portugal', lat: 41.5503, lon: -8.42 },
+};
+
+const geoCache = new Map<string, GeoPlace | null>();
 
 /** Exónimos PT-PT que por vezes falham na geocodificação se não forem normalizados para o nome internacional */
 const GEO_ALIASES: Record<string, string> = {
@@ -80,15 +95,22 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export async function geocodeCity(city: string): Promise<GeoPlace | null> {
+export async function geocodeCity(city: string, lang: AppLanguage = 'pt'): Promise<GeoPlace | null> {
   const key = normalizeText(city);
   if (!key) return null;
-  if (geoCache.has(key)) return geoCache.get(key) ?? null;
+  const basePt = PT_BASE_CITIES[key];
+  if (basePt) {
+    return basePt.name === 'Lisboa'
+      ? { ...basePt, name: LISBON_BY_LANG[lang] || 'Lisboa' }
+      : basePt;
+  }
+  const cacheKey = `${lang}|${key}`;
+  if (geoCache.has(cacheKey)) return geoCache.get(cacheKey) ?? null;
 
   const cleanQuery = GEO_ALIASES[key] || city.replace(/[~!@#$%^&*+=<>?]/g, '').trim();
 
   try {
-    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanQuery)}&count=8&language=pt&format=json`;
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanQuery)}&count=8&language=${lang}&format=json`;
     const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
     const json = (await res.json()) as {
@@ -105,7 +127,7 @@ export async function geocodeCity(city: string): Promise<GeoPlace | null> {
     };
     const results = json.results || [];
     if (results.length === 0) {
-      geoCache.set(key, null);
+      geoCache.set(cacheKey, null);
       return null;
     }
 
@@ -148,7 +170,7 @@ export async function geocodeCity(city: string): Promise<GeoPlace | null> {
       lat: pick.latitude,
       lon: pick.longitude,
     };
-    geoCache.set(key, place);
+    geoCache.set(cacheKey, place);
     return place;
   } catch {
     return null;

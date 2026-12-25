@@ -13,6 +13,7 @@ import {
 import { useI18n } from '../i18n';
 import type { AuthUser, SavedFavoriteTrip } from '../types/trip';
 import { trackPartnerClick } from '../utils/affiliateLink';
+import { localizeDynamicText } from '../utils/localizeDynamic';
 import { buildShareUrl } from '../utils/shareTrip';
 
 interface Props {
@@ -99,10 +100,10 @@ export const ProfileView: React.FC<Props> = ({
             <article key={fav.id} className="card favorite-card">
               <div className="favorite-head">
                 <div>
-                  <div className="favorite-title">{fav.title}</div>
-                  <div className="favorite-route">{fav.routeLabel}</div>
+                  <div className="favorite-title">{localizeDynamicText(fav.title, lang)}</div>
+                  <div className="favorite-route">{localizeDynamicText(fav.routeLabel, lang)}</div>
                   <div className="option-meta">
-                    {fav.datesLabel} · {t.savedOn} {formatDate(fav.createdAt.slice(0, 10))}
+                    {localizeDynamicText(fav.datesLabel, lang)} · {t.savedOn} {formatDate(fav.createdAt.slice(0, 10))}
                   </div>
                 </div>
                 <div className="favorite-price-box">
@@ -123,7 +124,7 @@ export const ProfileView: React.FC<Props> = ({
                           <li key={`${tr.id}-s${sIdx}`}>
                             <span>
                               <strong>
-                                {seg.provider} ({sIdx + 1}/2)
+                                {localizeDynamicText(seg.provider, lang)} ({sIdx + 1}/2)
                               </strong>{' '}
                               · {seg.from} → {seg.to} ({formatDate(seg.date)} {seg.departTime}→{seg.arriveTime}) ·{' '}
                               <strong>{formatMoney(seg.priceTotal)}</strong>
@@ -149,7 +150,7 @@ export const ProfileView: React.FC<Props> = ({
                       ) : (
                         <li key={tr.id}>
                           <span>
-                            <strong>{tr.provider}</strong> · {tr.from} → {tr.to} ({formatDate(tr.date)} {tr.departTime}→
+                            <strong>{localizeDynamicText(tr.provider, lang)}</strong> · {tr.from} → {tr.to} ({formatDate(tr.date)} {tr.departTime}→
                             {tr.arriveTime}) · <strong>{formatMoney(tr.priceTotal)}</strong>
                           </span>
                           <a

@@ -2,8 +2,25 @@ import React, { useState } from 'react';
 import { Check, Circle, Lock, Mail, ShieldCheck, User, X } from 'lucide-react';
 import { loginUser, registerUser } from '../api';
 import { useI18n } from '../i18n';
-import type { AuthUser } from '../types/trip';
+import type { AppLanguage, AuthUser } from '../types/trip';
+import { localizeDynamicText } from '../utils/localizeDynamic';
 import { evaluatePasswordRules, isValidDisplayName, isValidEmail } from '../utils/validation';
+
+const EMAIL_PH: Record<AppLanguage, string> = {
+  pt: 'nome@exemplo.com',
+  en: 'name@example.com',
+  es: 'nombre@ejemplo.com',
+  fr: 'nom@exemple.com',
+  de: 'name@beispiel.de',
+};
+
+const NAME_PH: Record<AppLanguage, string> = {
+  pt: 'Ex: Maria Silva',
+  en: 'e.g. Alex Smith',
+  es: 'Ej: María García',
+  fr: 'Ex : Camille Martin',
+  de: 'z. B. Lukas Weber',
+};
 
 interface Props {
   initialMode: 'login' | 'register';
@@ -137,7 +154,7 @@ export const AuthModal: React.FC<Props> = ({
 
         {error && (
           <div className="error-box" role="alert" style={{ marginBottom: '12px', padding: '10px 12px' }}>
-            {error}
+            {localizeDynamicText(error, lang)}
           </div>
         )}
 
@@ -155,7 +172,7 @@ export const AuthModal: React.FC<Props> = ({
                 required
                 minLength={2}
                 maxLength={80}
-                placeholder="Ex: Guilherme Ferreira"
+                placeholder={NAME_PH[lang]}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -173,7 +190,7 @@ export const AuthModal: React.FC<Props> = ({
               type="email"
               required
               autoComplete="email"
-              placeholder="nome@exemplo.com"
+              placeholder={EMAIL_PH[lang]}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />

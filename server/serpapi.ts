@@ -1062,7 +1062,7 @@ export async function fetchSerpApiTransit(args: {
 
     const transfers = Math.max(0, transitTrips.length - 1);
     const fareNote = isReferenceFare
-      ? `Tarifa real de referência (${perPerson.toFixed(2)}€/pessoa × ${paxCount} = ${total.toFixed(2)}€). Confirme o preço final para ${formatDatePt(args.date)} no site da ${operatorName}.`
+      ? `Tarifa real de referência (${perPerson.toFixed(2)}€/pessoa × ${paxCount} = ${total.toFixed(2)}€). Confirme o preço final para ${args.date} no site da ${operatorName}.`
       : `Tarifa real ${operatorName} (${perPerson.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€).`;
 
     options.push({

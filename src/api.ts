@@ -44,8 +44,37 @@ export class ApiError extends Error {
   }
 }
 
+const NETWORK_ERROR_BY_LANG: Record<AppLanguage, string> = {
+  pt: 'Não foi possível contactar o servidor FairTryp. Verifique a ligação ou se o servidor está ativo.',
+  en: 'Could not reach the FairTryp server. Please check your internet connection and try again.',
+  es: 'No se pudo contactar con el servidor de FairTryp. Comprueba tu conexión e inténtalo de nuevo.',
+  fr: 'Impossible de joindre le serveur FairTryp. Vérifiez votre connexion internet et réessayez.',
+  de: 'FairTryp-Server nicht erreichbar. Bitte Internetverbindung prüfen und erneut versuchen.',
+};
+
+const SERVER_ERROR_BY_LANG: Record<AppLanguage, (status: number) => string> = {
+  pt: (s) => `Erro do servidor (${s}).`,
+  en: (s) => `Server error (${s}).`,
+  es: (s) => `Error del servidor (${s}).`,
+  fr: (s) => `Erreur du serveur (${s}).`,
+  de: (s) => `Serverfehler (${s}).`,
+};
+
+function getStoredLang(): AppLanguage {
+  try {
+    const raw = (localStorage.getItem('fairtryp_lang') || '').toLowerCase();
+    if (raw === 'en' || raw === 'es' || raw === 'fr' || raw === 'de' || raw === 'pt') return raw;
+  } catch {
+    // ignore
+  }
+  return 'pt';
+}
+
 async function request<T>(method: 'GET' | 'POST' | 'DELETE', url: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = {};
+  const lang = getStoredLang();
+  const headers: Record<string, string> = {
+    'X-FairTryp-Lang': lang,
+  };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const token = getStoredToken();
   if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -58,12 +87,12 @@ async function request<T>(method: 'GET' | 'POST' | 'DELETE', url: string, body?:
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError('Não foi possível contactar o servidor FairTryp. Verifique a ligação ou se o servidor está ativo.', 0);
+    throw new ApiError(NETWORK_ERROR_BY_LANG[lang], 0);
   }
 
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as { error?: string; links?: SourceLink[] };
-    throw new ApiError(data.error || `Erro do servidor (${res.status}).`, res.status, data.links || []);
+    throw new ApiError(data.error || SERVER_ERROR_BY_LANG[lang](res.status), res.status, data.links || []);
   }
   return (await res.json()) as T;
 }

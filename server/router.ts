@@ -9,6 +9,7 @@ import type {
   TripQuery,
 } from '../src/types/trip.js';
 import { diffDays, isDateStr, isTimeStr } from '../src/utils/dates.js';
+import { localizeDynamicText } from '../src/utils/localizeDynamic.js';
 import {
   evaluatePasswordRules,
   isValidDisplayName,
@@ -18,6 +19,7 @@ import { buildGuide, SearchNotFoundError, searchLodging, searchTransport } from 
 import { decorateAffiliateUrl, isAllowedPartnerUrl } from './affiliates.js';
 import { setRuntimeCacheStore } from './cache.js';
 import { getEnv } from './env.js';
+import { safeLang } from './i18n.js';
 import {
   extractBearerToken,
   generateId,
@@ -115,6 +117,15 @@ export async function handleApiRequest(args: {
 }): Promise<ApiResponse> {
   const { method, pathname, searchParams, body, authHeader, store } = args;
   setRuntimeCacheStore(store, args.waitUntil);
+  const reqBody = (body && typeof body === 'object' ? body : {}) as {
+    lang?: string;
+    query?: { lang?: string };
+  };
+  const reqLang = safeLang(reqBody.lang || reqBody.query?.lang || searchParams?.get('lang'));
+  const errRes = (status: number, ptMessage: string, extra?: Record<string, unknown>): ApiResponse => ({
+    status,
+    body: { error: localizeDynamicText(ptMessage, reqLang), ...extra },
+  });
   const mailer = args.mailer || createConsoleEmailSender();
   const runBg = (p: Promise<unknown>) => {
     const safe = p.catch((err) => console.error('Background task error:', err));
@@ -246,34 +257,28 @@ export async function handleApiRequest(args: {
     const acceptedTerms = b.acceptedTerms === true;
 
     if (!isValidDisplayName(name)) {
-      return {
-        status: 400,
-        body: { error: 'Indique um nome válido com pelo menos 2 letras (2–80 caracteres).' },
-      };
+      return errRes(400, 'Indique um nome válido com pelo menos 2 letras (2–80 caracteres).');
     }
     if (!isValidEmail(email)) {
-      return { status: 400, body: { error: 'Indique um endereço de email válido.' } };
+      return errRes(400, 'Indique um endereço de email válido.');
     }
     const pw = evaluatePasswordRules(password);
     if (!pw.allValid) {
-      return {
-        status: 400,
-        body: {
-          error:
-            'A palavra-passe deve cumprir todas as regras: mínimo 8 caracteres, 1 maiúscula, 1 minúscula, 1 número e 1 caráter especial.',
-        },
-      };
+      return errRes(
+        400,
+        'A palavra-passe deve cumprir todas as regras: mínimo 8 caracteres, 1 maiúscula, 1 minúscula, 1 número e 1 caráter especial.'
+      );
     }
     if (!acceptedTerms) {
-      return {
-        status: 400,
-        body: { error: 'Tem de aceitar as Regras de Utilização e Política de Privacidade da FairTryp para criar conta.' },
-      };
+      return errRes(
+        400,
+        'Tem de aceitar as Regras de Utilização e Política de Privacidade da FairTryp para criar conta.'
+      );
     }
 
     const existing = await store.findUserByEmail(email);
     if (existing) {
-      return { status: 409, body: { error: 'Já existe uma conta registada com este email.' } };
+      return errRes(409, 'Já existe uma conta registada com este email.');
     }
 
     const passwordHash = await hashPassword(password);
@@ -300,7 +305,7 @@ export async function handleApiRequest(args: {
     const password = b.password || '';
     const user = await store.findUserByEmail(email);
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
-      return { status: 401, body: { error: 'Email ou palavra-passe incorretos.' } };
+      return errRes(401, 'Email ou palavra-passe incorretos.');
     }
     const publicUser = { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt };
     const token = await signAuthToken(publicUser);
@@ -329,16 +334,16 @@ export async function handleApiRequest(args: {
     const lang = b.lang || 'pt';
 
     if (!isValidDisplayName(name)) {
-      return { status: 400, body: { error: 'Indique o seu nome (mínimo 2 letras).' } };
+      return errRes(400, 'Indique o seu nome (mínimo 2 letras).');
     }
     if (!isValidEmail(email)) {
-      return { status: 400, body: { error: 'Indique um email válido para podermos responder.' } };
+      return errRes(400, 'Indique um email válido para podermos responder.');
     }
     if (subject.length < 3) {
-      return { status: 400, body: { error: 'Indique o assunto (mínimo 3 caracteres).' } };
+      return errRes(400, 'Indique o assunto (mínimo 3 caracteres).');
     }
     if (message.length < 10) {
-      return { status: 400, body: { error: 'Escreva a sua mensagem (mínimo 10 caracteres).' } };
+      return errRes(400, 'Escreva a sua mensagem (mínimo 10 caracteres).');
     }
 
     const id = generateId('sup');
@@ -448,10 +453,7 @@ export async function handleApiRequest(args: {
   if (method === 'POST' && pathname === '/api/transport/search') {
     const query = (body as { query?: unknown })?.query;
     if (!validQuery(query)) {
-      return {
-        status: 400,
-        body: { error: 'Pedido inválido: verifique origem, destino(s), datas e número de pessoas.' },
-      };
+      return errRes(400, 'Pedido inválido: verifique origem, destino(s), datas e número de pessoas.');
     }
     try {
       return { status: 200, body: await searchTransport(query) };

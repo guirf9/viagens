@@ -63,6 +63,7 @@ import type {
   TripQuery,
 } from './types/trip';
 import { addDays } from './utils/dates';
+import { localizeCityName, localizeDynamicText } from './utils/localizeDynamic';
 import { parseSharedTripFromUrl } from './utils/shareTrip';
 
 type Loading = null | 'transport' | 'lodging' | 'guide';
@@ -163,8 +164,8 @@ export function App() {
   const [step, setStep] = useState(1);
   const [initialShare] = useState(() =>
     typeof window !== 'undefined'
-      ? parseSharedTripFromUrl(window.location.search, defaultQuery())
-      : { query: defaultQuery(), isShared: false, sharedLang: undefined }
+      ? parseSharedTripFromUrl(window.location.search, defaultQuery(lang))
+      : { query: defaultQuery(lang), isShared: false, sharedLang: undefined }
   );
   const [query, setQuery] = useState<TripQuery>(initialShare.query);
   const [showSharedBanner, setShowSharedBanner] = useState<boolean>(initialShare.isShared);
@@ -278,13 +279,19 @@ export function App() {
 
   const applyFeaturedRoute = (idea: FeaturedRouteIdea) => {
     const dep = query.departureDate || addDays(new Date().toISOString().slice(0, 10), 45);
+    const locOrigin = localizeCityName(idea.origin, lang);
+    const locDest = localizeCityName(idea.destination, lang);
     if (idea.tripType === 'multicity' && idea.stops) {
       setQuery((prev) => ({
         ...prev,
         tripType: 'multicity',
-        origin: idea.origin,
-        destination: idea.stops![0].city,
-        stops: idea.stops!.map((s, idx) => ({ id: `idea-${idea.id}-${idx}`, city: s.city, nights: s.nights })),
+        origin: locOrigin,
+        destination: localizeCityName(idea.stops![0].city, lang),
+        stops: idea.stops!.map((s, idx) => ({
+          id: `idea-${idea.id}-${idx}`,
+          city: localizeCityName(s.city, lang),
+          nights: s.nights,
+        })),
         departureDate: dep,
         returnDate: addDays(dep, idea.nights),
       }));
@@ -292,8 +299,8 @@ export function App() {
       setQuery((prev) => ({
         ...prev,
         tripType: 'roundtrip',
-        origin: idea.origin,
-        destination: idea.destination,
+        origin: locOrigin,
+        destination: locDest,
         departureDate: dep,
         returnDate: addDays(dep, idea.nights),
         flexibleNights: idea.nights,
@@ -536,7 +543,7 @@ export function App() {
     const outPrice = isOneWay ? totalNum : Math.round((totalNum / 2) * 100) / 100;
     const pax = Math.max(1, query.adults + query.children);
     const inArrDate = manualInArrive < manualInDepart ? addDays(retDate, 1) : retDate;
-    const primaryUrl = errorLinks[0]?.url || 'https://www.google.com/travel/flights?hl=pt-PT';
+    const primaryUrl = errorLinks[0]?.url || `https://www.google.com/travel/flights?hl=${lang === 'pt' ? 'pt-PT' : lang}`;
 
     const manualOut: TransportOption = {
       id: 'manual-ida',
@@ -765,7 +772,7 @@ export function App() {
   };
 
   const restart = () => {
-    setQuery(defaultQuery());
+    setQuery(defaultQuery(lang));
     setTransport(null);
     setSelectedTransports({});
     setLodging(null);
@@ -806,7 +813,7 @@ export function App() {
               <label className="locale-select-wrap" title="Language / Idioma">
                 <Globe size={14} className="locale-globe" />
                 <select
-                  aria-label="Idioma"
+                  aria-label="Language"
                   value={lang}
                   onChange={(e) => setLang(e.target.value as AppLanguage)}
                 >
@@ -819,7 +826,7 @@ export function App() {
               </label>
               <select
                 className="currency-select"
-                aria-label="Moeda"
+                aria-label="Currency"
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value as AppCurrency)}
               >
@@ -927,7 +934,7 @@ export function App() {
                 : t.heroDescPlanner}
           </p>
           {view === 'planner' && (
-            <div className="hero-highlights" aria-label="Destaques FairTryp">
+            <div className="hero-highlights" aria-label="FairTryp highlights">
               <span className="hero-chip"><ShieldCheck size={14} /> {t.heroBadgeZeroFees}</span>
               <span className="hero-chip"><Plane size={14} /> {t.heroBadgeAllModes}</span>
               <span className="hero-chip"><Sparkles size={14} /> {t.heroBadgeRyanair}</span>
@@ -956,7 +963,7 @@ export function App() {
 
             {error && (
               <div className="error-box" role="alert">
-                <div>{error}</div>
+                <div>{localizeDynamicText(error, lang)}</div>
                 {errorLinks.length > 0 && (
                   <>
                     <div className="chip-row" style={{ marginTop: '12px' }}>
@@ -969,7 +976,7 @@ export function App() {
                           className="btn btn-secondary"
                           style={{ padding: '7px 12px', fontSize: '0.82rem', textDecoration: 'none' }}
                         >
-                          {link.title} <ExternalLink size={13} />
+                          {localizeDynamicText(link.title, lang)} <ExternalLink size={13} />
                         </a>
                       ))}
                       {step === 1 && query.tripType !== 'multicity' && (
@@ -1167,8 +1174,8 @@ export function App() {
                             </div>
                             <div className="route-idea-title">
                               {idea.tripType === 'multicity' && idea.stops
-                                ? `${idea.origin} → ${idea.stops.map((s) => s.city).join(' → ')}`
-                                : `${idea.origin} ↔ ${idea.destination}`}
+                                ? `${localizeCityName(idea.origin, lang)} → ${idea.stops.map((s) => localizeCityName(s.city, lang)).join(' → ')}`
+                                : `${localizeCityName(idea.origin, lang)} ↔ ${localizeCityName(idea.destination, lang)}`}
                             </div>
                             <span className="route-idea-cta">
                               {t.featuredRoutesCta} <ArrowRight size={13} />
