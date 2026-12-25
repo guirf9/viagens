@@ -91,11 +91,25 @@ export interface TransportLegGroup {
   extraOperators: SourceLink[];
 }
 
+export interface FlexibleDateWindow {
+  departureDate: string;
+  returnDate?: string;
+  nights: number;
+  minTotalPrice: number;
+  minPricePerPerson: number;
+  cheapestMode: TransportMode;
+  cheapestProvider: string;
+  modesAvailable: TransportMode[];
+  bestOptionIds: Record<number, string>;
+}
+
 export interface TransportSearchResult extends SearchMeta {
   nights: number;
   legs: TransportLegGroup[];
   options: TransportOption[];
   extraOperators?: SourceLink[];
+  /** Em datas flexíveis: combinações de datas mais baratas calculadas no mês escolhido para o nº de noites */
+  flexibleWindows?: FlexibleDateWindow[];
 }
 
 export interface LodgingOption {

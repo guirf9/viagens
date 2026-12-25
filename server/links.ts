@@ -1,5 +1,6 @@
 import type { TransportMode, TripQuery } from '../src/types/trip.js';
 import { haversineKm, normalizeText, type GeoPlace } from './geo.js';
+import { googleHl, safeLang } from './i18n.js';
 
 const CITY_IATA: Record<string, string> = {
   // Portugal
@@ -236,49 +237,62 @@ function passengers(query: TripQuery) {
 export function transportLinks(opt: LinkInput, query: TripQuery): TransportLinks {
   const provider = normalizeText(opt.provider);
   const { adults, children } = passengers(query);
-  const fromIata = iataFor(opt.from);
-  const toIata = iataFor(opt.to);
+  const loc = safeLang(query.lang);
+  const explicitFrom = opt.from.match(/\(([A-Z]{3})\)/)?.[1] || null;
+  const explicitTo = opt.to.match(/\(([A-Z]{3})\)/)?.[1] || null;
+  const fromIata = explicitFrom || iataFor(opt.from);
+  const toIata = explicitTo || iataFor(opt.to);
 
   const googleFlights =
     fromIata && toIata
       ? `https://www.google.com/travel/flights?q=${encodeURIComponent(
           `Flights from ${fromIata} to ${toIata} on ${opt.date} one way`
-        )}&curr=EUR&hl=pt-PT`
+        )}&curr=EUR&hl=${googleHl(loc)}`
       : undefined;
 
   if (opt.mode === 'aviao') {
-    if (provider.includes('ryanair') && fromIata && toIata) {
+    if ((provider.includes('ryanair') || provider.includes('malta air') || provider.includes('buzz') || provider.includes('lauda')) && fromIata && toIata) {
+      const sitePath =
+        loc === 'en' ? 'gb/en' : loc === 'es' ? 'es/es' : loc === 'fr' ? 'fr/fr' : loc === 'de' ? 'de/de' : 'pt/pt';
       const p = new URLSearchParams({
         adults: String(adults),
         teens: '0',
         children: String(children),
         infants: '0',
         dateOut: opt.date,
+        isConnectedFlight: 'false',
         isReturn: 'false',
         originIata: fromIata,
         destinationIata: toIata,
+        tpAdults: String(adults),
+        tpChildren: String(children),
+        tpStartDate: opt.date,
+        tpOriginIata: fromIata,
+        tpDestinationIata: toIata,
       });
       return {
-        bookingUrl: `https://www.ryanair.com/pt/pt/trip/flights/select?${p.toString()}`,
+        bookingUrl: `https://www.ryanair.com/${sitePath}/trip/flights/select?${p.toString()}`,
         compareUrl: googleFlights,
       };
     }
     if (provider.includes('easyjet') && fromIata && toIata) {
+      const ejLocale = loc === 'en' ? 'en' : loc === 'es' ? 'es' : loc === 'fr' ? 'fr' : loc === 'de' ? 'de' : 'pt';
       return {
-        bookingUrl: `https://www.easyjet.com/pt/comprar-voos?dep=${fromIata}&dest=${toIata}&dd=${opt.date}&ap=${adults}&cp=${children}&ip=0`,
+        bookingUrl: `https://www.easyjet.com/${ejLocale}/buy/flights?dep=${fromIata}&dest=${toIata}&dd=${opt.date}&ap=${adults}&cp=${children}&ip=0`,
         compareUrl: googleFlights,
       };
     }
     if (provider.includes('transavia') && fromIata && toIata) {
+      const tvLocale = loc === 'en' ? 'en-EU' : loc === 'es' ? 'es-ES' : loc === 'fr' ? 'fr-FR' : loc === 'de' ? 'de-DE' : 'pt-PT';
       return {
-        bookingUrl: `https://www.transavia.com/pt-PT/reservar-voo/voos/pesquisar/?routeSelection.departureStation=${fromIata}&routeSelection.arrivalStation=${toIata}&dateSelection.outboundDate=${opt.date}&passengers.adultCount=${adults}&passengers.childCount=${children}&passengers.infantCount=0`,
+        bookingUrl: `https://www.transavia.com/${tvLocale}/book-a-flight/flights/search/?routeSelection.departureStation=${fromIata}&routeSelection.arrivalStation=${toIata}&dateSelection.outboundDate=${opt.date}&passengers.adultCount=${adults}&passengers.childCount=${children}&passengers.infantCount=0`,
         compareUrl: googleFlights,
       };
     }
     for (const [key, url] of Object.entries(AIRLINE_HOME)) {
       if (provider.includes(key)) return { bookingUrl: url, compareUrl: googleFlights };
     }
-    return { bookingUrl: googleFlights || 'https://www.google.com/travel/flights?hl=pt-PT', compareUrl: googleFlights };
+    return { bookingUrl: googleFlights || `https://www.google.com/travel/flights?hl=${googleHl(loc)}`, compareUrl: googleFlights };
   }
 
   if (opt.mode === 'autocarro') {

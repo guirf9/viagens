@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Bus,
+  Calendar,
   Check,
   ExternalLink,
   Navigation,
@@ -14,6 +15,7 @@ import {
 import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
 import type {
+  FlexibleDateWindow,
   TransportLegGroup,
   TransportMode,
   TransportOption,
@@ -57,6 +59,23 @@ export const TransportStep: React.FC<Props> = ({
   const [modeFilter, setModeFilter] = useState<TransportMode | 'todos'>('todos');
   const [activeLegIdx, setActiveLegIdx] = useState(0);
 
+  const flexWindows = useMemo(
+    () => (query.dateMode === 'flexible' && result.flexibleWindows ? result.flexibleWindows : []),
+    [query.dateMode, result.flexibleWindows]
+  );
+  const [activeWindowIdx, setActiveWindowIdx] = useState<number | null>(() =>
+    query.dateMode === 'flexible' && result.flexibleWindows && result.flexibleWindows.length > 0 ? 0 : null
+  );
+
+  useEffect(() => {
+    setActiveWindowIdx(
+      query.dateMode === 'flexible' && result.flexibleWindows && result.flexibleWindows.length > 0 ? 0 : null
+    );
+  }, [result, query.dateMode]);
+
+  const activeWindow: FlexibleDateWindow | null =
+    activeWindowIdx != null && flexWindows[activeWindowIdx] ? flexWindows[activeWindowIdx] : null;
+
   const modeLabel: Record<TransportMode, string> = {
     aviao: t.modeAviao,
     autocarro: t.modeAutocarro,
@@ -69,16 +88,33 @@ export const TransportStep: React.FC<Props> = ({
   const isMultiCity = !isOneWay && (result.legs.length > 2 || query.tripType === 'multicity');
   const totalGuests = Math.max(1, query.adults + query.children);
 
-  const modes = useMemo(
-    () => Array.from(new Set(result.options.map((o) => o.mode))),
-    [result.options]
-  );
+  const scopedLegOptions = (leg: TransportLegGroup): TransportOption[] => {
+    let base = [...leg.options].sort((a, b) => a.priceTotal - b.priceTotal);
+    if (!isMultiCity && activeWindow) {
+      if (leg.legIndex === 0) {
+        const onDate = base.filter((o) => o.date === activeWindow.departureDate);
+        if (onDate.length > 0) base = onDate;
+      } else if (leg.legIndex === 1 && activeWindow.returnDate) {
+        const onDate = base.filter((o) => o.date === activeWindow.returnDate);
+        if (onDate.length > 0) base = onDate;
+      }
+    }
+    return base;
+  };
 
-  // Resumo por meio de transporte para Ida e Volta OU Apenas Ida
+  const modes = useMemo(() => {
+    const pool =
+      !isMultiCity && activeWindow
+        ? result.legs.flatMap((leg) => scopedLegOptions(leg))
+        : result.options;
+    return Array.from(new Set(pool.map((o) => o.mode)));
+  }, [result.options, result.legs, isMultiCity, activeWindow]);
+
+  // Resumo por meio de transporte para Ida e Volta OU Apenas Ida (alinhado com a janela flexível ativa)
   const modeSummaries = useMemo(() => {
     if (isMultiCity) return [];
     if (isOneWay && result.legs[0]) {
-      const sorted = [...result.legs[0].options].sort((a, b) => a.priceTotal - b.priceTotal);
+      const sorted = scopedLegOptions(result.legs[0]);
       return modes
         .map((m) => {
           const bestOut = sorted.find((o) => o.mode === m) || null;
@@ -96,8 +132,8 @@ export const TransportStep: React.FC<Props> = ({
     }
 
     if (result.legs.length !== 2) return [];
-    const allOut = [...result.legs[0].options].sort((a, b) => a.priceTotal - b.priceTotal);
-    const allIn = [...result.legs[1].options].sort((a, b) => a.priceTotal - b.priceTotal);
+    const allOut = scopedLegOptions(result.legs[0]);
+    const allIn = scopedLegOptions(result.legs[1]);
     return modes
       .map((m) => {
         const mOuts = allOut.filter((o) => o.mode === m);
@@ -110,7 +146,7 @@ export const TransportStep: React.FC<Props> = ({
 
         if (mOuts.length > 0 && mIns.length > 0) {
           for (const o of mOuts) {
-            const target = addDays(o.date, result.nights);
+            const target = activeWindow?.returnDate || addDays(o.date, result.nights);
             const exact = mIns.find((i) => i.date === target && diffDays(o.arriveDate, i.date) >= 1);
             if (exact && o.priceTotal + exact.priceTotal < bestSum) {
               bestSum = o.priceTotal + exact.priceTotal;
@@ -138,12 +174,54 @@ export const TransportStep: React.FC<Props> = ({
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => a.totalPrice - b.totalPrice);
-  }, [isMultiCity, isOneWay, result.legs, modes, result.nights]);
+  }, [isMultiCity, isOneWay, result.legs, modes, result.nights, activeWindow]);
+
+  const selectWindowBestOptions = (win: FlexibleDateWindow) => {
+    const next: Record<number, TransportOption> = {};
+    for (const leg of result.legs) {
+      const targetId = win.bestOptionIds[leg.legIndex];
+      const byId = targetId ? leg.options.find((o) => o.id === targetId) : undefined;
+      if (byId) {
+        next[leg.legIndex] = byId;
+      } else {
+        const expectedDate = leg.legIndex === 0 ? win.departureDate : win.returnDate;
+        const onDate = expectedDate
+          ? leg.options.filter((o) => o.date === expectedDate).sort((a, b) => a.priceTotal - b.priceTotal)
+          : [];
+        if (onDate[0]) next[leg.legIndex] = onDate[0];
+      }
+    }
+    if (Object.keys(next).length > 0) {
+      onSelectAll(next);
+    }
+  };
+
+  const handleSelectFlexibleWindow = (idx: number) => {
+    if (isMultiCity) return;
+    setActiveWindowIdx(idx);
+    setModeFilter('todos');
+    const win = flexWindows[idx];
+    if (!win) return;
+    // Se já tinha seleção de outra data, limpa para não misturar datas incompatíveis
+    const curOut = selectedByLeg[0];
+    const curIn = selectedByLeg[1];
+    const mismatchOut = curOut && curOut.date !== win.departureDate;
+    const mismatchIn = curIn && win.returnDate && curIn.date !== win.returnDate;
+    if (mismatchOut || mismatchIn) {
+      onSelectAll({});
+    }
+  };
+
+  const isWindowBestSelected = (win: FlexibleDateWindow): boolean => {
+    const entries = Object.entries(win.bestOptionIds);
+    if (entries.length === 0) return false;
+    return entries.every(([legStr, optId]) => selectedByLeg[Number(legStr)]?.id === optId);
+  };
 
   const handleSelectCheapestAll = () => {
     const next: Record<number, TransportOption> = {};
     for (const leg of result.legs) {
-      const sorted = [...leg.options].sort((a, b) => a.priceTotal - b.priceTotal);
+      const sorted = scopedLegOptions(leg);
       if (sorted.length === 0) continue;
       if (leg.legIndex === 0) {
         next[0] = sorted[0];
@@ -164,8 +242,15 @@ export const TransportStep: React.FC<Props> = ({
   };
 
   const getLegOptions = (leg: TransportLegGroup): TransportOption[] => {
-    let base = [...leg.options].sort((a, b) => a.priceTotal - b.priceTotal);
-    if (!isMultiCity && !isOneWay && leg.legIndex === 1 && query.dateMode === 'flexible' && selectedByLeg[0]) {
+    let base = scopedLegOptions(leg);
+    if (
+      !isMultiCity &&
+      !isOneWay &&
+      !activeWindow &&
+      leg.legIndex === 1 &&
+      query.dateMode === 'flexible' &&
+      selectedByLeg[0]
+    ) {
       const target = addDays(selectedByLeg[0].date, result.nights);
       const matching = base.filter((o) => o.date === target);
       if (matching.length > 0) base = matching;
@@ -241,14 +326,25 @@ export const TransportStep: React.FC<Props> = ({
     }
     const sel = selectedByLeg[leg.legIndex];
     const waitingFlexibleOut =
-      !isMultiCity && !isOneWay && leg.legIndex === 1 && query.dateMode === 'flexible' && !selectedByLeg[0];
+      !isMultiCity &&
+      !isOneWay &&
+      !activeWindow &&
+      leg.legIndex === 1 &&
+      query.dateMode === 'flexible' &&
+      !selectedByLeg[0];
+    const displayLegDate =
+      !isMultiCity && activeWindow
+        ? leg.legIndex === 0
+          ? activeWindow.departureDate
+          : activeWindow.returnDate || leg.targetDate
+        : leg.targetDate;
 
     return (
       <section key={leg.legIndex}>
         <h3 className="list-title">
           {localizeDynamicText(leg.label, lang)}{' '}
           <span>
-            {leg.from} → {leg.to} · {formatDate(leg.targetDate)}
+            {leg.from} → {leg.to} · {formatDate(displayLegDate)}
           </span>
         </h3>
         {waitingFlexibleOut ? (
@@ -493,6 +589,110 @@ export const TransportStep: React.FC<Props> = ({
       </div>
 
       <SourceBanner meta={result} />
+
+      {flexWindows.length > 0 && (
+        <section className="card flex-calc-card" aria-label={t.flexibleDates}>
+          <div className="flex-calc-head">
+            <div>
+              <div className="flex-calc-title">
+                <Calendar size={16} color="#1c7c54" />
+                <strong>
+                  {fmtTemplate(t.flexBestDatesTitle, {
+                    month: query.flexibleMonth || formatDate(flexWindows[0].departureDate),
+                    nights: `${result.nights} ${result.nights === 1 ? t.nightSingular : t.nightPlural}`,
+                  })}
+                </strong>
+              </div>
+              <p className="flex-calc-sub">
+                {fmtTemplate(isMultiCity ? t.flexBestDatesMultiSub : t.flexBestDatesSub, {
+                  month: query.flexibleMonth || formatDate(flexWindows[0].departureDate),
+                  nights: `${result.nights} ${result.nights === 1 ? t.nightSingular : t.nightPlural}`,
+                })}
+              </p>
+            </div>
+            {!isMultiCity && (
+              <div className="flex-calc-actions">
+                {activeWindow && (
+                  <button
+                    type="button"
+                    className={isWindowBestSelected(activeWindow) ? 'btn btn-primary' : 'btn btn-secondary'}
+                    style={{ padding: '7px 12px', fontSize: '0.8rem' }}
+                    onClick={() => selectWindowBestOptions(activeWindow)}
+                  >
+                    <Sparkles size={14} />{' '}
+                    {isWindowBestSelected(activeWindow) ? t.flexSelectedBestPair : t.flexSelectBestPair}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    setActiveWindowIdx((cur) => (cur == null ? 0 : null));
+                    setModeFilter('todos');
+                  }}
+                >
+                  {activeWindow ? t.flexShowAllDates : t.flexBackToBestDates}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex-window-grid" role="tablist" aria-label={t.flexibleDates}>
+            {flexWindows.map((win, idx) => {
+              const isSelectedWin = isMultiCity ? idx === 0 : activeWindowIdx === idx;
+              const isOverallCheapest = idx === 0;
+              const dateRangeText = win.returnDate
+                ? `${formatDate(win.departureDate)} → ${formatDate(win.returnDate)}`
+                : formatDate(win.departureDate);
+              return (
+                <button
+                  key={`${win.departureDate}-${win.returnDate || 'ow'}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelectedWin}
+                  disabled={isMultiCity && idx > 0}
+                  className={`flex-window-btn ${isSelectedWin ? 'is-active' : ''} ${isOverallCheapest ? 'is-cheapest' : ''}`}
+                  onClick={() => handleSelectFlexibleWindow(idx)}
+                >
+                  <div className="flex-window-top">
+                    <span className={`pill ${isOverallCheapest ? 'pill-green' : 'pill-amber'}`}>
+                      {isOverallCheapest ? `#1 · ${t.cheapest}` : `#${idx + 1}`}
+                    </span>
+                    <span className={`mode-badge mode-${win.cheapestMode}`} style={{ padding: '2px 7px', fontSize: '0.7rem' }}>
+                      <ModeIcon mode={win.cheapestMode} size={12} />
+                      {modeLabel[win.cheapestMode]}
+                    </span>
+                  </div>
+                  <div className="flex-window-dates">{dateRangeText}</div>
+                  <div className="flex-window-price-row">
+                    <strong>{formatMoney(win.minTotalPrice)}</strong>
+                    <span>
+                      ({formatMoney(win.minPricePerPerson)}
+                      {t.perPerson})
+                    </span>
+                  </div>
+                  <div className="flex-window-meta">
+                    {localizeDynamicText(win.cheapestProvider, lang)}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {!isMultiCity && activeWindow && (
+            <div className="flex-active-strip">
+              <Check size={14} color="#1c7c54" />
+              <span>
+                {fmtTemplate(t.flexShowingWindow, {
+                  range: activeWindow.returnDate
+                    ? `${formatDate(activeWindow.departureDate)} → ${formatDate(activeWindow.returnDate)} (${activeWindow.nights} ${activeWindow.nights === 1 ? t.nightSingular : t.nightPlural})`
+                    : formatDate(activeWindow.departureDate),
+                })}
+              </span>
+            </div>
+          )}
+        </section>
+      )}
 
       {!isMultiCity && modeSummaries.length > 0 && (
         <div className="card" style={{ padding: '16px 20px', boxShadow: 'var(--shadow-sm)' }}>

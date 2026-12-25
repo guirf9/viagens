@@ -329,6 +329,14 @@ export interface Translations {
   errorAuthFailed: string;
   errorSaveFav: string;
   errorRemoveFav: string;
+  flexBestDatesTitle: string;
+  flexBestDatesSub: string;
+  flexBestDatesMultiSub: string;
+  flexSelectBestPair: string;
+  flexSelectedBestPair: string;
+  flexShowAllDates: string;
+  flexBackToBestDates: string;
+  flexShowingWindow: string;
 }
 
 const pt: Translations = {
@@ -648,6 +656,14 @@ const pt: Translations = {
   errorAuthFailed: 'Não foi possível autenticar.',
   errorSaveFav: 'Não foi possível guardar nos favoritos.',
   errorRemoveFav: 'Não foi possível remover dos favoritos.',
+  flexBestDatesTitle: 'Datas mais baratas calculadas em {month} ({nights})',
+  flexBestDatesSub: 'Analisámos o mês inteiro para {nights} e encontrámos as combinações mais baratas. Clique noutra data para comparar as opções desse período.',
+  flexBestDatesMultiSub: 'Comparamos várias datas de partida ao longo de {month} para {nights} e carregámos abaixo o itinerário mais barato.',
+  flexSelectBestPair: 'Selecionar mais barata nestas datas',
+  flexSelectedBestPair: '✓ Mais barata selecionada',
+  flexShowAllDates: 'Ver todas as datas do mês',
+  flexBackToBestDates: 'Voltar à data mais barata',
+  flexShowingWindow: 'A mostrar as opções mais baratas para {range}',
 };
 
 const en: Translations = {
@@ -958,6 +974,14 @@ const en: Translations = {
   errorAuthFailed: 'Authentication failed.',
   errorSaveFav: 'Could not save to favorites.',
   errorRemoveFav: 'Could not remove from favorites.',
+  flexBestDatesTitle: 'Cheapest dates calculated in {month} ({nights})',
+  flexBestDatesSub: 'We scanned the whole month for {nights} and ranked the cheapest travel dates. Click any date card to browse its cheapest options.',
+  flexBestDatesMultiSub: 'We compared departure dates across {month} for {nights} and loaded the cheapest multi-city itinerary below.',
+  flexSelectBestPair: 'Select cheapest for these dates',
+  flexSelectedBestPair: '✓ Cheapest selected',
+  flexShowAllDates: 'View all dates in month',
+  flexBackToBestDates: 'Back to cheapest dates',
+  flexShowingWindow: 'Showing cheapest options for {range}',
 };
 
 const es: Translations = {
@@ -1254,6 +1278,14 @@ const es: Translations = {
   errorAuthFailed: 'No se pudo autenticar.',
   errorSaveFav: 'No se pudo guardar en favoritos.',
   errorRemoveFav: 'No se pudo eliminar de favoritos.',
+  flexBestDatesTitle: 'Fechas más baratas calculadas en {month} ({nights})',
+  flexBestDatesSub: 'Analizamos todo el mes para {nights} y calculamos las combinaciones más baratas. Haz clic en otra fecha para ver sus opciones.',
+  flexBestDatesMultiSub: 'Comparamos varias fechas de salida en {month} para {nights} y cargamos abajo el itinerario más barato.',
+  flexSelectBestPair: 'Seleccionar la más barata en estas fechas',
+  flexSelectedBestPair: '✓ Más barata seleccionada',
+  flexShowAllDates: 'Ver todas las fechas del mes',
+  flexBackToBestDates: 'Volver a las fechas más baratas',
+  flexShowingWindow: 'Mostrando las opciones más baratas para {range}',
 };
 
 const fr: Translations = {
@@ -1550,6 +1582,14 @@ const fr: Translations = {
   errorAuthFailed: 'Échec de l’authentification.',
   errorSaveFav: 'Impossible d’enregistrer dans les favoris.',
   errorRemoveFav: 'Impossible de supprimer des favoris.',
+  flexBestDatesTitle: 'Dates les moins chères calculées en {month} ({nights})',
+  flexBestDatesSub: 'Nous avons analysé tout le mois pour {nights} et classé les dates les moins chères. Cliquez sur une autre date pour comparer ses options.',
+  flexBestDatesMultiSub: 'Nous avons comparé plusieurs dates de départ en {month} pour {nights} et chargé ci-dessous l’itinéraire le moins cher.',
+  flexSelectBestPair: 'Choisir le moins cher pour ces dates',
+  flexSelectedBestPair: '✓ Moins cher sélectionné',
+  flexShowAllDates: 'Voir toutes les dates du mois',
+  flexBackToBestDates: 'Retour aux dates les moins chères',
+  flexShowingWindow: 'Options les moins chères pour {range}',
 };
 
 const de: Translations = {
@@ -1846,6 +1886,14 @@ const de: Translations = {
   errorAuthFailed: 'Anmeldung fehlgeschlagen.',
   errorSaveFav: 'Konnte nicht in Favoriten gespeichert werden.',
   errorRemoveFav: 'Konnte nicht aus Favoriten entfernt werden.',
+  flexBestDatesTitle: 'Günstigste Reisedaten in {month} ({nights})',
+  flexBestDatesSub: 'Wir haben den gesamten Monat für {nights} verglichen und die günstigsten Daten berechnet. Klicke auf ein anderes Datum für dessen Optionen.',
+  flexBestDatesMultiSub: 'Wir haben Startdaten in {month} für {nights} verglichen und die günstigste Multistopp-Route unten geladen.',
+  flexSelectBestPair: 'Günstigste für diese Daten wählen',
+  flexSelectedBestPair: '✓ Günstigste gewählt',
+  flexShowAllDates: 'Alle Daten im Monat anzeigen',
+  flexBackToBestDates: 'Zurück zu den günstigsten Daten',
+  flexShowingWindow: 'Günstigste Optionen für {range}',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Translations> = { pt, en, es, fr, de };

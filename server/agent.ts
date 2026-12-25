@@ -470,6 +470,7 @@ export async function searchTransport(query: TripQuery): Promise<TransportSearch
       nights,
       legs: live.legs,
       options: live.options,
+      flexibleWindows: live.flexibleWindows,
     };
   }
 

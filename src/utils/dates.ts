@@ -98,11 +98,23 @@ const MONTH_LOOKUP: Record<string, number> = {
   januar: 1, februar: 2, maerz: 3, märz: 3, juni: 6, juli: 7, oktober: 10, dezember: 12,
 };
 
-/** Devolve 4–5 datas de partida candidatas dentro de um mês flexível (suporta PT/EN/ES/FR/DE, ex: "Fevereiro 2027", "March 2027"). */
-export function candidateDatesForMonth(monthLabel: string): string[] {
+export interface MonthWindowBounds {
+  year: number;
+  month: number;
+  monthYm: string;
+  monthFirstDate: string;
+  startDate: string;
+  endDate: string;
+  nextMonthYm: string;
+  nextMonthFirstDate: string;
+  allDates: string[];
+}
+
+/** Devolve os limites exatos do mês flexível escolhido (respeitando o mínimo de amanhã+1 dia). */
+export function resolveFlexibleMonthBounds(monthLabel: string): MonthWindowBounds {
   const clean = (monthLabel || '').trim().toLowerCase();
   const yearMatch = clean.match(/\b(20\d{2})\b/);
-  const year = yearMatch ? Number(yearMatch[1]) : new Date().getFullYear();
+  let year = yearMatch ? Number(yearMatch[1]) : new Date().getFullYear();
 
   let month = 0;
   for (const [name, num] of Object.entries(MONTH_LOOKUP)) {
@@ -114,19 +126,64 @@ export function candidateDatesForMonth(monthLabel: string): string[] {
   if (!month) {
     const numMatch = clean.match(/\b(0?[1-9]|1[0-2])\b/);
     month = numMatch ? Number(numMatch[1]) : new Date().getMonth() + 2;
+    if (month > 12) {
+      month -= 12;
+      year += 1;
+    }
   }
 
   const today = todayStr();
   const minDate = addDays(today, 2);
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const sampleDays = [3, 8, 14, 20, 26].filter((d) => d <= daysInMonth);
-  const out: string[] = [];
-  for (const day of sampleDays) {
-    const s = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    if (s >= minDate) out.push(s);
+  const mm = String(month).padStart(2, '0');
+  const monthYm = `${year}-${mm}`;
+  const monthFirstDate = `${monthYm}-01`;
+  const monthLastDate = `${monthYm}-${String(daysInMonth).padStart(2, '0')}`;
+
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const nextMonthYm = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+  const nextMonthFirstDate = `${nextMonthYm}-01`;
+
+  const allDates: string[] = [];
+  for (let day = 1; day <= daysInMonth; day++) {
+    const s = `${monthYm}-${String(day).padStart(2, '0')}`;
+    if (s >= minDate) allDates.push(s);
   }
-  if (out.length === 0) {
-    out.push(addDays(today, 14), addDays(today, 21), addDays(today, 28));
+  if (allDates.length === 0) {
+    for (let offset = 7; offset <= 28; offset++) {
+      allDates.push(addDays(today, offset));
+    }
+  }
+
+  return {
+    year,
+    month,
+    monthYm,
+    monthFirstDate,
+    startDate: allDates[0],
+    endDate: allDates[allDates.length - 1] || monthLastDate,
+    nextMonthYm,
+    nextMonthFirstDate,
+    allDates,
+  };
+}
+
+/** Seleciona `count` datas bem espaçadas ao longo de todo o mês (cobrindo dias úteis e fins de semana). */
+export function spreadDatesInMonth(monthLabel: string, count = 6): string[] {
+  const { allDates } = resolveFlexibleMonthBounds(monthLabel);
+  if (allDates.length <= count) return allDates;
+  const out: string[] = [];
+  const step = (allDates.length - 1) / Math.max(1, count - 1);
+  for (let i = 0; i < count; i++) {
+    const idx = Math.min(allDates.length - 1, Math.round(i * step));
+    const d = allDates[idx];
+    if (!out.includes(d)) out.push(d);
   }
   return out;
+}
+
+/** Devolve 4–5 datas de partida candidatas dentro de um mês flexível (suporta PT/EN/ES/FR/DE, ex: "Fevereiro 2027", "March 2027"). */
+export function candidateDatesForMonth(monthLabel: string): string[] {
+  return spreadDatesInMonth(monthLabel, 5);
 }
