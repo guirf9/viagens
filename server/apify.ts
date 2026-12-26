@@ -98,17 +98,16 @@ function formatDurationMin(mins: number): string {
 async function runApifyActorSync(
   actorId: string,
   input: Record<string, unknown>,
-  httpTimeoutSec = 28
+  httpTimeoutSec = 28,
+  actorTimeoutSec = 35
 ): Promise<Record<string, unknown>[]> {
   const token = getEnv('APIFY_TOKEN')?.trim();
   if (!token) return [];
   if (await isApifyInCooldown()) return [];
 
-  // Alguns Actors (ex.: lergassy~google-hotels-scraper) validam o timeout de execução da Apify (>=300s) antes de arrancar.
-  // Mantemos o limite real do pedido HTTP controlado pelo AbortSignal local.
   const url =
     `https://api.apify.com/v2/acts/${actorId}/run-sync-get-dataset-items` +
-    `?token=${encodeURIComponent(token)}&timeout=300&memory=256`;
+    `?token=${encodeURIComponent(token)}&timeout=${actorTimeoutSec}&memory=256`;
 
   try {
     const res = await fetch(url, {
@@ -622,7 +621,7 @@ export async function fetchApifyGoogleHotels(args: {
     input.childrenAges = hotelAges;
   }
 
-  const rows = await runApifyActorSync(APIFY_HOTELS_ACTOR, input, 24);
+  const rows = await runApifyActorSync(APIFY_HOTELS_ACTOR, input, 24, 300);
   const rooms = tb.rooms;
   const infantCribNote =
     tb.infants > 0

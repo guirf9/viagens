@@ -268,11 +268,14 @@ function normalizeFlightOffers(rawList: unknown[]): SerpFlightOffer[] {
   return out;
 }
 
-function getActiveFlightProviders(preferred?: GoogleFlightsProvider): GoogleFlightsProvider[] {
+function getActiveFlightProviders(
+  preferred?: GoogleFlightsProvider,
+  includeHasData = true
+): GoogleFlightsProvider[] {
   const all: GoogleFlightsProvider[] = [];
   if (getEnv('SEARCHAPI_KEY')?.trim()) all.push('searchapi');
-  if (getEnv('HASDATA_KEY')?.trim()) all.push('hasdata');
   if (getEnv('SERPAPI_KEY')?.trim()) all.push('serpapi');
+  if (includeHasData && getEnv('HASDATA_KEY')?.trim()) all.push('hasdata');
   if (preferred && all.includes(preferred)) return [preferred];
   return all;
 }
@@ -437,8 +440,9 @@ async function queryGoogleFlightsCascade(args: {
   lang: string;
   departureToken?: string;
   preferredProvider?: GoogleFlightsProvider;
+  includeHasData?: boolean;
 }): Promise<{ offers: SerpFlightOffer[]; provider: GoogleFlightsProvider | null }> {
-  const providers = getActiveFlightProviders(args.preferredProvider);
+  const providers = getActiveFlightProviders(args.preferredProvider, args.includeHasData ?? true);
   for (const provider of providers) {
     if (!args.preferredProvider && (await isProviderInCooldown(provider))) {
       continue;
@@ -623,6 +627,7 @@ export async function fetchSerpApiOneWayFlights(args: {
   }
 
   try {
+    // Prioridade: SearchApi -> SerpApi -> Apify (rápida ~5s, $5/mês grátis) -> HasData (último recurso)
     const { offers: rawOffers } = await queryGoogleFlightsCascade({
       depIata,
       arrIata,
@@ -632,6 +637,7 @@ export async function fetchSerpApiOneWayFlights(args: {
       infantsOnLap: tb.gfInfantsOnLap,
       infantsInSeat: tb.gfInfantsInSeat,
       lang: safeLang(args.query.lang),
+      includeHasData: !apifyConfigured(),
     });
 
     const offers = rawOffers
@@ -669,6 +675,45 @@ export async function fetchSerpApiOneWayFlights(args: {
         return apifyOpts;
       }
     }
+
+    // Último recurso: HasData se SearchApi, SerpApi e Apify não devolveram voos
+    if (apifyConfigured() && getEnv('HASDATA_KEY')?.trim() && !(await isProviderInCooldown('hasdata'))) {
+      const { offers: hdOffers } = await queryGoogleFlightsCascade({
+        depIata,
+        arrIata,
+        outboundDate: args.date,
+        adults: tb.gfAdults,
+        children: tb.gfChildren,
+        infantsOnLap: tb.gfInfantsOnLap,
+        infantsInSeat: tb.gfInfantsInSeat,
+        lang: safeLang(args.query.lang),
+        preferredProvider: 'hasdata',
+      });
+      const hdMapped = hdOffers
+        .filter((f) => typeof f.price === 'number' && f.price > 0 && f.flights && f.flights.length > 0)
+        .sort((a, b) => (a.price || 0) - (b.price || 0))
+        .slice(0, 8)
+        .map((offer, idx) =>
+          mapSerpOffer({
+            offer,
+            idx,
+            legIndex: args.legIndex,
+            direction: args.direction,
+            fallbackDate: args.date,
+            fromCity: args.fromCity,
+            toCity: args.toCity,
+            depIata,
+            arrIata,
+            query: args.query,
+            isRoundTripHalf: false,
+          })
+        );
+      if (hdMapped.length > 0) {
+        serpFlightCache.set(cacheKey, hdMapped);
+        setCachedJson(cacheKey, hdMapped, SERP_FLIGHT_TTL);
+        return hdMapped;
+      }
+    }
     return mapped;
   } catch {
     return [];
@@ -700,6 +745,7 @@ export async function fetchSerpApiRoundTripFlights(
   const lang = safeLang(query.lang);
 
   try {
+    // Prioridade: SearchApi -> SerpApi -> Apify (ida+volta em paralelo ~8s) -> HasData (último recurso)
     const { offers: rawOutOffers, provider: winningProvider } = await queryGoogleFlightsCascade({
       depIata,
       arrIata,
@@ -710,6 +756,7 @@ export async function fetchSerpApiRoundTripFlights(
       infantsOnLap: tb.gfInfantsOnLap,
       infantsInSeat: tb.gfInfantsInSeat,
       lang,
+      includeHasData: !apifyConfigured(),
     });
 
     const outOffers = rawOutOffers
