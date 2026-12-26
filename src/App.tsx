@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bus,
+  Compass,
   Download,
   ExternalLink,
   FileText,
@@ -10,6 +11,7 @@ import {
   LifeBuoy,
   LogIn,
   LogOut,
+  MapPin,
   Plane,
   Route,
   Search,
@@ -92,6 +94,7 @@ interface FeaturedRouteIdea {
     | 'featuredTagMulti';
   badgeColor: 'cyan' | 'amber' | 'green';
   icon: 'plane' | 'train' | 'bus' | 'route';
+  image: string;
 }
 
 const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
@@ -104,6 +107,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     tagKey: 'featuredTagRyanair',
     badgeColor: 'cyan',
     icon: 'plane',
+    image: '/destinations/zagreb.jpg',
   },
   {
     id: 'lis-mad',
@@ -114,6 +118,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     tagKey: 'featuredTagPlaneBus',
     badgeColor: 'amber',
     icon: 'bus',
+    image: '/destinations/madrid.jpg',
   },
   {
     id: 'opo-par',
@@ -124,6 +129,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     tagKey: 'featuredTagCityBreak',
     badgeColor: 'cyan',
     icon: 'plane',
+    image: '/destinations/paris.jpg',
   },
   {
     id: 'lis-rom',
@@ -134,6 +140,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     tagKey: 'featuredTagWeekend',
     badgeColor: 'amber',
     icon: 'plane',
+    image: '/destinations/roma.jpg',
   },
   {
     id: 'lis-opo',
@@ -144,6 +151,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     tagKey: 'featuredTagTrainBus',
     badgeColor: 'green',
     icon: 'train',
+    image: '/destinations/porto.jpg',
   },
   {
     id: 'multi-es',
@@ -158,6 +166,7 @@ const FEATURED_ROUTE_IDEAS: FeaturedRouteIdea[] = [
     tagKey: 'featuredTagMulti',
     badgeColor: 'green',
     icon: 'route',
+    image: '/destinations/barcelona.jpg',
   },
 ];
 
@@ -1041,32 +1050,78 @@ export function App() {
       </header>
 
       <section className="hero">
-        <div className="hero-inner">
-          <div className="hero-pill">
-            <img src="/logo-mark.png" alt="" className="hero-pill-logo" aria-hidden="true" />
-            {t.heroPill}
-          </div>
-          <h1>
-            {view === 'profile'
-              ? t.heroTitleProfile
-              : view === 'support'
-                ? t.heroTitleSupport
-                : t.heroTitlePlanner}
-          </h1>
-          <p>
-            {view === 'profile'
-              ? t.heroDescProfile
-              : view === 'support'
-                ? t.heroDescSupport
-                : t.heroDescPlanner}
-          </p>
-          {view === 'planner' && (
-            <div className="hero-highlights" aria-label="FairTryp highlights">
-              <span className="hero-chip"><ShieldCheck size={14} /> {t.heroBadgeZeroFees}</span>
-              <span className="hero-chip"><Plane size={14} /> {t.heroBadgeAllModes}</span>
-              <span className="hero-chip"><Sparkles size={14} /> {t.heroBadgeRyanair}</span>
-              <span className="hero-chip"><FileText size={14} /> {t.heroBadgePdf}</span>
+        <div className={`hero-inner ${view === 'planner' ? 'hero-grid' : ''}`}>
+          <div className="hero-copy">
+            <div className="hero-pill">
+              <img src="/logo-mark.png" alt="" className="hero-pill-logo" aria-hidden="true" />
+              {t.heroPill}
             </div>
+            <h1>
+              {view === 'profile'
+                ? t.heroTitleProfile
+                : view === 'support'
+                  ? t.heroTitleSupport
+                  : t.heroTitlePlanner}
+            </h1>
+            <p>
+              {view === 'profile'
+                ? t.heroDescProfile
+                : view === 'support'
+                  ? t.heroDescSupport
+                  : t.heroDescPlanner}
+            </p>
+            {view === 'planner' && (
+              <div className="hero-highlights" aria-label="FairTryp highlights">
+                <span className="hero-chip"><ShieldCheck size={14} /> {t.heroBadgeZeroFees}</span>
+                <span className="hero-chip"><Plane size={14} /> {t.heroBadgeAllModes}</span>
+                <span className="hero-chip"><Sparkles size={14} /> {t.heroBadgeRyanair}</span>
+                <span className="hero-chip"><FileText size={14} /> {t.heroBadgePdf}</span>
+              </div>
+            )}
+          </div>
+
+          {view === 'planner' && (
+            <aside className="hero-visual-panel" aria-label="FairTryp overview">
+              <div className="hero-panel-badge">
+                <Sparkles size={13} /> {t.heroPanelBadge}
+              </div>
+              <div className="hero-panel-title">{t.heroPanelTitle}</div>
+              <div className="hero-stats-grid">
+                <div className="hero-stat-tile is-green">
+                  <strong>{t.heroStatFeesVal}</strong>
+                  <span>{t.heroStatFeesLabel}</span>
+                </div>
+                <div className="hero-stat-tile is-cyan">
+                  <strong>{t.heroStatExploreVal}</strong>
+                  <span>{t.heroStatExploreLabel}</span>
+                </div>
+                <div className="hero-stat-tile is-amber">
+                  <strong>{t.heroStatModesVal}</strong>
+                  <span>{t.heroStatModesLabel}</span>
+                </div>
+                <div className="hero-stat-tile">
+                  <strong>{t.heroStatPdfVal}</strong>
+                  <span>{t.heroStatPdfLabel}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="hero-panel-cta"
+                onClick={() => {
+                  const exploreQuery: TripQuery = {
+                    ...query,
+                    tripType: query.tripType === 'multicity' ? 'roundtrip' : query.tripType,
+                    exploreAll: true,
+                    destination: '',
+                    dateMode: 'flexible',
+                    lang,
+                  };
+                  void handleSearchTransport(exploreQuery);
+                }}
+              >
+                <Globe size={15} /> {t.heroPanelCta} <ArrowRight size={15} />
+              </button>
+            </aside>
           )}
         </div>
       </section>
@@ -1296,31 +1351,73 @@ export function App() {
                           <button
                             key={idea.id}
                             type="button"
-                            className="route-idea-card"
+                            className="route-idea-card has-photo"
                             onClick={() => applyFeaturedRoute(idea)}
                           >
-                            <div className="route-idea-top">
-                              <span className={`route-idea-badge badge-${idea.badgeColor}`}>
-                                {idea.icon === 'plane' && <Plane size={12} />}
-                                {idea.icon === 'train' && <Train size={12} />}
-                                {idea.icon === 'bus' && <Bus size={12} />}
-                                {idea.icon === 'route' && <Route size={12} />}
-                                {t[idea.tagKey]}
-                              </span>
-                              <span className="route-idea-nights">
-                                {idea.nights} {idea.nights === 1 ? t.nightSingular : t.nightPlural}
-                              </span>
+                            <div className="route-idea-media">
+                              <img
+                                src={idea.image}
+                                alt={idea.destination}
+                                className="route-idea-photo"
+                                loading="lazy"
+                              />
+                              <div className="route-idea-scrim" aria-hidden="true" />
+                              <div className="route-idea-top">
+                                <span className={`route-idea-badge badge-${idea.badgeColor}`}>
+                                  {idea.icon === 'plane' && <Plane size={12} />}
+                                  {idea.icon === 'train' && <Train size={12} />}
+                                  {idea.icon === 'bus' && <Bus size={12} />}
+                                  {idea.icon === 'route' && <Route size={12} />}
+                                  {t[idea.tagKey]}
+                                </span>
+                                <span className="route-idea-nights">
+                                  {idea.nights} {idea.nights === 1 ? t.nightSingular : t.nightPlural}
+                                </span>
+                              </div>
+                              <div className="route-idea-overlay-bottom">
+                                <div className="route-idea-title">
+                                  {idea.tripType === 'multicity' && idea.stops
+                                    ? `${localizeCityName(idea.origin, lang)} → ${idea.stops.map((s) => localizeCityName(s.city, lang)).join(' → ')}`
+                                    : `${localizeCityName(idea.origin, lang)} ↔ ${localizeCityName(idea.destination, lang)}`}
+                                </div>
+                                <span className="route-idea-cta">
+                                  {t.featuredRoutesCta} <ArrowRight size={13} />
+                                </span>
+                              </div>
                             </div>
-                            <div className="route-idea-title">
-                              {idea.tripType === 'multicity' && idea.stops
-                                ? `${localizeCityName(idea.origin, lang)} → ${idea.stops.map((s) => localizeCityName(s.city, lang)).join(' → ')}`
-                                : `${localizeCityName(idea.origin, lang)} ↔ ${localizeCityName(idea.destination, lang)}`}
-                            </div>
-                            <span className="route-idea-cta">
-                              {t.featuredRoutesCta} <ArrowRight size={13} />
-                            </span>
                           </button>
                         ))}
+                      </div>
+                    </section>
+
+                    <section className="how-it-works-section" aria-label={t.howItWorksTitle}>
+                      <div className="featured-routes-head">
+                        <div>
+                          <h3>{t.howItWorksTitle}</h3>
+                          <p>{t.howItWorksSub}</p>
+                        </div>
+                      </div>
+                      <div className="how-it-works-grid">
+                        <div className="how-card">
+                          <div className="how-icon how-icon-cyan"><Compass size={20} /></div>
+                          <h4>{t.howStep1Title}</h4>
+                          <p>{t.howStep1Desc}</p>
+                        </div>
+                        <div className="how-card">
+                          <div className="how-icon how-icon-amber"><Plane size={20} /></div>
+                          <h4>{t.howStep2Title}</h4>
+                          <p>{t.howStep2Desc}</p>
+                        </div>
+                        <div className="how-card">
+                          <div className="how-icon how-icon-green"><MapPin size={20} /></div>
+                          <h4>{t.howStep3Title}</h4>
+                          <p>{t.howStep3Desc}</p>
+                        </div>
+                        <div className="how-card">
+                          <div className="how-icon how-icon-navy"><FileText size={20} /></div>
+                          <h4>{t.howStep4Title}</h4>
+                          <p>{t.howStep4Desc}</p>
+                        </div>
                       </div>
                     </section>
 
@@ -1389,7 +1486,7 @@ export function App() {
             <strong>FairTryp</strong> · {t.footerDesc}
             <div className="footer-domain">
               fairtryp.com ·{' '}
-              <button type="button" className="link-btn" onClick={openSupport} style={{ color: '#0cafd5' }}>
+              <button type="button" className="link-btn" onClick={openSupport} style={{ color: '#5ee2ff' }}>
                 support@fairtryp.com
               </button>
               {!isAppInstalled && (
@@ -1399,7 +1496,7 @@ export function App() {
                     type="button"
                     className="link-btn"
                     onClick={handleInstallButtonClick}
-                    style={{ color: '#f3931b' }}
+                    style={{ color: '#ffb85c' }}
                   >
                     <Smartphone size={13} /> {t.installAppFooterBtn}
                   </button>

@@ -375,6 +375,27 @@ export interface Translations {
   exploreCityCountPlural: string;
   exploreNoResults: string;
   exploreBackToExplore: string;
+  heroPanelBadge: string;
+  heroPanelTitle: string;
+  heroStatFeesVal: string;
+  heroStatFeesLabel: string;
+  heroStatExploreVal: string;
+  heroStatExploreLabel: string;
+  heroStatModesVal: string;
+  heroStatModesLabel: string;
+  heroStatPdfVal: string;
+  heroStatPdfLabel: string;
+  heroPanelCta: string;
+  howItWorksTitle: string;
+  howItWorksSub: string;
+  howStep1Title: string;
+  howStep1Desc: string;
+  howStep2Title: string;
+  howStep2Desc: string;
+  howStep3Title: string;
+  howStep3Desc: string;
+  howStep4Title: string;
+  howStep4Desc: string;
 }
 
 const pt: Translations = {
@@ -741,6 +762,27 @@ const pt: Translations = {
   exploreCityCountPlural: '{n} cidades',
   exploreNoResults: 'Nenhum destino encontrado para este filtro.',
   exploreBackToExplore: 'Voltar a explorar destinos',
+  heroPanelBadge: 'Tudo numa só plataforma',
+  heroPanelTitle: 'Do voo ao guia PDF sem taxas',
+  heroStatFeesVal: '0 €',
+  heroStatFeesLabel: 'Taxas FairTryp',
+  heroStatExploreVal: '40+',
+  heroStatExploreLabel: 'Países ao vivo',
+  heroStatModesVal: '3 meios',
+  heroStatModesLabel: 'Avião · Bus · Comboio',
+  heroStatPdfVal: 'PDF',
+  heroStatPdfLabel: 'Roteiro + Mapa grátis',
+  heroPanelCta: 'Explorar destinos mais baratos',
+  howItWorksTitle: 'Como funciona o FairTryp',
+  howItWorksSub: 'Planeia toda a viagem em 4 passos simples — sempre com links diretos e 0 € de comissões.',
+  howStep1Title: '1. Escolhe ou explora',
+  howStep1Desc: 'Define datas exatas ou flexíveis (0 a 60 noites), idades das crianças, ou explora todos os países mais baratos.',
+  howStep2Title: '2. Compara transportes',
+  howStep2Desc: 'Vê avião (incluindo combinações Ryanair 1 escala), autocarro e comboio ao vivo por preço crescente.',
+  howStep3Title: '3. Hotéis + Mapa',
+  howStep3Desc: 'Encontra os 6 alojamentos mais baratos disponíveis com fotos reais e pins de preço no mapa.',
+  howStep4Title: '4. Guia completo PDF',
+  howStep4Desc: 'Descarrega um roteiro dia a dia com monumentos reais e os teus horários de check-in sincronizados.',
 };
 
 const en: Translations = {
@@ -1098,6 +1140,27 @@ const en: Translations = {
   exploreCityCountPlural: '{n} cities',
   exploreNoResults: 'No destinations match this filter.',
   exploreBackToExplore: 'Back to explore destinations',
+  heroPanelBadge: 'All-in-one trip planner',
+  heroPanelTitle: 'From flights to PDF guide, zero fees',
+  heroStatFeesVal: '0 €',
+  heroStatFeesLabel: 'FairTryp fees',
+  heroStatExploreVal: '40+',
+  heroStatExploreLabel: 'Live countries',
+  heroStatModesVal: '3 modes',
+  heroStatModesLabel: 'Plane · Bus · Train',
+  heroStatPdfVal: 'PDF',
+  heroStatPdfLabel: 'Free itinerary & map',
+  heroPanelCta: 'Explore cheapest destinations',
+  howItWorksTitle: 'How FairTryp works',
+  howItWorksSub: 'Plan your entire trip in 4 effortless steps — direct links to providers and zero hidden markups.',
+  howStep1Title: '1. Pick or explore',
+  howStep1Desc: 'Choose exact or flexible dates (0–60 nights), child ages, or explore every destination sorted by price.',
+  howStep2Title: '2. Compare live transport',
+  howStep2Desc: 'Compare flights (including 1-stop Ryanair combos), buses and trains live from lowest to highest price.',
+  howStep3Title: '3. Top 6 stays & map',
+  howStep3Desc: 'See the 6 cheapest available stays with real photos and clickable price pins on an interactive map.',
+  howStep4Title: '4. Free PDF travel guide',
+  howStep4Desc: 'Download a day-by-day itinerary with real landmarks synced with your transport and check-in times.',
 };
 
 const es: Translations = {
@@ -1440,6 +1503,27 @@ const es: Translations = {
   exploreCityCountPlural: '{n} ciudades',
   exploreNoResults: 'Ningún destino coincide con este filtro.',
   exploreBackToExplore: 'Volver a explorar destinos',
+  heroPanelBadge: 'Todo en una plataforma',
+  heroPanelTitle: 'Del vuelo a la guía PDF sin comisiones',
+  heroStatFeesVal: '0 €',
+  heroStatFeesLabel: 'Comisiones',
+  heroStatExploreVal: '40+',
+  heroStatExploreLabel: 'Países en vivo',
+  heroStatModesVal: '3 medios',
+  heroStatModesLabel: 'Avión · Bus · Tren',
+  heroStatPdfVal: 'PDF',
+  heroStatPdfLabel: 'Guía y mapa gratis',
+  heroPanelCta: 'Explorar destinos más baratos',
+  howItWorksTitle: 'Cómo funciona FairTryp',
+  howItWorksSub: 'Planifica todo tu viaje en 4 pasos sencillos, con enlaces oficiales directos y 0 € de tasas.',
+  howStep1Title: '1. Elige o explora',
+  howStep1Desc: 'Selecciona fechas exactas o flexibles (0–60 noches), edades de niños o explora todos los destinos.',
+  howStep2Title: '2. Compara transportes',
+  howStep2Desc: 'Compara avión (incl. combinaciones Ryanair 1 escala), autobús y tren en vivo por precio creciente.',
+  howStep3Title: '3. Hoteles y mapa',
+  howStep3Desc: 'Descubre los 6 alojamientos más baratos disponibles con fotos reales y mapa interactivo de precios.',
+  howStep4Title: '4. Guía completa PDF',
+  howStep4Desc: 'Descarga un itinerario día a día con monumentos reales y horarios de check-in sincronizados.',
 };
 
 const fr: Translations = {
@@ -1782,6 +1866,27 @@ const fr: Translations = {
   exploreCityCountPlural: '{n} villes',
   exploreNoResults: 'Aucune destination trouvée pour ce filtre.',
   exploreBackToExplore: 'Retour à l’exploration',
+  heroPanelBadge: 'Tout-en-un sans frais',
+  heroPanelTitle: 'Du vol au guide PDF, zéro commission',
+  heroStatFeesVal: '0 €',
+  heroStatFeesLabel: 'Frais FairTryp',
+  heroStatExploreVal: '40+',
+  heroStatExploreLabel: 'Pays en direct',
+  heroStatModesVal: '3 modes',
+  heroStatModesLabel: 'Avion · Bus · Train',
+  heroStatPdfVal: 'PDF',
+  heroStatPdfLabel: 'Guide & carte gratuits',
+  heroPanelCta: 'Explorer les destinations pas chères',
+  howItWorksTitle: 'Comment fonctionne FairTryp',
+  howItWorksSub: 'Organisez tout votre voyage en 4 étapes simples — liens officiels directs et 0 € de frais.',
+  howStep1Title: '1. Choisissez ou explorez',
+  howStep1Desc: 'Dates exactes ou flexibles (0–60 nuits), âges des enfants, ou explorez tous les pays par prix.',
+  howStep2Title: '2. Comparez les transports',
+  howStep2Desc: 'Comparez avion (y compris correspondances Ryanair), bus et train en direct par prix croissant.',
+  howStep3Title: '3. Top 6 hôtels & carte',
+  howStep3Desc: 'Découvrez les 6 hébergements les moins chers disponibles avec photos réelles et carte des prix.',
+  howStep4Title: '4. Guide complet PDF',
+  howStep4Desc: 'Téléchargez un itinéraire jour par jour avec vrais monuments et horaires synchronisés.',
 };
 
 const de: Translations = {
@@ -2124,6 +2229,27 @@ const de: Translations = {
   exploreCityCountPlural: '{n} Städte',
   exploreNoResults: 'Keine Reiseziele für diesen Filter gefunden.',
   exploreBackToExplore: 'Zurück zu allen Reisezielen',
+  heroPanelBadge: 'Alles auf einer Plattform',
+  heroPanelTitle: 'Vom Flug zum PDF-Guide ohne Gebühren',
+  heroStatFeesVal: '0 €',
+  heroStatFeesLabel: 'FairTryp-Gebühren',
+  heroStatExploreVal: '40+',
+  heroStatExploreLabel: 'Länder live',
+  heroStatModesVal: '3 Modi',
+  heroStatModesLabel: 'Flug · Bus · Bahn',
+  heroStatPdfVal: 'PDF',
+  heroStatPdfLabel: 'Guide & Karte gratis',
+  heroPanelCta: 'Günstigste Reiseziele entdecken',
+  howItWorksTitle: 'So funktioniert FairTryp',
+  howItWorksSub: 'Plane deine gesamte Reise in 4 Schritten — direkte Anbieter-Links und 0 € Aufschlag.',
+  howStep1Title: '1. Wählen oder entdecken',
+  howStep1Desc: 'Exakte oder flexible Daten (0–60 Nächte), Kinderalter oder alle Reiseziele nach Preis erkunden.',
+  howStep2Title: '2. Live-Transportvergleich',
+  howStep2Desc: 'Vergleiche Flüge (inkl. Ryanair-Umstiege), Busse und Züge live aufsteigend nach Preis.',
+  howStep3Title: '3. Top 6 Hotels & Karte',
+  howStep3Desc: 'Finde die 6 günstigsten verfügbaren Unterkünfte mit echten Fotos und interaktiver Preiskarte.',
+  howStep4Title: '4. Gratis PDF-Reiseführer',
+  howStep4Desc: 'Lade deinen Tagesplan mit echten Sehenswürdigkeiten und abgestimmten Check-in-Zeiten herunter.',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Translations> = { pt, en, es, fr, de };

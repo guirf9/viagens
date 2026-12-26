@@ -328,11 +328,9 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
         <section className={`form-section ${value.tripType === 'multicity' ? 'full-width' : ''}`}>
           <div className="section-header">
             <h2 className="section-title">
-              {value.tripType === 'multicity' ? (
-                <Route size={17} color="#d46528" />
-              ) : (
-                <MapPin size={17} color="#d46528" />
-              )}
+              <span className="section-icon-badge badge-orange">
+                {value.tripType === 'multicity' ? <Route size={15} /> : <MapPin size={15} />}
+              </span>
               {value.tripType === 'multicity' ? t.multicityTitle : t.whereTo}
             </h2>
             <div className="trip-type-controls">
@@ -527,7 +525,10 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
         <section className="form-section">
           <div className="section-header">
             <h2 className="section-title">
-              <Users size={17} color="#d46528" /> {t.howManyPeople}
+              <span className="section-icon-badge badge-cyan">
+                <Users size={15} />
+              </span>
+              {t.howManyPeople}
             </h2>
             <span className="pill pill-amber">
               {totalGuests} {totalGuests === 1 ? t.travelerSingular : t.travelerPlural}
@@ -589,7 +590,10 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
         <section className={`form-section ${value.tripType !== 'multicity' ? 'full-width' : ''}`}>
           <div className="section-header">
             <h2 className="section-title">
-              <Calendar size={17} color="#d46528" /> {t.whenLabel}
+              <span className="section-icon-badge badge-green">
+                <Calendar size={15} />
+              </span>
+              {t.whenLabel}
               {isZeroNightsTrip ? (
                 <span className="pill pill-amber" style={{ marginLeft: '4px' }}>
                   {t.zeroNightsBadge}
