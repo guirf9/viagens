@@ -34,12 +34,52 @@ export function googleFlightsConfigured(): boolean {
   );
 }
 
+export type GoogleFlightsProvider = 'searchapi' | 'hasdata' | 'serpapi';
+
+const providerCooldownMem = new Map<GoogleFlightsProvider, number>();
+
+export async function isProviderInCooldown(provider: GoogleFlightsProvider): Promise<boolean> {
+  const now = Date.now();
+  const memUntil = providerCooldownMem.get(provider);
+  if (memUntil && memUntil > now) return true;
+  if (memUntil && memUntil <= now) providerCooldownMem.delete(provider);
+  const d1Until = await getCachedJson<number>(`gf:cool:v1:${provider}`);
+  if (typeof d1Until === 'number' && d1Until > now) {
+    providerCooldownMem.set(provider, d1Until);
+    return true;
+  }
+  return false;
+}
+
+export function markProviderCooldown(provider: GoogleFlightsProvider, ttlSeconds: number): void {
+  const until = Date.now() + ttlSeconds * 1000;
+  providerCooldownMem.set(provider, until);
+  setCachedJson(`gf:cool:v1:${provider}`, until, ttlSeconds);
+}
+
 /**
- * Verdadeiro quando está configurado um fornecedor dedicado (SearchApi.io ou HasData),
- * permitindo ativar Google Voos também em rotas europeias para comparar easyJet, TAP, Wizz Air, Vueling, etc.
+ * Verdadeiro quando está configurado um fornecedor dedicado (SearchApi.io ou HasData)
+ * e pelo menos um deles está saudável (fora de cooldown por quota 429 / timeout).
  */
 export function hasDedicatedGoogleFlightsProvider(): boolean {
-  return Boolean(getEnv('SEARCHAPI_KEY')?.trim() || getEnv('HASDATA_KEY')?.trim());
+  const now = Date.now();
+  const saOk =
+    Boolean(getEnv('SEARCHAPI_KEY')?.trim()) &&
+    (providerCooldownMem.get('searchapi') || 0) <= now;
+  const hdOk =
+    Boolean(getEnv('HASDATA_KEY')?.trim()) &&
+    (providerCooldownMem.get('hasdata') || 0) <= now;
+  return saOk || hdOk;
+}
+
+export async function hasHealthyDedicatedFlightProvider(): Promise<boolean> {
+  if (getEnv('SEARCHAPI_KEY')?.trim() && !(await isProviderInCooldown('searchapi'))) {
+    return true;
+  }
+  if (getEnv('HASDATA_KEY')?.trim() && !(await isProviderInCooldown('hasdata'))) {
+    return true;
+  }
+  return false;
 }
 
 const SERP_AIRPORT_GROUPS: Record<string, string> = {
@@ -61,8 +101,6 @@ function serpAirportCodeFromIata(code: string | null): string | null {
   if (!code) return null;
   return SERP_AIRPORT_GROUPS[code] || code;
 }
-
-type GoogleFlightsProvider = 'searchapi' | 'hasdata' | 'serpapi';
 
 interface SerpFlightAirport {
   name?: string;
@@ -275,11 +313,20 @@ async function queryGoogleFlightsBackend(args: {
     const res = await fetch(`https://www.searchapi.io/api/v1/search?${params.toString()}`, {
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (res.status === 429 || res.status === 402 || res.status === 403) {
+      markProviderCooldown('searchapi', 3 * 60 * 60);
+      return [];
+    }
     if (!res.ok) return [];
     const data = (await res.json()) as {
+      error?: string;
       best_flights?: unknown[];
       other_flights?: unknown[];
     };
+    if (data.error && /used all|quota|limit|upgrade/i.test(data.error)) {
+      markProviderCooldown('searchapi', 3 * 60 * 60);
+      return [];
+    }
     return normalizeFlightOffers([...(data.best_flights || []), ...(data.other_flights || [])]);
   }
 
@@ -302,21 +349,30 @@ async function queryGoogleFlightsBackend(args: {
     if (infantsSeat > 0) params.set('infantsInSeat', String(infantsSeat));
     if (args.departureToken) params.set('departureToken', args.departureToken);
 
-    const res = await fetch(`https://api.hasdata.com/scrape/google/flights?${params.toString()}`, {
-      headers: { 'x-api-key': apiKey },
-      signal: AbortSignal.timeout(14000),
-    });
-    if (!res.ok) return [];
-    const raw = (await res.json()) as Record<string, unknown>;
-    const payload = (raw.json && typeof raw.json === 'object' ? raw.json : raw) as Record<string, unknown>;
-    const combined = [
-      ...(Array.isArray(payload.bestFlights) ? payload.bestFlights : []),
-      ...(Array.isArray(payload.otherFlights) ? payload.otherFlights : []),
-      ...(Array.isArray(payload.allFlights) ? payload.allFlights : []),
-      ...(Array.isArray(payload.best_flights) ? payload.best_flights : []),
-      ...(Array.isArray(payload.other_flights) ? payload.other_flights : []),
-    ];
-    return normalizeFlightOffers(combined);
+    try {
+      const res = await fetch(`https://api.hasdata.com/scrape/google/flights?${params.toString()}`, {
+        headers: { 'x-api-key': apiKey },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.status === 429 || res.status === 402 || res.status === 403) {
+        markProviderCooldown('hasdata', 30 * 60);
+        return [];
+      }
+      if (!res.ok) return [];
+      const raw = (await res.json()) as Record<string, unknown>;
+      const payload = (raw.json && typeof raw.json === 'object' ? raw.json : raw) as Record<string, unknown>;
+      const combined = [
+        ...(Array.isArray(payload.bestFlights) ? payload.bestFlights : []),
+        ...(Array.isArray(payload.otherFlights) ? payload.otherFlights : []),
+        ...(Array.isArray(payload.allFlights) ? payload.allFlights : []),
+        ...(Array.isArray(payload.best_flights) ? payload.best_flights : []),
+        ...(Array.isArray(payload.other_flights) ? payload.other_flights : []),
+      ];
+      return normalizeFlightOffers(combined);
+    } catch {
+      markProviderCooldown('hasdata', 10 * 60);
+      return [];
+    }
   }
 
   const apiKey = getEnv('SERPAPI_KEY')?.trim();
@@ -342,11 +398,20 @@ async function queryGoogleFlightsBackend(args: {
   const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
     signal: AbortSignal.timeout(timeoutMs),
   });
+  if (res.status === 429) {
+    markProviderCooldown('serpapi', 30 * 60);
+    return [];
+  }
   if (!res.ok) return [];
   const data = (await res.json()) as {
+    error?: string;
     best_flights?: unknown[];
     other_flights?: unknown[];
   };
+  if (data.error && /run out of searches|quota|limit/i.test(data.error)) {
+    markProviderCooldown('serpapi', 30 * 60);
+    return [];
+  }
   return normalizeFlightOffers([...(data.best_flights || []), ...(data.other_flights || [])]);
 }
 
@@ -365,6 +430,9 @@ async function queryGoogleFlightsCascade(args: {
 }): Promise<{ offers: SerpFlightOffer[]; provider: GoogleFlightsProvider | null }> {
   const providers = getActiveFlightProviders(args.preferredProvider);
   for (const provider of providers) {
+    if (!args.preferredProvider && (await isProviderInCooldown(provider))) {
+      continue;
+    }
     try {
       const offers = await queryGoogleFlightsBackend({ ...args, provider });
       if (offers.length > 0) return { offers, provider };
@@ -532,7 +600,7 @@ export async function fetchSerpApiOneWayFlights(args: {
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
   const tb = classifyQueryTravelers(args.query);
-  const cacheKey = `gflights:ow:v4|${depIata}|${arrIata}|${args.date}|${tb.rawAdults}|${tb.agesKey}`;
+  const cacheKey = `gflights:ow:v5|${depIata}|${arrIata}|${args.date}|${tb.rawAdults}|${tb.agesKey}`;
   const cached = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cached) {
     serpFlightCache.set(cacheKey, cached);
@@ -601,7 +669,7 @@ export async function fetchSerpApiRoundTripFlights(
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
   const tb = classifyQueryTravelers(query);
-  const cacheKey = `gflights:rt:v4|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${tb.rawAdults}|${tb.agesKey}`;
+  const cacheKey = `gflights:rt:v5|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${tb.rawAdults}|${tb.agesKey}`;
   const cachedRt = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cachedRt) {
     serpFlightCache.set(cacheKey, cachedRt);
@@ -654,7 +722,7 @@ export async function fetchSerpApiRoundTripFlights(
         }),
       ]);
       const combinedOw = [...owOut, ...owIn];
-      if (combinedOw.length > 0) {
+      if (owOut.length > 0 && owIn.length > 0) {
         serpFlightCache.set(cacheKey, combinedOw);
         setCachedJson(cacheKey, combinedOw, SERP_FLIGHT_TTL);
       }

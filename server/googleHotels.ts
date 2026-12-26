@@ -4,6 +4,7 @@ import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
 import { googleHl, safeLang, serverT } from './i18n.js';
 import { lodgingLink } from './links.js';
+import { isProviderInCooldown, markProviderCooldown } from './serpapi.js';
 
 const GOOGLE_HOTELS_TTL = 12 * 60 * 60; // 12 horas na Cloudflare D1
 const googleHotelsMemCache = new Map<string, { options: LodgingOption[]; sources: SourceLink[] }>();
@@ -240,6 +241,7 @@ export async function fetchSearchApiGoogleHotels(args: {
 }): Promise<{ options: LodgingOption[]; sources: SourceLink[] }> {
   const apiKey = getEnv('SEARCHAPI_KEY')?.trim();
   if (!apiKey) return { options: [], sources: [] };
+  if (await isProviderInCooldown('searchapi')) return { options: [], sources: [] };
 
   const lang = safeLang(args.query.lang);
   const st = serverT(lang);
@@ -257,7 +259,7 @@ export async function fetchSearchApiGoogleHotels(args: {
     return cached;
   }
 
-  const runQuery = async (vacationRentals: boolean): Promise<GoogleHotelProp[]> => {
+  const runQuery = async (vacationRentals: boolean): Promise<{ props: GoogleHotelProp[]; quotaError: boolean }> => {
     const qText = args.country ? `Hotels in ${city}, ${args.country}` : `Hotels in ${city}`;
     const params = new URLSearchParams({
       engine: 'google_hotels',
@@ -279,15 +281,24 @@ export async function fetchSearchApiGoogleHotels(args: {
     const res = await fetch(`https://www.searchapi.io/api/v1/search?${params.toString()}`, {
       signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { properties?: GoogleHotelProp[]; ads?: GoogleHotelProp[] };
-    return [...(data.properties || []), ...(data.ads || [])];
+    if (res.status === 429 || res.status === 402 || res.status === 403) {
+      markProviderCooldown('searchapi', 3 * 60 * 60);
+      return { props: [], quotaError: true };
+    }
+    if (!res.ok) return { props: [], quotaError: false };
+    const data = (await res.json()) as { error?: string; properties?: GoogleHotelProp[]; ads?: GoogleHotelProp[] };
+    if (data.error && /used all|quota|limit|upgrade/i.test(data.error)) {
+      markProviderCooldown('searchapi', 3 * 60 * 60);
+      return { props: [], quotaError: true };
+    }
+    return { props: [...(data.properties || []), ...(data.ads || [])], quotaError: false };
   };
 
   try {
-    let raw = await runQuery(false);
+    const first = await runQuery(false);
+    if (first.quotaError) return { options: [], sources: [] };
     let options = mapGoogleHotelProperties({
-      props: raw,
+      props: first.props,
       sourcePrefix: 'gh-sa',
       query: args.query,
       city,
@@ -298,9 +309,10 @@ export async function fetchSearchApiGoogleHotels(args: {
     });
 
     if (options.length < 3) {
-      const vrRaw = await runQuery(true);
+      const vr = await runQuery(true);
+      if (vr.quotaError) return { options, sources: [] };
       const vrOpts = mapGoogleHotelProperties({
-        props: vrRaw,
+        props: vr.props,
         sourcePrefix: 'gh-sa-vr',
         query: args.query,
         city,

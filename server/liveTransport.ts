@@ -33,6 +33,7 @@ import {
   fetchSerpApiTransit,
   googleFlightsConfigured,
   hasDedicatedGoogleFlightsProvider,
+  hasHealthyDedicatedFlightProvider,
   serpApiConfigured,
   type SerpTransitResult,
 } from './serpapi.js';
@@ -1767,7 +1768,7 @@ async function searchOneMultiCityLeg(args: {
         ? Math.min(...flightsFound.map((o) => o.pricePerPerson ?? o.priceTotal / paxCountLocal))
         : Infinity;
 
-    const dedicatedGf = hasDedicatedGoogleFlightsProvider();
+    const dedicatedGf = await hasHealthyDedicatedFlightProvider();
     const needsSerpFlights = isIntercontinental
       ? flightsFound.length < 2
       : dedicatedGf
@@ -2154,7 +2155,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         const nonRyrBest = bestDayFlights.filter((o) => !o.id.startsWith('ryr-'));
         const needBestGf = isIntercontinental
           ? bestDayFlights.length < 2
-          : hasDedicatedGoogleFlightsProvider()
+          : (await hasHealthyDedicatedFlightProvider())
             ? bestDayFlights.length < 2 || nonRyrBest.length === 0
             : bestDayFlights.length < 2;
         if (needBestGf) {
@@ -3133,7 +3134,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         ? Math.min(...inFlightsInit.map((o) => o.pricePerPerson ?? o.priceTotal / paxCountAll))
         : Infinity;
 
-    const dedicatedGf = hasDedicatedGoogleFlightsProvider();
+    const dedicatedGf = await hasHealthyDedicatedFlightProvider();
     const needsSerpRt = isIntercontinental
       ? outFlightsInit.length < 2 || inFlightsInit.length < 2
       : dedicatedGf
