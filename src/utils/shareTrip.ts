@@ -1,5 +1,6 @@
 import type { AppLanguage, TripQuery, TripStop, TripType } from '../types/trip';
 import { addDays, diffDays, todayStr } from './dates';
+import { normalizeChildAges } from './travelers';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_LANGS: AppLanguage[] = ['pt', 'en', 'es', 'fr', 'de'];
@@ -59,6 +60,8 @@ export function buildShareUrl(query: TripQuery, lang?: AppLanguage, forceProdOri
   }
   if (query.children > 0) {
     params.set('children', String(Math.max(0, Math.min(10, query.children))));
+    const ages = normalizeChildAges(query.children, query.childAges);
+    if (ages.length > 0) params.set('ages', ages.join(','));
   }
   if (lang && lang !== 'pt') {
     params.set('lang', lang);
@@ -147,6 +150,14 @@ export function parseSharedTripFromUrl(
   const rawChildren = Number(params.get('children'));
   const adults = Number.isFinite(rawAdults) && rawAdults >= 1 && rawAdults <= 10 ? Math.round(rawAdults) : fallback.adults;
   const children = Number.isFinite(rawChildren) && rawChildren >= 0 && rawChildren <= 10 ? Math.round(rawChildren) : fallback.children;
+  const rawAgesParam = params.get('ages')?.trim();
+  const parsedAges = rawAgesParam
+    ? rawAgesParam
+        .split(',')
+        .map((x) => Number(x.trim()))
+        .filter((n) => Number.isFinite(n) && n >= 0 && n <= 17)
+    : undefined;
+  const childAges = children > 0 ? normalizeChildAges(children, parsedAges ?? fallback.childAges) : [];
 
   const query: TripQuery = {
     ...fallback,
@@ -162,6 +173,7 @@ export function parseSharedTripFromUrl(
     stayNights: tripType === 'oneway' && validNights ? validNights : fallback.stayNights,
     adults,
     children,
+    childAges,
     lang: sharedLang || fallback.lang,
   };
 

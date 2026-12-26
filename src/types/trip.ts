@@ -24,6 +24,8 @@ export interface TripQuery {
   stayNights?: number;
   adults: number;
   children: number;
+  /** Idades exatas de cada criança (0 a 17 anos) — altera preços em companhias aéreas, autocarros e alojamentos */
+  childAges?: number[];
   lang?: AppLanguage;
 }
 

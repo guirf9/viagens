@@ -1,4 +1,5 @@
 import type { AppLanguage, LodgingOption, SourceLink, TripQuery } from '../src/types/trip.js';
+import { classifyQueryTravelers } from '../src/utils/travelers.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
 import { googleHl, safeLang, serverT } from './i18n.js';
@@ -123,8 +124,9 @@ function mapGoogleHotelProperties(args: {
   lang: AppLanguage;
 }): LodgingOption[] {
   const st = serverT(args.lang);
-  const childrenCount = Math.max(0, args.query.children);
-  const rooms = Math.max(1, Math.ceil((args.query.adults + childrenCount) / 2));
+  const tb = classifyQueryTravelers(args.query);
+  const childrenCount = tb.childAges.length;
+  const rooms = tb.rooms;
 
   const enriched = args.props
     .map((p) => {
@@ -237,8 +239,9 @@ export async function fetchSearchApiGoogleHotels(args: {
   const lang = safeLang(args.query.lang);
   const st = serverT(lang);
   const city = args.city.trim();
-  const childrenCount = Math.max(0, args.query.children);
-  const cacheKey = `ghotels:searchapi:v2|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${args.query.adults}|${childrenCount}|${lang}`;
+  const tb = classifyQueryTravelers(args.query);
+  const childrenCount = tb.childAges.length;
+  const cacheKey = `ghotels:searchapi:v3|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${tb.agesKey}|${lang}`;
 
   const cached =
     googleHotelsMemCache.get(cacheKey) ||
@@ -255,7 +258,7 @@ export async function fetchSearchApiGoogleHotels(args: {
       q: qText,
       check_in_date: args.checkIn,
       check_out_date: args.checkOut,
-      adults: String(Math.max(1, args.query.adults)),
+      adults: String(tb.rawAdults),
       sort_by: 'lowest_price',
       currency: 'EUR',
       hl: lang,
@@ -263,7 +266,7 @@ export async function fetchSearchApiGoogleHotels(args: {
     });
     if (childrenCount > 0) {
       params.set('children', String(childrenCount));
-      params.set('children_ages', Array(childrenCount).fill('8').join(','));
+      params.set('children_ages', tb.childAges.join(','));
     }
     if (vacationRentals) params.set('vacation_rentals', 'true');
 
@@ -365,9 +368,10 @@ export async function fetchDataForSeoGoogleHotels(args: {
   const lang = safeLang(args.query.lang);
   const st = serverT(lang);
   const city = args.city.trim();
-  const childrenCount = Math.max(0, args.query.children);
-  const rooms = Math.max(1, Math.ceil((args.query.adults + childrenCount) / 2));
-  const cacheKey = `ghotels:dfs:v1|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${args.query.adults}|${childrenCount}|${lang}`;
+  const tb = classifyQueryTravelers(args.query);
+  const childrenCount = tb.childAges.length;
+  const rooms = tb.rooms;
+  const cacheKey = `ghotels:dfs:v2|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${tb.agesKey}|${lang}`;
 
   const cached =
     googleHotelsMemCache.get(cacheKey) ||
@@ -384,7 +388,7 @@ export async function fetchDataForSeoGoogleHotels(args: {
     currency: 'EUR',
     check_in: args.checkIn,
     check_out: args.checkOut,
-    adults: Math.max(1, args.query.adults),
+    adults: tb.rawAdults,
     sort_by: 'lowest_price',
     depth: 20,
   };
@@ -394,7 +398,7 @@ export async function fetchDataForSeoGoogleHotels(args: {
     taskBody.location_code = 2620; // Portugal (global Google Hotels query with city in keyword)
   }
   if (childrenCount > 0) {
-    taskBody.children = Array(childrenCount).fill(8);
+    taskBody.children = tb.childAges;
   }
 
   try {

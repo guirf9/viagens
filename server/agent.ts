@@ -23,6 +23,7 @@ import {
   toMinutes,
 } from '../src/utils/dates.js';
 import { localizeDynamicText } from '../src/utils/localizeDynamic.js';
+import { classifyQueryTravelers } from '../src/utils/travelers.js';
 import { searchLiveTransports } from './liveTransport.js';
 import { searchLiveCityLodging } from './liveLodging.js';
 import { fetchCityIntel } from './cityIntel.js';
@@ -426,8 +427,14 @@ const GUIDE_STRINGS: Record<AppLanguage, GuideI18nStrings> = {
 
 function describeGroup(q: TripQuery, lang: AppLanguage = 'pt'): string {
   const gs = GUIDE_STRINGS[lang] || GUIDE_STRINGS.pt;
-  const parts = [`${q.adults} ${q.adults === 1 ? gs.adult[0] : gs.adult[1]}`];
-  if (q.children > 0) parts.push(`${q.children} ${q.children === 1 ? gs.child[0] : gs.child[1]} ${gs.under12}`);
+  const tb = classifyQueryTravelers(q);
+  const parts = [`${tb.rawAdults} ${tb.rawAdults === 1 ? gs.adult[0] : gs.adult[1]}`];
+  if (tb.childAges.length > 0) {
+    const unit =
+      lang === 'en' ? 'yrs' : lang === 'es' ? 'años' : lang === 'fr' ? 'ans' : lang === 'de' ? 'J.' : 'anos';
+    const agesTag = `(${tb.childAges.join(', ')} ${unit})`;
+    parts.push(`${tb.childAges.length} ${tb.childAges.length === 1 ? gs.child[0] : gs.child[1]} ${agesTag}`);
+  }
   return parts.join(' + ');
 }
 
@@ -553,12 +560,12 @@ export async function searchLodging(req: LodgingSearchRequest): Promise<LodgingS
     for (const s of b.sources) sourceMap.set(s.url, s);
   }
 
-  const guests = req.query.adults + req.query.children;
-  const roomsCount = bundles[0]?.roomsCount || Math.max(1, Math.ceil(guests / 2));
+  const tb = classifyQueryTravelers(req.query);
+  const roomsCount = bundles[0]?.roomsCount || tb.rooms;
 
   return {
     source: 'online',
-    note: st.lodgingBanner(cities.length, cities[0].city, guests, roomsCount),
+    note: st.lodgingBanner(cities.length, cities[0].city, tb.totalGuests, roomsCount),
     sources: Array.from(sourceMap.values()),
     roomsCount,
     cities,

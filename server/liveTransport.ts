@@ -17,6 +17,11 @@ import {
   todayStr,
 } from '../src/utils/dates.js';
 import { localizeDynamicText } from '../src/utils/localizeDynamic.js';
+import {
+  classifyQueryTravelers,
+  classifyTravelers,
+  computeRyanairGroupPrice,
+} from '../src/utils/travelers.js';
 import { geocodeCity, haversineKm, normalizeText, type GeoPlace } from './geo.js';
 import { googleHl, safeLang, serverT } from './i18n.js';
 import { resolveGlobalIata } from './links.js';
@@ -212,20 +217,22 @@ function buildFlixBookingUrl(args: {
   date: string;
   adults: number;
   children: number;
+  childAges?: number[];
   lang?: AppLanguage;
 }): string {
   const [y, m, d] = args.date.split('-');
   const loc = safeLang(args.lang);
+  const tb = classifyTravelers(args.adults, args.children, args.childAges);
   const host = loc === 'pt' ? 'shop.flixbus.pt' : 'shop.flixbus.com';
   const params = new URLSearchParams({
     departureCity: args.fromCity.id,
     arrivalCity: args.toCity.id,
     route: `${args.fromCity.name}-${args.toCity.name}`,
     rideDate: `${d}.${m}.${y}`,
-    adult: String(Math.max(1, args.adults)),
+    adult: String(tb.flixAdults),
     _locale: loc,
   });
-  if (args.children > 0) params.set('children', String(args.children));
+  if (tb.flixChildren > 0) params.set('children', String(tb.flixChildren));
   return `https://${host}/search?${params.toString()}`;
 }
 
@@ -235,20 +242,24 @@ function buildRyanairBookingUrl(args: {
   date: string;
   adults: number;
   children: number;
+  childAges?: number[];
   lang?: AppLanguage;
 }): string {
+  const tb = classifyTravelers(args.adults, args.children, args.childAges);
   const params = new URLSearchParams({
-    adults: String(Math.max(1, args.adults)),
-    teens: '0',
-    children: String(Math.max(0, args.children)),
-    infants: '0',
+    adults: String(tb.ryrAdults),
+    teens: String(tb.ryrTeens),
+    children: String(tb.ryrChildren),
+    infants: String(tb.ryrInfants),
     dateOut: args.date,
     isConnectedFlight: 'false',
     isReturn: 'false',
     originIata: args.originIata,
     destinationIata: args.destIata,
-    tpAdults: String(Math.max(1, args.adults)),
-    tpChildren: String(Math.max(0, args.children)),
+    tpAdults: String(tb.ryrAdults),
+    tpTeens: String(tb.ryrTeens),
+    tpChildren: String(tb.ryrChildren),
+    tpInfants: String(tb.ryrInfants),
     tpStartDate: args.date,
     tpOriginIata: args.originIata,
     tpDestinationIata: args.destIata,
@@ -270,13 +281,15 @@ async function fetchFlixLeg(args: {
   date: string;
   adults: number;
   children: number;
+  childAges?: number[];
   lang?: AppLanguage;
 }): Promise<TransportOption[]> {
   const [y, m, d] = args.date.split('-');
   const loc = safeLang(args.lang);
-  const paxCount = Math.max(1, args.adults + args.children);
-  const productsObj: Record<string, number> = { adult: Math.max(1, args.adults) };
-  if (args.children > 0) productsObj.children = args.children;
+  const tb = classifyTravelers(args.adults, args.children, args.childAges);
+  const paxCount = tb.totalGuests;
+  const productsObj: Record<string, number> = { adult: tb.flixAdults };
+  if (tb.flixChildren > 0) productsObj.children = tb.flixChildren;
 
   const url =
     `https://global.api.flixbus.com/search/service/v4/search` +
@@ -390,6 +403,7 @@ async function fetchRyanairLeg(args: {
   dateTo: string;
   adults: number;
   children: number;
+  childAges?: number[];
   maxResults?: number;
   nearbyHubNote?: string;
   lang?: AppLanguage;
@@ -432,7 +446,8 @@ async function fetchRyanairLeg(args: {
       .sort((a, b) => (a.price?.value || 0) - (b.price?.value || 0))
       .slice(0, args.maxResults ?? 6);
 
-    const paxCount = Math.max(1, args.adults + args.children);
+    const tb = classifyTravelers(args.adults, args.children, args.childAges);
+    const paxCount = tb.totalGuests;
 
     return fares.map((f, idx) => {
       const dep = parseIsoLocal(f.departureDate!);
@@ -442,8 +457,13 @@ async function fetchRyanairLeg(args: {
       const diffMin = Math.max(30, Math.round((arrMs - depMs) / 60000));
       const h = Math.floor(diffMin / 60);
       const min = diffMin % 60;
-      const perPerson = Math.round(f.price!.value * 100) / 100;
-      const total = Math.round(perPerson * paxCount * 100) / 100;
+      const unitSeatFare = Math.round(f.price!.value * 100) / 100;
+      const total = computeRyanairGroupPrice(unitSeatFare, tb, 1);
+      const perPerson = Math.round((total / paxCount) * 100) / 100;
+      const infantNote =
+        tb.ryrInfants > 0
+          ? ` (${tb.ryrSeatedPax} lugar${tb.ryrSeatedPax === 1 ? '' : 'es'} × ${unitSeatFare.toFixed(2)}€ + ${tb.ryrInfants} bebé × 25.00€ = ${total.toFixed(2)}€ total)`
+          : `: ${unitSeatFare.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€ total`;
 
       return {
         id: `ryr-${args.legIndex}-${dep.date}-${idx}`,
@@ -462,13 +482,14 @@ async function fetchRyanairLeg(args: {
         priceTotal: total,
         pricePerPerson: perPerson,
         approximate: false,
-        notes: `${nearbyDateNote}${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}Tarifa real ${f.flightNumber || ''}: ${perPerson.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€ total (mala de cabine pequena incluída).`,
+        notes: `${nearbyDateNote}${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}Tarifa real ${f.flightNumber || ''}${infantNote} (mala de cabine pequena incluída).`,
         bookingUrl: buildRyanairBookingUrl({
           originIata: args.originIata,
           destIata: args.destIata,
           date: dep.date,
           adults: args.adults,
           children: args.children,
+          childAges: args.childAges,
           lang: loc,
         }),
         compareUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(
@@ -505,6 +526,7 @@ async function fetchRyanairMonthFares(args: {
   minDate: string;
   adults: number;
   children: number;
+  childAges?: number[];
   nearbyHubNote?: string;
   lang?: AppLanguage;
 }): Promise<TransportOption[]> {
@@ -533,7 +555,8 @@ async function fetchRyanairMonthFares(args: {
         )
     );
 
-    const paxCount = Math.max(1, args.adults + args.children);
+    const tb = classifyTravelers(args.adults, args.children, args.childAges);
+    const paxCount = tb.totalGuests;
     return fares.map((f) => {
       const dep = parseIsoLocal(f.departureDate);
       const arr = parseIsoLocal(f.arrivalDate);
@@ -542,8 +565,9 @@ async function fetchRyanairMonthFares(args: {
       const diffMin = Math.max(30, Math.round((arrMs - depMs) / 60000));
       const h = Math.floor(diffMin / 60);
       const min = diffMin % 60;
-      const perPerson = Math.round(f.price!.value! * 100) / 100;
-      const total = Math.round(perPerson * paxCount * 100) / 100;
+      const unitSeatFare = Math.round(f.price!.value! * 100) / 100;
+      const total = computeRyanairGroupPrice(unitSeatFare, tb, 1);
+      const perPerson = Math.round((total / paxCount) * 100) / 100;
 
       return {
         id: `ryr-m-${args.legIndex}-${dep.date}-${orig}-${dest}`,
@@ -562,13 +586,14 @@ async function fetchRyanairMonthFares(args: {
         priceTotal: total,
         pricePerPerson: perPerson,
         approximate: false,
-        notes: `${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}Tarifa real Ryanair: ${perPerson.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€ total (mala de cabine pequena incluída).`,
+        notes: `${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}Tarifa real Ryanair: ${unitSeatFare.toFixed(2)}€/lugar${tb.ryrInfants > 0 ? ` + ${tb.ryrInfants} bebé × 25.00€` : ''} = ${total.toFixed(2)}€ total (mala de cabine pequena incluída).`,
         bookingUrl: buildRyanairBookingUrl({
           originIata: orig,
           destIata: dest,
           date: dep.date,
           adults: args.adults,
           children: args.children,
+          childAges: args.childAges,
           lang: loc,
         }),
         compareUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(
@@ -708,6 +733,7 @@ async function fetchRyanairConnectingLeg(args: {
   date: string;
   adults: number;
   children: number;
+  childAges?: number[];
   nearbyHubNote?: string;
   lang?: AppLanguage;
 }): Promise<TransportOption[]> {
@@ -748,7 +774,8 @@ async function fetchRyanairConnectingLeg(args: {
       if (leg1Candidates.length >= 14) break;
     }
 
-    const paxCount = Math.max(1, args.adults + args.children);
+    const tb = classifyTravelers(args.adults, args.children, args.childAges);
+    const paxCount = tb.totalGuests;
     const maxLayoverMin = 18 * 60;
 
     // Usa outboundDepartureTimeFrom/To para obter EXATAMENTE o voo mais barato DEPOIS de f1 aterrar!
@@ -840,12 +867,14 @@ async function fetchRyanairConnectingLeg(args: {
           const flight2Min = Math.max(45, Math.round((new Date(f2.arrivalDate!).getTime() - dep2Ms) / 60000));
           const totalDurationMin = flight1Min + layoverMin + flight2Min;
 
-          const p1PerPax = Math.round(f1.price!.value * 100) / 100;
-          const p2PerPax = Math.round(f2.price!.value * 100) / 100;
-          const p1Total = Math.round(p1PerPax * paxCount * 100) / 100;
-          const p2Total = Math.round(p2PerPax * paxCount * 100) / 100;
-          const combinedPerPax = Math.round((p1PerPax + p2PerPax) * 100) / 100;
+          const p1Unit = Math.round(f1.price!.value * 100) / 100;
+          const p2Unit = Math.round(f2.price!.value * 100) / 100;
+          const p1Total = computeRyanairGroupPrice(p1Unit, tb, 1);
+          const p2Total = computeRyanairGroupPrice(p2Unit, tb, 1);
+          const p1PerPax = Math.round((p1Total / paxCount) * 100) / 100;
+          const p2PerPax = Math.round((p2Total / paxCount) * 100) / 100;
           const combinedTotal = Math.round((p1Total + p2Total) * 100) / 100;
+          const combinedPerPax = Math.round((combinedTotal / paxCount) * 100) / 100;
 
           const url1 = buildRyanairBookingUrl({
             originIata: origCode,
@@ -853,6 +882,7 @@ async function fetchRyanairConnectingLeg(args: {
             date: dep1.date,
             adults: args.adults,
             children: args.children,
+            childAges: args.childAges,
             lang: loc,
           });
           const url2 = buildRyanairBookingUrl({
@@ -861,6 +891,7 @@ async function fetchRyanairConnectingLeg(args: {
             date: dep2.date,
             adults: args.adults,
             children: args.children,
+            childAges: args.childAges,
             lang: loc,
           });
 
@@ -1066,12 +1097,14 @@ async function fetchCrossLowCostConnectingLeg(args: {
         const arr2Ms = new Date(`${best2.arriveDate}T${best2.arriveTime}:00`).getTime();
         const flight2Min = Math.max(45, Math.round((arr2Ms - dep2Ms) / 60000));
 
-        const p1PerPax = Math.round(f1.price!.value * 100) / 100;
-        const p1Total = Math.round(p1PerPax * paxCount * 100) / 100;
+        const tb = classifyQueryTravelers(args.query);
+        const p1Unit = Math.round(f1.price!.value * 100) / 100;
+        const p1Total = computeRyanairGroupPrice(p1Unit, tb, 1);
+        const p1PerPax = Math.round((p1Total / paxCount) * 100) / 100;
         const p2Total = best2.priceTotal;
         const p2PerPax = best2.pricePerPerson ?? Math.round((p2Total / paxCount) * 100) / 100;
         const combinedTotal = Math.round((p1Total + p2Total) * 100) / 100;
-        const combinedPerPax = Math.round((p1PerPax + p2PerPax) * 100) / 100;
+        const combinedPerPax = Math.round((combinedTotal / paxCount) * 100) / 100;
 
         const cleanProvider2 = best2.provider.replace(/\s*\([^)]*\)/g, '').trim();
         const flightNum2 = best2.provider.match(/\(([^)]+)\)/)?.[1];
@@ -1082,6 +1115,7 @@ async function fetchCrossLowCostConnectingLeg(args: {
           date: dep1.date,
           adults: args.query.adults,
           children: args.query.children,
+          childAges: args.query.childAges,
           lang: loc,
         });
 
@@ -1167,6 +1201,7 @@ function buildExtraLinksForRoute(args: {
   isIntercontinental: boolean;
   adults: number;
   children: number;
+  childAges?: number[];
   lang?: AppLanguage;
 }): SourceLink[] {
   const loc = safeLang(args.lang);
@@ -1197,7 +1232,11 @@ function buildExtraLinksForRoute(args: {
       },
       {
         title: `Skyscanner (${fromCode} → ${toCode})`,
-        url: `https://www.skyscanner.pt/transporte/voos/${encodeURIComponent(fromCode.toLowerCase())}/${encodeURIComponent(toCode.toLowerCase())}/${args.date.replace(/-/g, '').slice(2)}/${args.returnDate ? `${args.returnDate.replace(/-/g, '').slice(2)}/` : ''}?adults=${Math.max(1, args.adults)}&children=${Math.max(0, args.children)}`,
+        url: (() => {
+          const tbExtra = classifyTravelers(args.adults, args.children, args.childAges);
+          const agesBit = tbExtra.childAges.length > 0 ? `&childrenv2=${encodeURIComponent(tbExtra.childAges.join('|'))}` : '';
+          return `https://www.skyscanner.pt/transporte/voos/${encodeURIComponent(fromCode.toLowerCase())}/${encodeURIComponent(toCode.toLowerCase())}/${args.date.replace(/-/g, '').slice(2)}/${args.returnDate ? `${args.returnDate.replace(/-/g, '').slice(2)}/` : ''}?adults=${tbExtra.rawAdults}${agesBit}`;
+        })(),
       },
       {
         title: `Kayak (${fromCode} → ${toCode})`,
@@ -1460,6 +1499,7 @@ async function searchOneMultiCityLeg(args: {
         date,
         adults: query.adults,
         children: query.children,
+        childAges: query.childAges,
         lang,
       }),
     });
@@ -1472,6 +1512,7 @@ async function searchOneMultiCityLeg(args: {
         date,
         adults: query.adults,
         children: query.children,
+        childAges: query.childAges,
         lang,
       })
     );
@@ -1488,6 +1529,7 @@ async function searchOneMultiCityLeg(args: {
         date,
         adults: query.adults,
         children: query.children,
+        childAges: query.childAges,
       }).then((res) => {
         if (res.source) sources.push(res.source);
         return res.options;
@@ -1518,6 +1560,7 @@ async function searchOneMultiCityLeg(args: {
         date,
         adults: query.adults,
         children: query.children,
+        childAges: query.childAges,
         distanceKm,
         skipFlixBus: hasFlixDirect,
       }).then((res: SerpTransitResult) => {
@@ -1550,6 +1593,7 @@ async function searchOneMultiCityLeg(args: {
         dateTo: date,
         adults: query.adults,
         children: query.children,
+        childAges: query.childAges,
         nearbyHubNote: hubNote,
         lang,
       })
@@ -1576,6 +1620,7 @@ async function searchOneMultiCityLeg(args: {
           date,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
           lang,
         }),
       });
@@ -1588,6 +1633,7 @@ async function searchOneMultiCityLeg(args: {
           date,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
           nearbyHubNote: hubNote,
           lang,
         })
@@ -1689,6 +1735,7 @@ async function searchOneMultiCityLeg(args: {
           date,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
           lang,
         })
       );
@@ -1703,6 +1750,7 @@ async function searchOneMultiCityLeg(args: {
             date,
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             lang,
           })
         );
@@ -1748,6 +1796,7 @@ async function searchOneMultiCityLeg(args: {
     isIntercontinental,
     adults: query.adults,
     children: query.children,
+        childAges: query.childAges,
   });
   const extraMap = new Map<string, SourceLink>();
   for (const e of [...discoveredExtras, ...baseExtras]) extraMap.set(e.title.toLowerCase(), e);
@@ -1822,6 +1871,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: dep,
               adults: query.adults,
               children: query.children,
+        childAges: query.childAges,
               lang,
             })
           );
@@ -1840,6 +1890,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: dep,
               adults: query.adults,
               children: query.children,
+        childAges: query.childAges,
             }).then((res) => {
               if (res.source) sources.push(res.source);
               return res.options;
@@ -1873,6 +1924,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               minDate: monthBounds.startDate,
               adults: query.adults,
               children: query.children,
+        childAges: query.childAges,
               nearbyHubNote: hubNote,
               lang,
             })
@@ -1920,6 +1972,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             date: bestDep,
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             lang,
           }),
         });
@@ -1933,6 +1986,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: bestDep,
               adults: query.adults,
               children: query.children,
+        childAges: query.childAges,
               lang,
             })
           );
@@ -1948,6 +2002,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             date: bestDep,
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
           }).then((res) => res.options)
         );
       }
@@ -1960,6 +2015,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             date: bestDep,
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             lang,
           }),
         });
@@ -1977,6 +2033,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
                 date: bestDep,
                 adults: query.adults,
                 children: query.children,
+        childAges: query.childAges,
                 lang,
               }),
             });
@@ -1990,6 +2047,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
                   date: dTry,
                   adults: query.adults,
                   children: query.children,
+        childAges: query.childAges,
                   lang,
                 })
               );
@@ -2046,6 +2104,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             date: bestDep,
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             distanceKm,
             skipFlixBus: hasFlixDirect,
           }).then((res) => {
@@ -2074,6 +2133,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         isIntercontinental,
         adults: query.adults,
         children: query.children,
+        childAges: query.childAges,
         lang,
       });
       const extraMap = new Map<string, SourceLink>();
@@ -2318,6 +2378,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         date: depDates[0],
         adults: query.adults,
         children: query.children,
+        childAges: query.childAges,
         lang,
       }),
     });
@@ -2334,6 +2395,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: dep,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
           lang,
         }),
         fetchFlixLeg({
@@ -2344,6 +2406,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: ret,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
           lang,
         })
       );
@@ -2365,6 +2428,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: dep,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
         }).then((res) => {
           if (res.source) sources.push(res.source);
           return res.options;
@@ -2377,6 +2441,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: ret,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
         }).then((res) => res.options)
       );
     }
@@ -2408,6 +2473,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         date: transitDep,
         adults: query.adults,
         children: query.children,
+        childAges: query.childAges,
         distanceKm,
         skipFlixBus: hasFlixDirect,
       }).then((res: SerpTransitResult) => {
@@ -2423,6 +2489,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         date: transitRet,
         adults: query.adults,
         children: query.children,
+        childAges: query.childAges,
         distanceKm,
         skipFlixBus: hasFlixDirect,
       }).then((res: SerpTransitResult) => {
@@ -2454,6 +2521,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         date: firstDep,
         adults: query.adults,
         children: query.children,
+        childAges: query.childAges,
         lang,
       }),
     });
@@ -2484,6 +2552,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             minDate: monthBounds.startDate,
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             nearbyHubNote: outNote,
             lang,
           }),
@@ -2498,6 +2567,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             minDate: addDays(monthBounds.startDate, nights),
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             nearbyHubNote: inNote,
             lang,
           })
@@ -2515,6 +2585,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               minDate: monthBounds.nextMonthFirstDate,
               adults: query.adults,
               children: query.children,
+        childAges: query.childAges,
               nearbyHubNote: inNote,
               lang,
             })
@@ -2544,6 +2615,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             dateTo: lastDep,
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             maxResults: 6,
             nearbyHubNote: outNote,
             lang,
@@ -2557,6 +2629,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             dateTo: lastRet,
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             maxResults: 6,
             nearbyHubNote: inNote,
             lang,
@@ -2587,6 +2660,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             date: connDates[0],
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             lang,
           }),
         });
@@ -2604,6 +2678,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: dOut,
               adults: query.adults,
               children: query.children,
+        childAges: query.childAges,
               lang,
             })
           );
@@ -2618,6 +2693,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: dIn,
               adults: query.adults,
               children: query.children,
+        childAges: query.childAges,
               lang,
             })
           );
@@ -2732,6 +2808,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: primaryDep,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
           lang,
         }),
         fetchFlixLeg({
@@ -2742,6 +2819,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: primaryRet,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
           lang,
         })
       );
@@ -2757,6 +2835,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: primaryDep,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
         }).then((res) => res.options),
         fetchRegioJetLeg({
           legIndex: 1,
@@ -2766,6 +2845,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: primaryRet,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
         }).then((res) => res.options)
       );
     }
@@ -2781,6 +2861,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: primaryDep,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
           distanceKm,
           skipFlixBus: hasFlixDirect,
         }).then((res: SerpTransitResult) => {
@@ -2796,6 +2877,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: primaryRet,
           adults: query.adults,
           children: query.children,
+        childAges: query.childAges,
           distanceKm,
           skipFlixBus: hasFlixDirect,
         }).then((res: SerpTransitResult) => {
@@ -2897,6 +2979,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             date: primaryDep,
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             lang,
           })
         );
@@ -2911,6 +2994,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             date: primaryRet,
             adults: query.adults,
             children: query.children,
+        childAges: query.childAges,
             lang,
           })
         );
@@ -2929,6 +3013,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: primaryDep,
               adults: query.adults,
               children: query.children,
+        childAges: query.childAges,
               lang,
             })
           );
@@ -2943,6 +3028,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               date: primaryRet,
               adults: query.adults,
               children: query.children,
+        childAges: query.childAges,
               lang,
             })
           );
@@ -3033,6 +3119,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     isIntercontinental,
     adults: query.adults,
     children: query.children,
+        childAges: query.childAges,
     lang,
   });
   const extraMap = new Map<string, SourceLink>();

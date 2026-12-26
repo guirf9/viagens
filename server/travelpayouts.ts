@@ -1,5 +1,10 @@
 import type { AppLanguage, TransportOption, TripQuery } from '../src/types/trip.js';
 import { diffDays } from '../src/utils/dates.js';
+import {
+  classifyQueryTravelers,
+  classifyTravelers,
+  computeAirlineUnitGroupPrice,
+} from '../src/utils/travelers.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
 import { googleHl, safeLang } from './i18n.js';
@@ -239,6 +244,7 @@ export function buildDirectAirlineBookingUrl(args: {
   date: string;
   adults: number;
   children: number;
+  childAges?: number[];
   lang?: AppLanguage;
   fallbackItemLink?: string;
   marker: string;
@@ -246,23 +252,24 @@ export function buildDirectAirlineBookingUrl(args: {
   const code = (args.airlineCode || '').trim().toUpperCase();
   const orig = args.originIata.toUpperCase();
   const dest = args.destIata.toUpperCase();
-  const adults = Math.max(1, args.adults);
-  const children = Math.max(0, args.children);
+  const tb = classifyTravelers(args.adults, args.children, args.childAges);
   const loc = safeLang(args.lang);
 
   if (RYANAIR_GROUP_CODES.has(code)) {
     const params = new URLSearchParams({
-      adults: String(adults),
-      teens: '0',
-      children: String(children),
-      infants: '0',
+      adults: String(tb.ryrAdults),
+      teens: String(tb.ryrTeens),
+      children: String(tb.ryrChildren),
+      infants: String(tb.ryrInfants),
       dateOut: args.date,
       isConnectedFlight: 'false',
       isReturn: 'false',
       originIata: orig,
       destinationIata: dest,
-      tpAdults: String(adults),
-      tpChildren: String(children),
+      tpAdults: String(tb.ryrAdults),
+      tpTeens: String(tb.ryrTeens),
+      tpChildren: String(tb.ryrChildren),
+      tpInfants: String(tb.ryrInfants),
       tpStartDate: args.date,
       tpOriginIata: orig,
       tpDestinationIata: dest,
@@ -272,12 +279,12 @@ export function buildDirectAirlineBookingUrl(args: {
 
   if (EASYJET_CODES.has(code)) {
     const ejLocale = loc === 'en' ? 'en' : loc === 'es' ? 'es' : loc === 'fr' ? 'fr' : loc === 'de' ? 'de' : 'pt';
-    return `https://www.easyjet.com/${ejLocale}/buy/flights?dep=${orig}&dest=${dest}&dd=${args.date}&ap=${adults}&cp=${children}&ip=0`;
+    return `https://www.easyjet.com/${ejLocale}/buy/flights?dep=${orig}&dest=${dest}&dd=${args.date}&ap=${tb.ejAdults}&cp=${tb.ejChildren}&ip=${tb.ejInfants}`;
   }
 
   if (TRANSAVIA_CODES.has(code)) {
     const tvLocale = loc === 'en' ? 'en-EU' : loc === 'es' ? 'es-ES' : loc === 'fr' ? 'fr-FR' : loc === 'de' ? 'de-DE' : 'pt-PT';
-    return `https://www.transavia.com/${tvLocale}/book-a-flight/flights/search/?routeSelection.departureStation=${orig}&routeSelection.arrivalStation=${dest}&dateSelection.outboundDate=${args.date}&passengers.adultCount=${adults}&passengers.childCount=${children}&passengers.infantCount=0`;
+    return `https://www.transavia.com/${tvLocale}/book-a-flight/flights/search/?routeSelection.departureStation=${orig}&routeSelection.arrivalStation=${dest}&dateSelection.outboundDate=${args.date}&passengers.adultCount=${tb.tvAdults}&passengers.childCount=${tb.tvChildren}&passengers.infantCount=${tb.tvInfants}`;
   }
 
   if (DIRECT_AIRLINE_HOME[code]) {
@@ -355,7 +362,8 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
   }
 
   const marker = getEnv('AFFILIATE_TRAVELPAYOUTS_MARKER')?.trim() || '828453';
-  const paxCount = Math.max(1, args.query.adults + args.query.children);
+  const tb = classifyQueryTravelers(args.query);
+  const paxCount = tb.totalGuests;
   const maxTransfers = args.isIntercontinental ? 2 : 1;
   const maxDurMin = args.isIntercontinental ? 36 * 60 : 16 * 60;
 
@@ -376,8 +384,10 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
     const dep = parseDepIso(it.departure_at!);
     const durMin = it.duration_to || it.duration || 120;
     const arr = addMinutesToIso(it.departure_at!, durMin);
-    const perPerson = Math.round(it.price! * 100) / 100;
-    const total = Math.round(perPerson * paxCount * 100) / 100;
+    const unitFare = Math.round(it.price! * 100) / 100;
+    const isRyrGroup = RYANAIR_GROUP_CODES.has((it.airline || '').toUpperCase());
+    const total = computeAirlineUnitGroupPrice(unitFare, tb, isRyrGroup, (it.transfers ?? 0) + 1);
+    const perPerson = Math.round((total / paxCount) * 100) / 100;
     const name = airlineName(it.airline);
     const flightNum = it.flight_number ? `${it.airline || ''}${it.flight_number}`.trim() : '';
     const transfers = it.transfers ?? 0;
@@ -390,6 +400,7 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
       date: dep.date,
       adults: args.query.adults,
       children: args.query.children,
+      childAges: args.query.childAges,
       lang: args.query.lang,
       fallbackItemLink: it.link,
       marker,
@@ -475,7 +486,8 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
   }
 
   const marker = getEnv('AFFILIATE_TRAVELPAYOUTS_MARKER')?.trim() || '828453';
-  const paxCount = Math.max(1, args.query.adults + args.query.children);
+  const tb = classifyQueryTravelers(args.query);
+  const paxCount = tb.totalGuests;
   const maxTransfers = args.isIntercontinental ? 2 : 1;
   const maxDurMin = args.isIntercontinental ? 36 * 60 : 16 * 60;
 
@@ -499,8 +511,11 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
   const out: TransportOption[] = [];
   for (let idx = 0; idx < valid.length; idx++) {
     const it = valid[idx];
-    const rtPerPax = Math.round(it.price! * 100) / 100;
-    const rtTotal = Math.round(rtPerPax * paxCount * 100) / 100;
+    const rtUnit = Math.round(it.price! * 100) / 100;
+    const isRyrGroup = RYANAIR_GROUP_CODES.has((it.airline || '').toUpperCase());
+    const rtSegments = (it.transfers ?? 0) + (it.return_transfers ?? 0) + 2;
+    const rtTotal = computeAirlineUnitGroupPrice(rtUnit, tb, isRyrGroup, rtSegments);
+    const rtPerPax = Math.round((rtTotal / paxCount) * 100) / 100;
     const outTotal = Math.round((rtTotal / 2) * 100) / 100;
     const inTotal = Math.round((rtTotal - outTotal) * 100) / 100;
     const halfPerPax = Math.round((outTotal / paxCount) * 100) / 100;
@@ -524,6 +539,7 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
       date: depOut.date,
       adults: args.query.adults,
       children: args.query.children,
+      childAges: args.query.childAges,
       lang: args.query.lang,
       fallbackItemLink: it.link,
       marker,
@@ -535,6 +551,7 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
       date: depIn.date,
       adults: args.query.adults,
       children: args.query.children,
+      childAges: args.query.childAges,
       lang: args.query.lang,
       fallbackItemLink: it.link,
       marker,

@@ -15,6 +15,7 @@ import { MONTH_NAMES_BY_LANG, fmtTemplate } from '../i18n/translations';
 import type { AppLanguage, TripQuery, TripStop, TripType } from '../types/trip';
 import { addDays, diffDays, todayStr } from '../utils/dates';
 import { localizeCityName } from '../utils/localizeDynamic';
+import { normalizeChildAges } from '../utils/travelers';
 import { PlaceAutocompleteInput } from './PlaceAutocompleteInput';
 
 const QUICK_DESTINATIONS = ['Porto', 'Leiria', 'Funchal', 'Madrid', 'Barcelona', 'Paris', 'Londres', 'Roma'];
@@ -53,6 +54,7 @@ export function defaultQuery(lang: AppLanguage = 'pt'): TripQuery {
     stayNights: 3,
     adults: 2,
     children: 0,
+    childAges: [],
   };
 }
 
@@ -211,6 +213,32 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
       : value.returnDate;
 
   const totalGuests = value.adults + value.children;
+  const childAges = normalizeChildAges(value.children, value.childAges);
+
+  const handleChildrenChange = (nextCount: number) => {
+    set({
+      children: nextCount,
+      childAges: normalizeChildAges(nextCount, value.childAges),
+    });
+  };
+
+  const handleChildAgeChange = (idx: number, age: number) => {
+    const next = [...childAges];
+    next[idx] = Math.max(0, Math.min(17, age));
+    set({ childAges: next });
+  };
+
+  const ageLabel = (age: number) => {
+    if (age === 0) return t.ageUnderOne;
+    if (age === 1) return t.ageOneYear;
+    return `${age} ${t.ageYearsSuffix}`;
+  };
+
+  const ageBand = (age: number) => {
+    if (age < 2) return { text: t.ageBandInfant, cls: 'band-infant' };
+    if (age <= 11) return { text: t.ageBandChild, cls: 'band-child' };
+    return { text: t.ageBandTeen, cls: 'band-teen' };
+  };
 
   return (
     <form
@@ -428,8 +456,43 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
             value={value.children}
             min={0}
             max={10}
-            onChange={(n) => set({ children: n })}
+            onChange={handleChildrenChange}
           />
+          {value.children > 0 && (
+            <div className="child-ages-box">
+              <div className="child-ages-head">
+                <span className="child-ages-title">{t.childAgesTitle}</span>
+              </div>
+              <div className="child-ages-grid">
+                {childAges.map((age, idx) => {
+                  const band = ageBand(age);
+                  return (
+                    <div key={idx} className="child-age-item">
+                      <div className="child-age-item-head">
+                        <label htmlFor={`child-age-${idx}`}>
+                          {t.childNumberLabel} {idx + 1}
+                        </label>
+                        <span className={`child-age-badge ${band.cls}`}>{band.text}</span>
+                      </div>
+                      <select
+                        id={`child-age-${idx}`}
+                        className="select child-age-select"
+                        value={age}
+                        onChange={(e) => handleChildAgeChange(idx, Number(e.target.value))}
+                      >
+                        {Array.from({ length: 18 }, (_, a) => (
+                          <option key={a} value={a}>
+                            {ageLabel(a)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="child-ages-hint">{t.childAgesHint}</p>
+            </div>
+          )}
         </section>
 
         <section className={`form-section ${value.tripType !== 'multicity' ? 'full-width' : ''}`}>

@@ -1,4 +1,5 @@
 import type { TransportMode, TripQuery } from '../src/types/trip.js';
+import { classifyQueryTravelers } from '../src/utils/travelers.js';
 import { haversineKm, normalizeText, type GeoPlace } from './geo.js';
 import { googleHl, safeLang } from './i18n.js';
 
@@ -267,14 +268,10 @@ export interface TransportLinks {
   compareUrl?: string;
 }
 
-function passengers(query: TripQuery) {
-  return { adults: Math.max(1, query.adults), children: Math.max(0, query.children) };
-}
-
 /** Link para a pesquisa do trajeto exato (um sentido) no site da operadora. */
 export function transportLinks(opt: LinkInput, query: TripQuery): TransportLinks {
   const provider = normalizeText(opt.provider);
-  const { adults, children } = passengers(query);
+  const tb = classifyQueryTravelers(query);
   const loc = safeLang(query.lang);
   const explicitFrom = opt.from.match(/\(([A-Z]{3})\)/)?.[1] || null;
   const explicitTo = opt.to.match(/\(([A-Z]{3})\)/)?.[1] || null;
@@ -293,17 +290,19 @@ export function transportLinks(opt: LinkInput, query: TripQuery): TransportLinks
       const sitePath =
         loc === 'en' ? 'gb/en' : loc === 'es' ? 'es/es' : loc === 'fr' ? 'fr/fr' : loc === 'de' ? 'de/de' : 'pt/pt';
       const p = new URLSearchParams({
-        adults: String(adults),
-        teens: '0',
-        children: String(children),
-        infants: '0',
+        adults: String(tb.ryrAdults),
+        teens: String(tb.ryrTeens),
+        children: String(tb.ryrChildren),
+        infants: String(tb.ryrInfants),
         dateOut: opt.date,
         isConnectedFlight: 'false',
         isReturn: 'false',
         originIata: fromIata,
         destinationIata: toIata,
-        tpAdults: String(adults),
-        tpChildren: String(children),
+        tpAdults: String(tb.ryrAdults),
+        tpTeens: String(tb.ryrTeens),
+        tpChildren: String(tb.ryrChildren),
+        tpInfants: String(tb.ryrInfants),
         tpStartDate: opt.date,
         tpOriginIata: fromIata,
         tpDestinationIata: toIata,
@@ -316,14 +315,14 @@ export function transportLinks(opt: LinkInput, query: TripQuery): TransportLinks
     if (provider.includes('easyjet') && fromIata && toIata) {
       const ejLocale = loc === 'en' ? 'en' : loc === 'es' ? 'es' : loc === 'fr' ? 'fr' : loc === 'de' ? 'de' : 'pt';
       return {
-        bookingUrl: `https://www.easyjet.com/${ejLocale}/buy/flights?dep=${fromIata}&dest=${toIata}&dd=${opt.date}&ap=${adults}&cp=${children}&ip=0`,
+        bookingUrl: `https://www.easyjet.com/${ejLocale}/buy/flights?dep=${fromIata}&dest=${toIata}&dd=${opt.date}&ap=${tb.ejAdults}&cp=${tb.ejChildren}&ip=${tb.ejInfants}`,
         compareUrl: googleFlights,
       };
     }
     if (provider.includes('transavia') && fromIata && toIata) {
       const tvLocale = loc === 'en' ? 'en-EU' : loc === 'es' ? 'es-ES' : loc === 'fr' ? 'fr-FR' : loc === 'de' ? 'de-DE' : 'pt-PT';
       return {
-        bookingUrl: `https://www.transavia.com/${tvLocale}/book-a-flight/flights/search/?routeSelection.departureStation=${fromIata}&routeSelection.arrivalStation=${toIata}&dateSelection.outboundDate=${opt.date}&passengers.adultCount=${adults}&passengers.childCount=${children}&passengers.infantCount=0`,
+        bookingUrl: `https://www.transavia.com/${tvLocale}/book-a-flight/flights/search/?routeSelection.departureStation=${fromIata}&routeSelection.arrivalStation=${toIata}&dateSelection.outboundDate=${opt.date}&passengers.adultCount=${tb.tvAdults}&passengers.childCount=${tb.tvChildren}&passengers.infantCount=${tb.tvInfants}`,
         compareUrl: googleFlights,
       };
     }
@@ -344,8 +343,8 @@ export function transportLinks(opt: LinkInput, query: TripQuery): TransportLinks
     const p = new URLSearchParams({
       route: `${opt.from}-${opt.to}`,
       rideDate: `${d}.${m}.${y}`,
-      adult: String(adults),
-      children: String(children),
+      adult: String(tb.flixAdults),
+      children: String(tb.flixChildren),
     });
     return { bookingUrl: `https://shop.flixbus.pt/search?${p.toString()}` };
   }
@@ -377,16 +376,18 @@ export function lodgingLink(args: {
   query: TripQuery;
   searchByPrice?: boolean;
 }): string {
-  const { adults, children } = passengers(args.query);
-  const persons = adults + children;
+  const tb = classifyQueryTravelers(args.query);
   const p = new URLSearchParams({
     ss: args.searchByPrice ? args.city : `${args.name}, ${args.city}`,
     checkin: args.checkIn,
     checkout: args.checkOut,
-    group_adults: String(adults),
-    group_children: String(children),
-    no_rooms: String(Math.max(1, Math.ceil(persons / 2))),
+    group_adults: String(tb.rawAdults),
+    group_children: String(tb.childAges.length),
+    no_rooms: String(tb.rooms),
   });
+  for (const age of tb.childAges) {
+    p.append('age', String(age));
+  }
   if (args.searchByPrice) p.set('order', 'price');
   return `https://www.booking.com/searchresults.pt-pt.html?${p.toString()}`;
 }

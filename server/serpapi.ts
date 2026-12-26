@@ -7,6 +7,7 @@ import type {
   TripQuery,
 } from '../src/types/trip.js';
 import { addDays, diffDays, formatDatePt, todayStr } from '../src/utils/dates.js';
+import { classifyQueryTravelers, classifyTravelers } from '../src/utils/travelers.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
 import { buildGoogleHotelsUrl } from './googleHotels.js';
@@ -236,11 +237,15 @@ async function queryGoogleFlightsBackend(args: {
   returnDate?: string;
   adults: number;
   children: number;
+  infantsOnLap?: number;
+  infantsInSeat?: number;
   lang: string;
   departureToken?: string;
 }): Promise<SerpFlightOffer[]> {
   const adults = String(Math.max(1, args.adults));
   const childrenCount = Math.max(0, args.children);
+  const infantsLap = Math.max(0, args.infantsOnLap || 0);
+  const infantsSeat = Math.max(0, args.infantsInSeat || 0);
   const isRt = Boolean(args.returnDate);
 
   if (args.provider === 'searchapi') {
@@ -260,6 +265,8 @@ async function queryGoogleFlightsBackend(args: {
     });
     if (isRt && args.returnDate) params.set('return_date', args.returnDate);
     if (childrenCount > 0) params.set('children', String(childrenCount));
+    if (infantsLap > 0) params.set('infants_on_lap', String(infantsLap));
+    if (infantsSeat > 0) params.set('infants_in_seat', String(infantsSeat));
     if (args.departureToken) params.set('departure_token', args.departureToken);
 
     const res = await fetch(`https://www.searchapi.io/api/v1/search?${params.toString()}`, {
@@ -288,6 +295,8 @@ async function queryGoogleFlightsBackend(args: {
     });
     if (isRt && args.returnDate) params.set('returnDate', args.returnDate);
     if (childrenCount > 0) params.set('children', String(childrenCount));
+    if (infantsLap > 0) params.set('infantsOnLap', String(infantsLap));
+    if (infantsSeat > 0) params.set('infantsInSeat', String(infantsSeat));
     if (args.departureToken) params.set('departureToken', args.departureToken);
 
     const res = await fetch(`https://api.hasdata.com/scrape/google/flights?${params.toString()}`, {
@@ -322,6 +331,8 @@ async function queryGoogleFlightsBackend(args: {
     gl: 'pt',
     api_key: apiKey,
   });
+  if (infantsLap > 0) params.set('infants_on_lap', String(infantsLap));
+  if (infantsSeat > 0) params.set('infants_in_seat', String(infantsSeat));
   if (isRt && args.returnDate) params.set('return_date', args.returnDate);
   if (args.departureToken) params.set('departure_token', args.departureToken);
 
@@ -343,6 +354,8 @@ async function queryGoogleFlightsCascade(args: {
   returnDate?: string;
   adults: number;
   children: number;
+  infantsOnLap?: number;
+  infantsInSeat?: number;
   lang: string;
   departureToken?: string;
   preferredProvider?: GoogleFlightsProvider;
@@ -508,7 +521,8 @@ export async function fetchSerpApiOneWayFlights(args: {
   const arrIata = serpAirportCodeFromIata(args.destIataOverride || iataFor(args.toCity));
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
-  const cacheKey = `gflights:ow:v2|${depIata}|${arrIata}|${args.date}|${args.query.adults}|${args.query.children}`;
+  const tb = classifyQueryTravelers(args.query);
+  const cacheKey = `gflights:ow:v3|${depIata}|${arrIata}|${args.date}|${tb.rawAdults}|${tb.agesKey}`;
   const cached = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cached) {
     serpFlightCache.set(cacheKey, cached);
@@ -525,8 +539,10 @@ export async function fetchSerpApiOneWayFlights(args: {
       depIata,
       arrIata,
       outboundDate: args.date,
-      adults: args.query.adults,
-      children: args.query.children,
+      adults: tb.gfAdults,
+      children: tb.gfChildren,
+      infantsOnLap: tb.gfInfantsOnLap,
+      infantsInSeat: tb.gfInfantsInSeat,
       lang: safeLang(args.query.lang),
     });
 
@@ -574,7 +590,8 @@ export async function fetchSerpApiRoundTripFlights(
   const arrIata = serpAirportCodeFromIata(destIataOverride || iataFor(query.destination.trim()));
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
-  const cacheKey = `gflights:rt:v2|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${query.adults}|${query.children}`;
+  const tb = classifyQueryTravelers(query);
+  const cacheKey = `gflights:rt:v3|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${tb.rawAdults}|${tb.agesKey}`;
   const cachedRt = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cachedRt) {
     serpFlightCache.set(cacheKey, cachedRt);
@@ -589,8 +606,10 @@ export async function fetchSerpApiRoundTripFlights(
       arrIata,
       outboundDate,
       returnDate,
-      adults: query.adults,
-      children: query.children,
+      adults: tb.gfAdults,
+      children: tb.gfChildren,
+      infantsOnLap: tb.gfInfantsOnLap,
+      infantsInSeat: tb.gfInfantsInSeat,
       lang,
     });
 
@@ -656,8 +675,10 @@ export async function fetchSerpApiRoundTripFlights(
         arrIata,
         outboundDate,
         returnDate,
-        adults: query.adults,
-        children: query.children,
+        adults: tb.gfAdults,
+        children: tb.gfChildren,
+        infantsOnLap: tb.gfInfantsOnLap,
+        infantsInSeat: tb.gfInfantsInSeat,
         lang,
         departureToken: tokOffer.departure_token,
         preferredProvider: winningProvider,
@@ -769,8 +790,9 @@ export async function fetchSerpApiHotels(args: {
   const lang = safeLang(args.query.lang);
   const st = serverT(lang);
   const city = args.city.trim();
-  const childrenCount = Math.max(0, args.query.children);
-  const cacheKey = `serp:hotel:v2|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${args.query.adults}|${childrenCount}|${lang}`;
+  const tb = classifyQueryTravelers(args.query);
+  const childrenCount = tb.childAges.length;
+  const cacheKey = `serp:hotel:v3|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${tb.agesKey}|${lang}`;
   const cachedHotels =
     serpHotelCache.get(cacheKey) ||
     (await getCachedJson<{ options: LodgingOption[]; sources: SourceLink[] }>(cacheKey));
@@ -786,7 +808,7 @@ export async function fetchSerpApiHotels(args: {
       q: qText,
       check_in_date: args.checkIn,
       check_out_date: args.checkOut,
-      adults: String(Math.max(1, args.query.adults)),
+      adults: String(tb.rawAdults),
       sort_by: '3',
       currency: 'EUR',
       hl: lang,
@@ -795,7 +817,7 @@ export async function fetchSerpApiHotels(args: {
     });
     if (childrenCount > 0) {
       params.set('children', String(childrenCount));
-      params.set('children_ages', Array(childrenCount).fill('8').join(','));
+      params.set('children_ages', tb.childAges.join(','));
     }
     if (vacationRentals) params.set('vacation_rentals', 'true');
 
@@ -1167,6 +1189,7 @@ export async function fetchSerpApiTransit(args: {
   date: string;
   adults: number;
   children: number;
+  childAges?: number[];
   distanceKm: number | null;
   skipFlixBus?: boolean;
 }): Promise<SerpTransitResult> {
@@ -1178,7 +1201,9 @@ export async function fetchSerpApiTransit(args: {
     return { options: [], discoveredOperators: [] };
   }
 
-  const paxCount = Math.max(1, args.adults + args.children);
+  const tb = classifyTravelers(args.adults, args.children, args.childAges);
+  // Na CP, Rede Expressos e maioria dos comboios/autocarros europeus, crianças <4 anos viajam grátis
+  const paxCount = Math.max(1, tb.rawAdults + tb.childAges.filter((a) => a >= 4).length);
   const { unix, isReferenceFare } = pickTransitQueryUnix(args.date);
 
   // Para tarifas de referência (>12 dias), partilha cache de 7 dias na D1 por dia-da-semana e recalcula total para paxCount!

@@ -1,4 +1,5 @@
 import { addDays, diffDays } from '../src/utils/dates.js';
+import { classifyQueryTravelers } from '../src/utils/travelers.js';
 import type { AppLanguage, LodgingCityGroup, LodgingOption, SourceLink, TripQuery } from '../src/types/trip.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { geocodeCity, normalizeText, type GeoPlace } from './geo.js';
@@ -553,22 +554,24 @@ export function buildPlatformLinks(args: {
   const { city, checkIn, checkOut, query } = args;
   const lang = safeLang(query.lang);
   const st = serverT(lang);
-  const adults = Math.max(1, query.adults);
-  const children = Math.max(0, query.children);
-  const totalGuests = adults + children;
+  const tb = classifyQueryTravelers(query);
+  const adults = tb.rawAdults;
+  const children = tb.childAges.length;
+  const totalGuests = tb.totalGuests;
 
   const airbnbParams = new URLSearchParams({
     checkin: checkIn,
     checkout: checkOut,
-    adults: String(adults),
+    adults: String(tb.airbnbAdults),
   });
-  if (children > 0) airbnbParams.set('children', String(children));
+  if (tb.airbnbChildren > 0) airbnbParams.set('children', String(tb.airbnbChildren));
+  if (tb.airbnbInfants > 0) airbnbParams.set('infants', String(tb.airbnbInfants));
 
   const hostelParams = new URLSearchParams({
     q: city,
     dateFrom: checkIn,
     dateTo: checkOut,
-    guests: String(totalGuests),
+    guests: String(tb.bedGuests),
   });
 
   const vrboParams = new URLSearchParams({
@@ -578,7 +581,9 @@ export function buildPlatformLinks(args: {
     adults: String(adults),
     sort: 'PRICE_LOW_TO_HIGH',
   });
-  if (children > 0) vrboParams.set('children', String(children));
+  if (tb.childAges.length > 0) {
+    vrboParams.set('children', tb.childAges.map((a) => `1_${a}`).join(','));
+  }
 
   const airbnbDomain = lang === 'pt' ? 'airbnb.pt' : 'airbnb.com';
   const vrboLocale = lang === 'pt' ? 'pt-pt' : lang === 'es' ? 'es-es' : lang === 'fr' ? 'fr-fr' : lang === 'de' ? 'de-de' : 'en-gb';
@@ -625,10 +630,11 @@ export async function searchLiveCityLodging(args: {
   const lang = safeLang(query.lang);
   const st = serverT(lang);
   const city = args.city.trim();
-  const adults = Math.max(1, query.adults);
-  const children = Math.max(0, query.children);
-  const totalGuests = adults + children;
-  const rooms = Math.max(1, Math.ceil(totalGuests / 2));
+  const tb = classifyQueryTravelers(query);
+  const adults = tb.rawAdults;
+  const children = tb.childAges.length;
+  const totalGuests = tb.totalGuests;
+  const rooms = tb.rooms;
 
   const extraPlatforms = buildPlatformLinks({ city, checkIn, checkOut, query });
   const sources: SourceLink[] = [];
@@ -679,7 +685,7 @@ export async function searchLiveCityLodging(args: {
 
   let xoteloOptions: LodgingOption[] = [];
   if (locationKey) {
-    const xoteloCacheKey = `xotelo:v3|${locationKey}|${checkIn}|${checkOut}|${adults}|${rooms}|${lang}`;
+    const xoteloCacheKey = `xotelo:v4|${locationKey}|${checkIn}|${checkOut}|${tb.bedGuests}|${rooms}|${lang}`;
     const cachedXotelo =
       xoteloMemCache.get(xoteloCacheKey) || (await getCachedJson<LodgingOption[]>(xoteloCacheKey));
     if (cachedXotelo) {
@@ -792,7 +798,7 @@ export async function searchLiveCityLodging(args: {
                 chunks.map(async (ch) => {
                   const rateUrl =
                     `https://data.xotelo.com/api/rates?hotel_key=${encodeURIComponent(h.key)}` +
-                    `&chk_in=${ch.ci}&chk_out=${ch.co}&currency=EUR&adults=${adults}&rooms=${rooms}`;
+                    `&chk_in=${ch.ci}&chk_out=${ch.co}&currency=EUR&adults=${tb.bedGuests}&rooms=${rooms}`;
                   const rRes = await fetch(rateUrl, { headers: UA, signal: AbortSignal.timeout(5500) });
                   if (!rRes.ok) return null;
                   const rJson = (await rRes.json()) as { result?: { rates?: XoteloRate[] } };

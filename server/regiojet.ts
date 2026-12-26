@@ -1,4 +1,5 @@
 import type { SourceLink, TransportOption } from '../src/types/trip.js';
+import { classifyTravelers } from '../src/utils/travelers.js';
 import type { GeoPlace } from './geo.js';
 import { normalizeText } from './geo.js';
 
@@ -147,8 +148,10 @@ export async function fetchRegioJetLeg(args: {
   date: string;
   adults: number;
   children: number;
+  childAges?: number[];
 }): Promise<{ options: TransportOption[]; source?: SourceLink }> {
-  const paxCount = Math.max(1, args.adults + args.children);
+  const tb = classifyTravelers(args.adults, args.children, args.childAges);
+  const paxCount = Math.max(1, tb.rawAdults + tb.childAges.filter((a) => a >= 4).length);
   const params = new URLSearchParams({
     departureDate: args.date,
     fromLocationId: String(args.fromCity.id),

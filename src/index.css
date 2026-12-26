@@ -418,6 +418,94 @@ h1, h2, h3 {
   font-size: 0.95rem;
 }
 
+/* Child Ages Picker */
+.child-ages-box {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.child-ages-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.child-ages-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.child-ages-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 8px;
+}
+
+.child-age-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 8px;
+}
+
+.child-age-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.child-age-item-head label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.child-age-badge {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  line-height: 1.4;
+}
+
+.child-age-badge.band-infant {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.child-age-badge.band-child {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.child-age-badge.band-teen {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.child-age-select {
+  padding: 6px 8px;
+  font-size: 0.82rem;
+  border-radius: 8px;
+  min-height: 34px;
+}
+
+.child-ages-hint {
+  margin: 8px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
 /* Buttons & Bars */
 .btn {
   border: none;
@@ -3152,6 +3240,10 @@ h1, h2, h3 {
   .stepper-control button {
     width: 34px;
     height: 34px;
+  }
+
+  .child-ages-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   /* Barra de submit principal */
