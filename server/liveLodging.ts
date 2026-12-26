@@ -1,6 +1,7 @@
 import { addDays, diffDays } from '../src/utils/dates.js';
 import { classifyQueryTravelers } from '../src/utils/travelers.js';
 import type { AppLanguage, LodgingCityGroup, LodgingOption, SourceLink, TripQuery } from '../src/types/trip.js';
+import { apifyConfigured, fetchApifyGoogleHotels } from './apify.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { geocodeCity, normalizeText, type GeoPlace } from './geo.js';
 import {
@@ -673,6 +674,12 @@ export async function searchLiveCityLodging(args: {
       const sp = await fetchSerpApiHotels({ query, city, country, checkIn, checkOut, nights });
       bestOptions = [...bestOptions, ...sp.options];
       bestSources = [...bestSources, ...sp.sources];
+    }
+
+    if (bestOptions.length < 3 && apifyConfigured()) {
+      const ap = await fetchApifyGoogleHotels({ query, city, country, checkIn, checkOut, nights });
+      bestOptions = [...bestOptions, ...ap.options];
+      bestSources = [...bestSources, ...ap.sources];
     }
 
     return { options: bestOptions, sources: bestSources };

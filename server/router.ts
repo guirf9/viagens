@@ -39,6 +39,7 @@ import {
   type EmailSender,
 } from './mailer.js';
 import { dataForSeoConfigured, searchApiConfigured } from './googleHotels.js';
+import { apifyConfigured } from './apify.js';
 import { googleFlightsConfigured, serpApiConfigured } from './serpapi.js';
 import { travelpayoutsConfigured } from './travelpayouts.js';
 
@@ -146,8 +147,10 @@ export async function handleApiRequest(args: {
         domain: 'fairtryp.com',
         onlineSearch: true,
         serpApiEnabled: serpApiConfigured(),
+        apifyEnabled: apifyConfigured(),
         googleFlightsEnabled: googleFlightsConfigured(),
-        googleHotelsEnabled: dataForSeoConfigured() || searchApiConfigured() || serpApiConfigured(),
+        googleHotelsEnabled:
+          dataForSeoConfigured() || searchApiConfigured() || serpApiConfigured() || apifyConfigured(),
         travelpayoutsEnabled: travelpayoutsConfigured(),
         geminiEnabled: geminiConfigured(),
       },

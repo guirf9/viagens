@@ -8,6 +8,12 @@ import type {
 } from '../src/types/trip.js';
 import { addDays, diffDays, formatDatePt, todayStr } from '../src/utils/dates.js';
 import { classifyQueryTravelers, classifyTravelers, formatGroupCountPt } from '../src/utils/travelers.js';
+import {
+  apifyConfigured,
+  fetchApifyOneWayFlights,
+  fetchApifyRoundTripFlights,
+  isApifyInCooldown,
+} from './apify.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
 import { buildGoogleHotelsUrl } from './googleHotels.js';
@@ -30,7 +36,8 @@ export function googleFlightsConfigured(): boolean {
   return Boolean(
     getEnv('SEARCHAPI_KEY')?.trim() ||
       getEnv('HASDATA_KEY')?.trim() ||
-      getEnv('SERPAPI_KEY')?.trim()
+      getEnv('SERPAPI_KEY')?.trim() ||
+      apifyConfigured()
   );
 }
 
@@ -77,6 +84,9 @@ export async function hasHealthyDedicatedFlightProvider(): Promise<boolean> {
     return true;
   }
   if (getEnv('HASDATA_KEY')?.trim() && !(await isProviderInCooldown('hasdata'))) {
+    return true;
+  }
+  if (apifyConfigured() && !(await isApifyInCooldown())) {
     return true;
   }
   return false;
@@ -647,6 +657,17 @@ export async function fetchSerpApiOneWayFlights(args: {
     if (mapped.length > 0) {
       serpFlightCache.set(cacheKey, mapped);
       setCachedJson(cacheKey, mapped, SERP_FLIGHT_TTL);
+      return mapped;
+    }
+
+    // Fallback Apify ($5/mês grátis renováveis — Google Flights via lergassy~google-flights-scraper)
+    if (apifyConfigured()) {
+      const apifyOpts = await fetchApifyOneWayFlights(args);
+      if (apifyOpts.length > 0) {
+        serpFlightCache.set(cacheKey, apifyOpts);
+        setCachedJson(cacheKey, apifyOpts, SERP_FLIGHT_TTL);
+        return apifyOpts;
+      }
     }
     return mapped;
   } catch {
@@ -699,6 +720,24 @@ export async function fetchSerpApiRoundTripFlights(
     // Fallback: se round_trip não devolver tarifas (comum em rotas low-cost europeias como LIS↔ZAG),
     // consulta one-way independente na ida E na volta para capturar todas as low-cost e ligações de 1 escala!
     if (outOffers.length === 0) {
+      // Fallback 1: Apify Google Flights (ida+volta numa única chamada com $5/mês grátis renováveis!)
+      if (apifyConfigured()) {
+        const apifyRt = await fetchApifyRoundTripFlights(
+          query,
+          outboundDate,
+          returnDate,
+          originIataOverride,
+          destIataOverride
+        );
+        const apifyOut = apifyRt.filter((o) => o.direction === 'ida');
+        const apifyIn = apifyRt.filter((o) => o.direction === 'volta');
+        if (apifyOut.length > 0 && apifyIn.length > 0) {
+          serpFlightCache.set(cacheKey, apifyRt);
+          setCachedJson(cacheKey, apifyRt, SERP_FLIGHT_TTL);
+          return apifyRt;
+        }
+      }
+
       const [owOut, owIn] = await Promise.all([
         fetchSerpApiOneWayFlights({
           query,
@@ -864,6 +903,7 @@ export async function fetchSerpApiHotels(args: {
 }): Promise<{ options: LodgingOption[]; sources: SourceLink[] }> {
   const apiKey = getEnv('SERPAPI_KEY');
   if (!apiKey) return { options: [], sources: [] };
+  if (await isProviderInCooldown('serpapi')) return { options: [], sources: [] };
 
   const lang = safeLang(args.query.lang);
   const st = serverT(lang);
@@ -903,7 +943,10 @@ export async function fetchSerpApiHotels(args: {
     const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
       signal: AbortSignal.timeout(15000),
     });
-    if (res.status === 429) return { props: [], quotaError: true };
+    if (res.status === 429) {
+      markProviderCooldown('serpapi', 30 * 60);
+      return { props: [], quotaError: true };
+    }
     if (!res.ok) return { props: [], quotaError: false };
     const data = (await res.json()) as {
       error?: string;
@@ -911,6 +954,7 @@ export async function fetchSerpApiHotels(args: {
       ads?: SerpHotelProp[];
     };
     if (data.error && /run out of searches|quota|limit/i.test(data.error)) {
+      markProviderCooldown('serpapi', 30 * 60);
       return { props: [], quotaError: true };
     }
     return {
