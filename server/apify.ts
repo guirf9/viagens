@@ -505,7 +505,6 @@ export async function fetchApifyRoundTripFlights(
         origin: depIata,
         destination: arrIata,
         departureDate: outboundDate,
-        returnDate,
       },
       26
     ),
@@ -537,7 +536,7 @@ export async function fetchApifyRoundTripFlights(
         depIata,
         arrIata,
         query,
-        isRoundTripHalf: true,
+        isRoundTripHalf: false,
       })
     )
     .filter((x): x is TransportOption => x !== null)
