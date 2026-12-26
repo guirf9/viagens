@@ -41,6 +41,7 @@ function makeStop(city = '', nights = 3): TripStop {
 
 export function defaultQuery(lang: AppLanguage = 'pt'): TripQuery {
   const dep = addDays(todayStr(), 45);
+  const defaultMonth = upcomingMonths(lang)[1];
   return {
     tripType: 'roundtrip',
     origin: localizeCityName('Lisboa', lang),
@@ -49,7 +50,8 @@ export function defaultQuery(lang: AppLanguage = 'pt'): TripQuery {
     dateMode: 'specific',
     departureDate: dep,
     returnDate: addDays(dep, 4),
-    flexibleMonth: upcomingMonths(lang)[1],
+    flexibleMonth: defaultMonth,
+    flexibleReturnMonth: defaultMonth,
     flexibleNights: 4,
     stayNights: 3,
     adults: 2,
@@ -96,10 +98,21 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
   const tomorrow = addDays(todayStr(), 1);
   const set = (patch: Partial<TripQuery>) => onChange({ ...value, ...patch });
 
-  const monthOptions = upcomingMonths(lang);
+  const allMonthOptions = upcomingMonths(lang, 14);
+  const monthOptions = allMonthOptions.slice(0, 12);
   const effectiveFlexibleMonth = monthOptions.includes(value.flexibleMonth)
     ? value.flexibleMonth
     : monthOptions[1] || monthOptions[0];
+  const depMonthIdx = Math.max(0, allMonthOptions.indexOf(effectiveFlexibleMonth));
+  const returnMonthOptions = allMonthOptions.slice(depMonthIdx);
+  const effectiveReturnMonth =
+    value.flexibleReturnMonth && returnMonthOptions.includes(value.flexibleReturnMonth)
+      ? value.flexibleReturnMonth
+      : effectiveFlexibleMonth;
+  const isCrossMonthFlex =
+    value.dateMode === 'flexible' &&
+    value.tripType === 'roundtrip' &&
+    effectiveReturnMonth !== effectiveFlexibleMonth;
 
   const switchTripType = (tripType: TripType) => {
     if (tripType === value.tripType) return;
@@ -116,7 +129,7 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
       set({
         tripType: 'oneway',
         destination: firstStopCity,
-        stayNights: value.stayNights || 3,
+        stayNights: value.stayNights ?? 3,
       });
     } else {
       const firstStopCity = value.tripType === 'multicity' ? value.stops[0]?.city?.trim() || value.destination : value.destination;
@@ -133,7 +146,7 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
       return;
     }
     if (value.tripType === 'oneway') {
-      set({ departureDate: dep, returnDate: addDays(dep, Math.max(1, value.stayNights || 3)) });
+      set({ departureDate: dep, returnDate: addDays(dep, Math.max(0, value.stayNights ?? 3)) });
       return;
     }
     const currentSpan =
@@ -197,7 +210,8 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
   };
 
   const multicityTotalNights = value.stops.reduce((s, st) => s + Math.max(1, st.nights || 1), 0);
-  const onewayNights = Math.max(1, value.stayNights || 3);
+  const onewayNights = Math.max(0, value.stayNights ?? 3);
+  const flexNights = Math.max(0, Number.isFinite(value.flexibleNights) ? value.flexibleNights : 4);
   const nightsCount =
     value.tripType === 'multicity'
       ? multicityTotalNights
@@ -205,7 +219,11 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
         ? onewayNights
         : value.dateMode === 'specific' && value.departureDate && value.returnDate
           ? diffDays(value.departureDate, value.returnDate)
-          : value.flexibleNights;
+          : flexNights;
+  const isZeroNightsTrip =
+    value.tripType !== 'multicity' &&
+    ((value.tripType === 'oneway' && onewayNights === 0) ||
+      (value.tripType === 'roundtrip' && value.dateMode === 'flexible' && flexNights === 0));
 
   const estimatedReturnDate =
     value.tripType === 'multicity' && value.departureDate
@@ -245,8 +263,13 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
       className="card search-card"
       onSubmit={(e) => {
         e.preventDefault();
-        if (value.dateMode === 'flexible' && value.flexibleMonth !== effectiveFlexibleMonth) {
-          set({ flexibleMonth: effectiveFlexibleMonth });
+        if (value.dateMode === 'flexible') {
+          const patch: Partial<TripQuery> = {};
+          if (value.flexibleMonth !== effectiveFlexibleMonth) patch.flexibleMonth = effectiveFlexibleMonth;
+          if (value.tripType === 'roundtrip' && value.flexibleReturnMonth !== effectiveReturnMonth) {
+            patch.flexibleReturnMonth = effectiveReturnMonth;
+          }
+          if (Object.keys(patch).length > 0) set(patch);
         }
         onSubmit();
       }}
@@ -499,11 +522,15 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           <div className="section-header">
             <h2 className="section-title">
               <Calendar size={17} color="#d46528" /> {t.whenLabel}
-              {nightsCount > 0 && (
+              {isZeroNightsTrip ? (
+                <span className="pill pill-amber" style={{ marginLeft: '4px' }}>
+                  {t.zeroNightsBadge}
+                </span>
+              ) : nightsCount > 0 ? (
                 <span className="pill pill-green" style={{ marginLeft: '4px' }}>
                   {nightsCount} {nightsCount === 1 ? t.nightSingular : t.nightPlural}
                 </span>
-              )}
+              ) : null}
             </h2>
             <div className="segmented" role="tablist" aria-label="Date mode">
               <button
@@ -516,7 +543,13 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
               <button
                 type="button"
                 className={value.dateMode === 'flexible' ? 'active' : ''}
-                onClick={() => set({ dateMode: 'flexible', flexibleMonth: effectiveFlexibleMonth })}
+                onClick={() =>
+                  set({
+                    dateMode: 'flexible',
+                    flexibleMonth: effectiveFlexibleMonth,
+                    flexibleReturnMonth: effectiveReturnMonth,
+                  })
+                }
               >
                 {t.flexibleDates}
               </button>
@@ -557,12 +590,14 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                     id="stay-nights"
                     type="number"
                     className="input"
-                    min={1}
+                    min={0}
                     max={30}
                     value={onewayNights}
-                    onChange={(e) =>
-                      set({ stayNights: Math.max(1, Math.min(30, Number(e.target.value) || 1)) })
-                    }
+                    onChange={(e) => {
+                      const raw = e.target.value === '' ? 0 : Number(e.target.value);
+                      const next = Number.isFinite(raw) ? Math.max(0, Math.min(30, Math.round(raw))) : 0;
+                      set({ stayNights: next });
+                    }}
                   />
                 </div>
               ) : (
@@ -574,6 +609,73 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                   </div>
                 </div>
               )}
+            </div>
+          ) : value.tripType === 'roundtrip' ? (
+            <div className="field-row field-row-3">
+              <div className="field">
+                <label htmlFor="month">{t.depMonthLabel}</label>
+                <select
+                  id="month"
+                  className="select"
+                  value={effectiveFlexibleMonth}
+                  onChange={(e) => {
+                    const nextDep = e.target.value;
+                    const nextDepIdx = allMonthOptions.indexOf(nextDep);
+                    const curRetIdx = allMonthOptions.indexOf(effectiveReturnMonth);
+                    const nextRet = curRetIdx < nextDepIdx ? nextDep : effectiveReturnMonth;
+                    set({ flexibleMonth: nextDep, flexibleReturnMonth: nextRet });
+                  }}
+                >
+                  {monthOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="ret-month">{t.retMonthLabel}</label>
+                <select
+                  id="ret-month"
+                  className="select"
+                  value={effectiveReturnMonth}
+                  onChange={(e) => {
+                    const nextRet = e.target.value;
+                    const patch: Partial<TripQuery> = { flexibleReturnMonth: nextRet };
+                    if (nextRet !== effectiveFlexibleMonth && flexNights === 0) {
+                      patch.flexibleNights = 1;
+                    }
+                    set(patch);
+                  }}
+                >
+                  {returnMonthOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="nights">{t.nightsCountLabel}</label>
+                <input
+                  id="nights"
+                  type="number"
+                  className="input"
+                  min={0}
+                  max={60}
+                  value={flexNights}
+                  onChange={(e) => {
+                    const raw = e.target.value === '' ? 0 : Number(e.target.value);
+                    const nextN = Number.isFinite(raw) ? Math.max(0, Math.min(60, Math.round(raw))) : 0;
+                    const patch: Partial<TripQuery> = { flexibleNights: nextN };
+                    // 0 noites implica bate-volta no mesmo dia (mesmo mês de ida e volta)
+                    if (nextN === 0 && effectiveReturnMonth !== effectiveFlexibleMonth) {
+                      patch.flexibleReturnMonth = effectiveFlexibleMonth;
+                    }
+                    set(patch);
+                  }}
+                />
+              </div>
             </div>
           ) : (
             <div className="field-row">
@@ -592,34 +694,21 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                   ))}
                 </select>
               </div>
-              {value.tripType === 'roundtrip' ? (
-                <div className="field">
-                  <label htmlFor="nights">{t.nightsCountLabel}</label>
-                  <input
-                    id="nights"
-                    type="number"
-                    className="input"
-                    min={1}
-                    max={30}
-                    value={value.flexibleNights}
-                    onChange={(e) =>
-                      set({ flexibleNights: Math.max(1, Math.min(30, Number(e.target.value) || 1)) })
-                    }
-                  />
-                </div>
-              ) : value.tripType === 'oneway' ? (
+              {value.tripType === 'oneway' ? (
                 <div className="field">
                   <label htmlFor="stay-nights-flex">{t.stayNightsOneway}</label>
                   <input
                     id="stay-nights-flex"
                     type="number"
                     className="input"
-                    min={1}
+                    min={0}
                     max={30}
                     value={onewayNights}
-                    onChange={(e) =>
-                      set({ stayNights: Math.max(1, Math.min(30, Number(e.target.value) || 1)) })
-                    }
+                    onChange={(e) => {
+                      const raw = e.target.value === '' ? 0 : Number(e.target.value);
+                      const next = Number.isFinite(raw) ? Math.max(0, Math.min(30, Math.round(raw))) : 0;
+                      set({ stayNights: next });
+                    }}
                   />
                 </div>
               ) : (
@@ -633,8 +722,16 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
             </div>
           )}
 
-          {value.tripType === 'oneway' && <p className="hint-text">{t.stayNightsHint}</p>}
-          {value.dateMode === 'flexible' && <p className="hint-text">{t.flexibleHint}</p>}
+          {isZeroNightsTrip && <p className="hint-text" style={{ color: '#9c6b19', fontWeight: 600 }}>{t.zeroNightsHint}</p>}
+          {isCrossMonthFlex && (
+            <p className="hint-text" style={{ color: '#1c5d99', fontWeight: 600 }}>
+              {fmtTemplate(t.crossMonthHint, { dep: effectiveFlexibleMonth, ret: effectiveReturnMonth })}
+            </p>
+          )}
+          {value.tripType === 'oneway' && !isZeroNightsTrip && <p className="hint-text">{t.stayNightsHint}</p>}
+          {value.dateMode === 'flexible' && !isZeroNightsTrip && !isCrossMonthFlex && (
+            <p className="hint-text">{t.flexibleHint}</p>
+          )}
         </section>
       </div>
 

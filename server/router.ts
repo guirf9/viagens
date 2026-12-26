@@ -68,13 +68,14 @@ function validQuery(q: unknown): q is TripQuery {
   }
 
   if (t.dateMode === 'specific') {
-    return isDateStr(t.departureDate) && isDateStr(t.returnDate) && diffDays(t.departureDate, t.returnDate) >= 1;
+    return isDateStr(t.departureDate) && isDateStr(t.returnDate) && diffDays(t.departureDate, t.returnDate) >= 0;
   }
   if (t.dateMode === 'flexible') {
     return (
       Boolean(t.flexibleMonth) &&
+      (t.flexibleReturnMonth == null || typeof t.flexibleReturnMonth === 'string') &&
       Number.isInteger(t.flexibleNights) &&
-      t.flexibleNights >= 1 &&
+      t.flexibleNights >= 0 &&
       t.flexibleNights <= 60
     );
   }
@@ -486,7 +487,7 @@ export async function handleApiRequest(args: {
 
   if (method === 'POST' && pathname === '/api/guide') {
     const b = body as GuideRequest;
-    if (!validLodgingReq(b) || !Array.isArray(b.selectedLodgings) || b.selectedLodgings.length === 0) {
+    if (!validLodgingReq(b) || !Array.isArray(b.selectedLodgings)) {
       return { status: 400, body: { error: 'Faltam transportes ou alojamentos escolhidos.' } };
     }
     try {

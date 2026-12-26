@@ -685,7 +685,7 @@ export async function searchLiveCityLodging(args: {
 
   let xoteloOptions: LodgingOption[] = [];
   if (locationKey) {
-    const xoteloCacheKey = `xotelo:v4|${locationKey}|${checkIn}|${checkOut}|${tb.bedGuests}|${rooms}|${lang}`;
+    const xoteloCacheKey = `xotelo:v5|${locationKey}|${checkIn}|${checkOut}|${tb.bedGuests}|inf${tb.infants}|${rooms}|${lang}`;
     const cachedXotelo =
       xoteloMemCache.get(xoteloCacheKey) || (await getCachedJson<LodgingOption[]>(xoteloCacheKey));
     if (cachedXotelo) {
@@ -846,10 +846,14 @@ export async function searchLiveCityLodging(args: {
                 .map((r) => `${r.name}: ${Math.round(r.rate * rooms)}€${st.perNightShort}`)
                 .join(' · ');
 
+              const infantCribBit =
+                tb.infants > 0
+                  ? ` + ${tb.infants} ${tb.infants === 1 ? 'bebé' : 'bebés'} (<2 anos, berço habitualmente grátis)`
+                  : '';
               const roomBreakdown =
                 rooms > 1
-                  ? `${roomNightRate}€${st.perRoomShort} × ${rooms} ${st.roomWord(rooms)} = ${groupPricePerNight}€${st.perNightShort} (${totalGuests} ${st.guestWord(totalGuests)})`
-                  : `${groupPricePerNight}€${st.perNightShort} (1 ${st.roomWord(1)} · ${totalGuests} ${st.guestWord(totalGuests)})`;
+                  ? `${roomNightRate}€${st.perRoomShort} × ${rooms} ${st.roomWord(rooms)} = ${groupPricePerNight}€${st.perNightShort} (${tb.bedGuests} ${st.guestWord(tb.bedGuests)}${infantCribBit})`
+                  : `${groupPricePerNight}€${st.perNightShort} (1 ${st.roomWord(1)} · ${tb.bedGuests} ${st.guestWord(tb.bedGuests)}${infantCribBit})`;
 
               const longStayNote = chunks.length > 1 ? st.longStayNote(nights, chunks.length) : '';
               const reviewsNote = h.review_summary?.count

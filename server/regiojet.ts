@@ -151,7 +151,8 @@ export async function fetchRegioJetLeg(args: {
   childAges?: number[];
 }): Promise<{ options: TransportOption[]; source?: SourceLink }> {
   const tb = classifyTravelers(args.adults, args.children, args.childAges);
-  const paxCount = Math.max(1, tb.rawAdults + tb.childAges.filter((a) => a >= 4).length);
+  const paxCount = tb.transitPaidPax;
+  const freeKidsBit = tb.transitFreeKids > 0 ? ` + ${tb.transitFreeKids} grátis (<4 anos)` : '';
   const params = new URLSearchParams({
     departureDate: args.date,
     fromLocationId: String(args.fromCity.id),
@@ -232,9 +233,9 @@ export async function fetchRegioJetLeg(args: {
         durationLabel: formatDurationMinutes(r.departureTime!, r.arrivalTime!),
         stopsLabel: transfers === 0 ? 'Direto' : `${transfers} transbordo${transfers > 1 ? 's' : ''}`,
         priceTotal: total,
-        pricePerPerson: perPerson,
+        pricePerPerson: tb.infants > 0 ? undefined : perPerson,
         approximate: false,
-        notes: `Tarifa real RegioJet (${perPerson.toFixed(2)}€/pessoa × ${paxCount} = ${total.toFixed(2)}€) · ${r.freeSeatsCount} lugares livres.`,
+        notes: `Tarifa real RegioJet (${perPerson.toFixed(2)}€/lugar × ${paxCount}${freeKidsBit} = ${total.toFixed(2)}€) · ${r.freeSeatsCount} lugares livres.`,
         bookingUrl,
       };
     });

@@ -62,7 +62,7 @@ import type {
   TripGuide,
   TripQuery,
 } from './types/trip';
-import { addDays } from './utils/dates';
+import { addDays, diffDays } from './utils/dates';
 import { localizeCityName, localizeDynamicText } from './utils/localizeDynamic';
 import { parseSharedTripFromUrl } from './utils/shareTrip';
 
@@ -425,10 +425,12 @@ export function App() {
       return;
     }
     if (step <= 1) return;
-    if (window.history.state?.step === step && window.history.state?.prev === step - 1) {
+    // Se estamos no Passo 4 (Guia) e o passo de alojamento (Passo 3) foi saltado (0 noites), volta direto ao Passo 2
+    const targetBack = step === 4 && !lodging ? 2 : step - 1;
+    if (window.history.state?.step === step && window.history.state?.prev === targetBack) {
       window.history.back();
     } else {
-      goTo(step - 1);
+      goTo(targetBack);
     }
   };
 
@@ -513,10 +515,14 @@ export function App() {
   const handleSelectLeg = (legIndex: number, opt: TransportOption) => {
     setSelectedTransports((prev) => {
       const next = { ...prev, [legIndex]: opt };
+      const isCrossMonth = Boolean(
+        query.flexibleReturnMonth && query.flexibleReturnMonth !== query.flexibleMonth
+      );
       if (
         transport &&
         query.tripType === 'roundtrip' &&
         query.dateMode === 'flexible' &&
+        !isCrossMonth &&
         legIndex === 0 &&
         prev[1] &&
         prev[1].date !== addDays(opt.date, transport.nights)
@@ -612,10 +618,34 @@ export function App() {
     }
   };
 
+  const isZeroNightSkipLodging = (chosenTransports: TransportOption[]): boolean => {
+    if (query.tripType === 'multicity') return false;
+    if (query.tripType === 'oneway') {
+      return (query.stayNights ?? 3) === 0;
+    }
+    if (query.dateMode === 'flexible' && query.flexibleNights === 0) {
+      return true;
+    }
+    if (transport && transport.nights === 0) {
+      return true;
+    }
+    if (chosenTransports.length >= 2) {
+      return diffDays(chosenTransports[0].arriveDate, chosenTransports[1].date) === 0;
+    }
+    return false;
+  };
+
   const handleSearchLodging = async () => {
     const chosen = orderedSelectedTransports();
     const minLegs = query.tripType === 'oneway' ? 1 : 2;
     if (chosen.length < minLegs) return;
+
+    // Com 0 noites (bate-volta ou apenas ida sem hotel), salta o passo de alojamento diretamente para o guia PDF!
+    if (isZeroNightSkipLodging(chosen)) {
+      await handleCreateGuide(lang, true);
+      return;
+    }
+
     const key = `${chosen.map((c) => c.id).join('|')}||${lang}`;
     if (lodging && lodgingKey === key) {
       goTo(3);
@@ -638,14 +668,19 @@ export function App() {
     }
   };
 
-  const handleCreateGuide = async (overrideLang?: AppLanguage) => {
+  const handleCreateGuide = async (overrideLang?: AppLanguage, skipLodgingFlag = false) => {
     const chosenTransports = orderedSelectedTransports();
-    const chosenLodgings = orderedSelectedLodgings();
+    const withoutLodging = skipLodgingFlag || (!lodging && isZeroNightSkipLodging(chosenTransports));
+    const chosenLodgings = withoutLodging ? [] : orderedSelectedLodgings();
     const minLegs = query.tripType === 'oneway' ? 1 : 2;
-    if (chosenTransports.length < minLegs || chosenLodgings.length === 0) return;
+    if (chosenTransports.length < minLegs) return;
+    if (!withoutLodging && chosenLodgings.length === 0) return;
 
     const targetLang = overrideLang || lang;
-    const key = `${lodgingKey}||${chosenLodgings.map((l) => l.id).join('|')}||${targetLang}`;
+    const baseKey = withoutLodging
+      ? `nolodg||${chosenTransports.map((c) => c.id).join('|')}`
+      : `${lodgingKey}||${chosenLodgings.map((l) => l.id).join('|')}`;
+    const key = `${baseKey}||${targetLang}`;
     if (guide && guideKey === key) {
       goTo(4);
       return;
@@ -653,6 +688,11 @@ export function App() {
     setError(null);
     setLoading('guide');
     try {
+      if (withoutLodging) {
+        setLodging(null);
+        setLodgingKey('');
+        setSelectedLodgings({});
+      }
       const result = await createGuide({
         query: { ...query, lang: targetLang },
         selectedTransports: chosenTransports,
@@ -959,7 +999,12 @@ export function App() {
           />
         ) : (
           <>
-            <Stepper current={step} maxReached={maxReached} onGo={(n) => goTo(n)} />
+            <Stepper
+              current={step}
+              maxReached={maxReached}
+              skippedSteps={isZeroNightSkipLodging(orderedSelectedTransports()) || (step === 4 && !lodging) ? [3] : []}
+              onGo={(n) => goTo(n)}
+            />
 
             {error && (
               <div className="error-box" role="alert">
@@ -1199,6 +1244,7 @@ export function App() {
                     query={query}
                     result={transport}
                     selectedByLeg={selectedTransports}
+                    skipLodging={isZeroNightSkipLodging(orderedSelectedTransports())}
                     onSelectLeg={handleSelectLeg}
                     onSelectAll={setSelectedTransports}
                     onBack={goBack}
@@ -1227,6 +1273,7 @@ export function App() {
                     isSavedFavorite={savedGuideKeys.has(guideKey)}
                     savingFavorite={savingFavorite}
                     isLoggedIn={Boolean(user)}
+                    skippedLodging={!lodging}
                     onSaveFavorite={handleSaveFavoriteClick}
                     onOpenProfile={openProfile}
                     onBack={goBack}

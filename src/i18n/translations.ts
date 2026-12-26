@@ -91,7 +91,12 @@ export interface Translations {
   stayNightsOneway: string;
   stayNightsHint: string;
   monthLabel: string;
+  depMonthLabel: string;
+  retMonthLabel: string;
   nightsCountLabel: string;
+  zeroNightsBadge: string;
+  zeroNightsHint: string;
+  crossMonthHint: string;
   totalNightsLabel: string;
   distributedAcross: string;
   flexibleHint: string;
@@ -137,6 +142,11 @@ export interface Translations {
   chooseStagesToContinue: string;
   chooseOutboundToContinue: string;
   searchLodgingBtn: string;
+  skipLodgingGuideBtn: string;
+  infantShortSingular: string;
+  infantShortPlural: string;
+  seatShortSingular: string;
+  seatShortPlural: string;
 
   // LodgingStep & Map
   lodgingIn: string;
@@ -423,9 +433,14 @@ const pt: Translations = {
   returnDate: 'Regresso',
   calculatedReturn: 'Regresso calculado',
   stayNightsOneway: 'Noites de alojamento no destino',
-  stayNightsHint: 'Usado no passo seguinte para encontrar os 6 alojamentos mais baratos e gerar o guia PDF.',
+  stayNightsHint: 'Use 0 noites se não precisar de alojamento (passa diretamente para o guia PDF).',
   monthLabel: 'Mês',
+  depMonthLabel: 'Mês de ida',
+  retMonthLabel: 'Mês de volta',
   nightsCountLabel: 'Número de noites',
+  zeroNightsBadge: '0 noites · sem alojamento',
+  zeroNightsHint: 'Com 0 noites (bate-volta / sem hotel), o passo de alojamento é saltado automaticamente para o guia em PDF.',
+  crossMonthHint: 'Ida em {dep} e volta em {ret}: calculamos automaticamente as datas mais baratas entre os dois meses.',
   totalNightsLabel: 'Total de noites',
   distributedAcross: 'noites distribuídas por',
   flexibleHint:
@@ -475,6 +490,11 @@ const pt: Translations = {
   chooseStagesToContinue: 'Escolhidas {done} de {total} etapas para continuar',
   chooseOutboundToContinue: 'Escolha um transporte de ida para continuar',
   searchLodgingBtn: 'Procurar alojamento',
+  skipLodgingGuideBtn: 'Gerar guia PDF (sem alojamento)',
+  infantShortSingular: 'bebé',
+  infantShortPlural: 'bebés',
+  seatShortSingular: 'lugar',
+  seatShortPlural: 'lugares',
 
   lodgingIn: 'Alojamento em {city}',
   lodgingInCities: 'Alojamento nas {n} cidades',
@@ -758,9 +778,14 @@ const en: Translations = {
   returnDate: 'Return date',
   calculatedReturn: 'Calculated return',
   stayNightsOneway: 'Accommodation nights at destination',
-  stayNightsHint: 'Used in the next step to find the 6 cheapest stays and generate your PDF guide.',
+  stayNightsHint: 'Set 0 nights if you do not need accommodation (skips straight to the PDF guide).',
   monthLabel: 'Month',
+  depMonthLabel: 'Departure month',
+  retMonthLabel: 'Return month',
   nightsCountLabel: 'Number of nights',
+  zeroNightsBadge: '0 nights · no stay',
+  zeroNightsHint: 'With 0 nights (day trip / no hotel), the accommodation step is skipped straight to your PDF guide.',
+  crossMonthHint: 'Outbound in {dep} and return in {ret}: we automatically calculate the cheapest dates across both months.',
   totalNightsLabel: 'Total nights',
   distributedAcross: 'nights across',
   flexibleHint: 'The agent automatically checks operators in that month and sorts results from cheapest to highest.',
@@ -805,6 +830,11 @@ const en: Translations = {
   chooseStagesToContinue: 'Selected {done} of {total} legs to continue',
   chooseOutboundToContinue: 'Pick a transport option to continue',
   searchLodgingBtn: 'Find accommodation',
+  skipLodgingGuideBtn: 'Generate PDF guide (no stay)',
+  infantShortSingular: 'infant',
+  infantShortPlural: 'infants',
+  seatShortSingular: 'seat',
+  seatShortPlural: 'seats',
 
   lodgingIn: 'Accommodation in {city}',
   lodgingInCities: 'Accommodation in {n} cities',
@@ -1078,9 +1108,14 @@ const es: Translations = {
   returnDate: 'Regreso',
   calculatedReturn: 'Regreso calculado',
   stayNightsOneway: 'Noches de alojamiento en destino',
-  stayNightsHint: 'Se usa en el siguiente paso para buscar los 6 alojamientos más baratos y crear la guía PDF.',
+  stayNightsHint: 'Pon 0 noches si no necesitas alojamiento (salta directamente a la guía PDF).',
   monthLabel: 'Mes',
+  depMonthLabel: 'Mes de ida',
+  retMonthLabel: 'Mes de vuelta',
   nightsCountLabel: 'Número de noches',
+  zeroNightsBadge: '0 noches · sin alojamiento',
+  zeroNightsHint: 'Con 0 noches (ida y vuelta en el día / sin hotel), se salta el paso de alojamiento hacia la guía PDF.',
+  crossMonthHint: 'Ida en {dep} y vuelta en {ret}: calculamos automáticamente las fechas más baratas entre ambos meses.',
   totalNightsLabel: 'Total de noches',
   distributedAcross: 'noches distribuidas en',
   flexibleHint: 'El agente compara días en ese mes y ordena del más barato al más caro.',
@@ -1124,6 +1159,11 @@ const es: Translations = {
   chooseStagesToContinue: 'Elegidos {done} de {total} tramos para continuar',
   chooseOutboundToContinue: 'Elige un transporte para continuar',
   searchLodgingBtn: 'Buscar alojamiento',
+  skipLodgingGuideBtn: 'Generar guía PDF (sin alojamiento)',
+  infantShortSingular: 'bebé',
+  infantShortPlural: 'bebés',
+  seatShortSingular: 'plaza',
+  seatShortPlural: 'plazas',
   lodgingIn: 'Alojamiento en {city}',
   lodgingInCities: 'Alojamiento en {n} ciudades',
   lodgingMultiSub: 'Elige 1 alojamiento por ciudad. Abajo puedes explorar el mapa y hacer clic en cualquier pin.',
@@ -1391,9 +1431,14 @@ const fr: Translations = {
   returnDate: 'Retour',
   calculatedReturn: 'Retour calculé',
   stayNightsOneway: 'Nuits d’hébergement à destination',
-  stayNightsHint: 'Utilisé à l’étape suivante pour trouver les 6 hébergements les moins chers et créer le guide PDF.',
+  stayNightsHint: 'Mettez 0 nuit si vous n’avez pas besoin d’hôtel (passe directement au guide PDF).',
   monthLabel: 'Mois',
+  depMonthLabel: 'Mois d’aller',
+  retMonthLabel: 'Mois de retour',
   nightsCountLabel: 'Nombre de nuits',
+  zeroNightsBadge: '0 nuit · sans hébergement',
+  zeroNightsHint: 'Avec 0 nuit (aller-retour journée / sans hôtel), l’étape hébergement est sautée directement vers le guide PDF.',
+  crossMonthHint: 'Aller en {dep} et retour en {ret} : nous calculons les dates les moins chères entre les deux mois.',
   totalNightsLabel: 'Total de nuits',
   distributedAcross: 'nuits réparties sur',
   flexibleHint: 'L’agent compare les jours disponibles dans ce mois et trie du moins cher au plus cher.',
@@ -1437,6 +1482,11 @@ const fr: Translations = {
   chooseStagesToContinue: '{done} sur {total} étapes choisies pour continuer',
   chooseOutboundToContinue: 'Choisissez un transport pour continuer',
   searchLodgingBtn: 'Trouver un hébergement',
+  skipLodgingGuideBtn: 'Générer le guide PDF (sans hôtel)',
+  infantShortSingular: 'bébé',
+  infantShortPlural: 'bébés',
+  seatShortSingular: 'place',
+  seatShortPlural: 'places',
   lodgingIn: 'Hébergement à {city}',
   lodgingInCities: 'Hébergement dans {n} villes',
   lodgingMultiSub: 'Choisissez 1 hébergement par ville. Explorez la carte ci-dessous et cliquez sur un prix.',
@@ -1704,9 +1754,14 @@ const de: Translations = {
   returnDate: 'Rückreise',
   calculatedReturn: 'Berechnete Rückreise',
   stayNightsOneway: 'Übernachtungen am Zielort',
-  stayNightsHint: 'Wird im nächsten Schritt für die 6 günstigsten Unterkünfte und den PDF-Guide genutzt.',
+  stayNightsHint: 'Wähle 0 Nächte, wenn du keine Unterkunft brauchst (springt direkt zum PDF-Guide).',
   monthLabel: 'Monat',
+  depMonthLabel: 'Hinreisemonat',
+  retMonthLabel: 'Rückreisemonat',
   nightsCountLabel: 'Anzahl Nächte',
+  zeroNightsBadge: '0 Nächte · ohne Unterkunft',
+  zeroNightsHint: 'Bei 0 Nächten (Tagesausflug / ohne Hotel) wird der Unterkunftsschritt direkt zum PDF-Guide übersprungen.',
+  crossMonthHint: 'Hinfahrt im {dep} und Rückfahrt im {ret}: Wir berechnen automatisch die günstigsten Daten beider Monate.',
   totalNightsLabel: 'Nächte gesamt',
   distributedAcross: 'Nächte verteilt auf',
   flexibleHint: 'Der Agent prüft verfügbare Tage in diesem Monat und sortiert vom günstigsten Preis an.',
@@ -1750,6 +1805,11 @@ const de: Translations = {
   chooseStagesToContinue: '{done} von {total} Strecken gewählt',
   chooseOutboundToContinue: 'Wähle eine Verbindung, um fortzufahren',
   searchLodgingBtn: 'Unterkunft suchen',
+  skipLodgingGuideBtn: 'PDF-Guide erstellen (ohne Unterkunft)',
+  infantShortSingular: 'Baby',
+  infantShortPlural: 'Babys',
+  seatShortSingular: 'Sitz',
+  seatShortPlural: 'Sitze',
   lodgingIn: 'Unterkünfte in {city}',
   lodgingInCities: 'Unterkünfte in {n} Städten',
   lodgingMultiSub: 'Wähle 1 Unterkunft pro Stadt. Unten kannst du die Karte nutzen und Preis-Pins anklicken.',

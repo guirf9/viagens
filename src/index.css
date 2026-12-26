@@ -3618,3 +3618,30 @@ h1, h2, h3 {
     grid-template-columns: 1fr;
   }
 }
+
+/* Linha de 3 campos (Mês de ida + Mês de volta + N.º de noites em Datas flexíveis) */
+.field-row.field-row-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 780px) {
+  .field-row.field-row-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Passo saltado no Stepper (ex.: Passo 3 Alojamento quando 0 noites) */
+.step.skipped button {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.step.skipped .step-dot {
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+  border-color: var(--border);
+}
+
+.step.skipped .step-label {
+  text-decoration: line-through;
+}

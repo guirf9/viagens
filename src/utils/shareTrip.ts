@@ -39,10 +39,17 @@ export function buildShareUrl(query: TripQuery, lang?: AppLanguage, forceProdOri
   if (query.dateMode === 'flexible') {
     params.set('dm', 'flex');
     if (query.flexibleMonth) params.set('month', query.flexibleMonth);
+    if (
+      query.tripType === 'roundtrip' &&
+      query.flexibleReturnMonth &&
+      query.flexibleReturnMonth !== query.flexibleMonth
+    ) {
+      params.set('retMonth', query.flexibleReturnMonth);
+    }
     if (query.tripType === 'roundtrip') {
-      params.set('nights', String(Math.max(1, query.flexibleNights || 4)));
+      params.set('nights', String(Math.max(0, Number.isFinite(query.flexibleNights) ? query.flexibleNights : 4)));
     } else if (query.tripType === 'oneway') {
-      params.set('nights', String(Math.max(1, query.stayNights || 3)));
+      params.set('nights', String(Math.max(0, query.stayNights ?? 3)));
     }
   } else {
     if (query.departureDate && ISO_DATE_RE.test(query.departureDate)) {
@@ -51,7 +58,7 @@ export function buildShareUrl(query: TripQuery, lang?: AppLanguage, forceProdOri
     if (query.tripType === 'roundtrip' && query.returnDate && ISO_DATE_RE.test(query.returnDate)) {
       params.set('ret', query.returnDate);
     } else if (query.tripType === 'oneway') {
-      params.set('nights', String(Math.max(1, query.stayNights || 3)));
+      params.set('nights', String(Math.max(0, query.stayNights ?? 3)));
     }
   }
 
@@ -122,8 +129,9 @@ export function parseSharedTripFromUrl(
   const dm = params.get('dm') === 'flex' ? 'flexible' : 'specific';
   const rawDep = params.get('dep')?.trim();
   const rawRet = params.get('ret')?.trim();
-  const rawNights = Number(params.get('nights'));
-  const validNights = Number.isFinite(rawNights) && rawNights >= 1 && rawNights <= 30 ? Math.round(rawNights) : null;
+  const rawNightsParam = params.get('nights');
+  const rawNights = rawNightsParam != null ? Number(rawNightsParam) : NaN;
+  const validNights = Number.isFinite(rawNights) && rawNights >= 0 && rawNights <= 60 ? Math.round(rawNights) : null;
 
   let departureDate = fallback.departureDate;
   let returnDate = fallback.returnDate;
@@ -169,8 +177,9 @@ export function parseSharedTripFromUrl(
     departureDate,
     returnDate,
     flexibleMonth: params.get('month')?.trim() || fallback.flexibleMonth,
-    flexibleNights: tripType === 'roundtrip' && validNights ? validNights : fallback.flexibleNights,
-    stayNights: tripType === 'oneway' && validNights ? validNights : fallback.stayNights,
+    flexibleReturnMonth: params.get('retMonth')?.trim() || params.get('month')?.trim() || fallback.flexibleReturnMonth,
+    flexibleNights: tripType === 'roundtrip' && validNights !== null ? validNights : fallback.flexibleNights,
+    stayNights: tripType === 'oneway' && validNights !== null ? validNights : fallback.stayNights,
     adults,
     children,
     childAges,

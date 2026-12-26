@@ -192,6 +192,11 @@ function mapGoogleHotelProperties(args: {
       lang: args.lang,
     });
 
+    const infantCribNote =
+      tb.infants > 0
+        ? ` + ${tb.infants} ${tb.infants === 1 ? 'bebé' : 'bebés'} (<2 anos, berço habitualmente grátis).`
+        : '';
+
     return {
       id: `${args.sourcePrefix}-${args.city}-${idx}`,
       city: args.city,
@@ -214,8 +219,8 @@ function mapGoogleHotelProperties(args: {
       directHotelUrl: p.link || undefined,
       googleHotelsUrl,
       notes: compared
-        ? `${st.confirmedAvailable} (Google Hotels). ${st.comparedPrefix}: ${compared}.`
-        : st.confirmedVia(`${bestSource} / Google Hotels`),
+        ? `${st.confirmedAvailable} (Google Hotels). ${st.comparedPrefix}: ${compared}.${infantCribNote}`
+        : `${st.confirmedVia(`${bestSource} / Google Hotels`)}${infantCribNote}`,
       bookingUrl: otaList[0]?.link || bookingSearchUrl,
     };
   });
@@ -240,8 +245,9 @@ export async function fetchSearchApiGoogleHotels(args: {
   const st = serverT(lang);
   const city = args.city.trim();
   const tb = classifyQueryTravelers(args.query);
+  const hotelAges = tb.hotelChildrenAges; // apenas crianças >= 2 anos (bebés <2 dormem em berço; Google Hotels rejeita idade 0 com HTTP 400!)
   const childrenCount = tb.childAges.length;
-  const cacheKey = `ghotels:searchapi:v3|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${tb.agesKey}|${lang}`;
+  const cacheKey = `ghotels:searchapi:v4|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
 
   const cached =
     googleHotelsMemCache.get(cacheKey) ||
@@ -264,9 +270,9 @@ export async function fetchSearchApiGoogleHotels(args: {
       hl: lang,
       api_key: apiKey,
     });
-    if (childrenCount > 0) {
-      params.set('children', String(childrenCount));
-      params.set('children_ages', tb.childAges.join(','));
+    if (hotelAges.length > 0) {
+      params.set('children', String(hotelAges.length));
+      params.set('children_ages', hotelAges.join(','));
     }
     if (vacationRentals) params.set('vacation_rentals', 'true');
 
@@ -369,9 +375,10 @@ export async function fetchDataForSeoGoogleHotels(args: {
   const st = serverT(lang);
   const city = args.city.trim();
   const tb = classifyQueryTravelers(args.query);
+  const hotelAges = tb.hotelChildrenAges;
   const childrenCount = tb.childAges.length;
   const rooms = tb.rooms;
-  const cacheKey = `ghotels:dfs:v2|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${tb.agesKey}|${lang}`;
+  const cacheKey = `ghotels:dfs:v3|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
 
   const cached =
     googleHotelsMemCache.get(cacheKey) ||
@@ -397,8 +404,8 @@ export async function fetchDataForSeoGoogleHotels(args: {
   } else {
     taskBody.location_code = 2620; // Portugal (global Google Hotels query with city in keyword)
   }
-  if (childrenCount > 0) {
-    taskBody.children = tb.childAges;
+  if (hotelAges.length > 0) {
+    taskBody.children = hotelAges;
   }
 
   try {

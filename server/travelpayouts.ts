@@ -363,7 +363,7 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
 
   const marker = getEnv('AFFILIATE_TRAVELPAYOUTS_MARKER')?.trim() || '828453';
   const tb = classifyQueryTravelers(args.query);
-  const paxCount = tb.totalGuests;
+  const seatedPax = tb.seatedPax;
   const maxTransfers = args.isIntercontinental ? 2 : 1;
   const maxDurMin = args.isIntercontinental ? 36 * 60 : 16 * 60;
 
@@ -386,8 +386,9 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
     const arr = addMinutesToIso(it.departure_at!, durMin);
     const unitFare = Math.round(it.price! * 100) / 100;
     const isRyrGroup = RYANAIR_GROUP_CODES.has((it.airline || '').toUpperCase());
-    const total = computeAirlineUnitGroupPrice(unitFare, tb, isRyrGroup, (it.transfers ?? 0) + 1);
-    const perPerson = Math.round((total / paxCount) * 100) / 100;
+    const segCount = (it.transfers ?? 0) + 1;
+    const total = computeAirlineUnitGroupPrice(unitFare, tb, isRyrGroup, segCount);
+    const perPerson = tb.infants > 0 ? undefined : Math.round((total / seatedPax) * 100) / 100;
     const name = airlineName(it.airline);
     const flightNum = it.flight_number ? `${it.airline || ''}${it.flight_number}`.trim() : '';
     const transfers = it.transfers ?? 0;
@@ -406,6 +407,14 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
       marker,
     });
 
+    const infantEst = isRyrGroup
+      ? `${tb.ryrInfants} ${tb.ryrInfants === 1 ? 'bebé ao colo' : 'bebés ao colo'} × ${(25 * segCount).toFixed(2)}€ (taxa fixa Ryanair)`
+      : `${tb.infants} ${tb.infants === 1 ? 'bebé ao colo' : 'bebés ao colo'} (~10% = ${(Math.round(unitFare * 0.1 * 100) / 100 * tb.infants).toFixed(2)}€)`;
+    const notes =
+      tb.infants > 0
+        ? `Tarifa real ${name}: ${seatedPax} ${seatedPax === 1 ? 'lugar' : 'lugares'} × ${unitFare.toFixed(2)}€ + ${infantEst} = ${total.toFixed(2)}€ total.`
+        : `Tarifa real ${name}: ${unitFare.toFixed(2)}€/pessoa × ${seatedPax} ${seatedPax === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€ total.`;
+
     return {
       id: `tp-${args.legIndex}-${dep.date}-${idx}-${it.airline || 'xx'}`,
       legIndex: args.legIndex,
@@ -423,7 +432,7 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
       priceTotal: total,
       pricePerPerson: perPerson,
       approximate: false,
-      notes: `Tarifa real ${name}: ${perPerson.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€ total.`,
+      notes,
       bookingUrl,
       compareUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(
         `Flights from ${origCode} to ${destCode} on ${dep.date} one way`
@@ -487,7 +496,7 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
 
   const marker = getEnv('AFFILIATE_TRAVELPAYOUTS_MARKER')?.trim() || '828453';
   const tb = classifyQueryTravelers(args.query);
-  const paxCount = tb.totalGuests;
+  const seatedPax = tb.seatedPax;
   const maxTransfers = args.isIntercontinental ? 2 : 1;
   const maxDurMin = args.isIntercontinental ? 36 * 60 : 16 * 60;
 
@@ -515,10 +524,15 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
     const isRyrGroup = RYANAIR_GROUP_CODES.has((it.airline || '').toUpperCase());
     const rtSegments = (it.transfers ?? 0) + (it.return_transfers ?? 0) + 2;
     const rtTotal = computeAirlineUnitGroupPrice(rtUnit, tb, isRyrGroup, rtSegments);
-    const rtPerPax = Math.round((rtTotal / paxCount) * 100) / 100;
+    const rtPerPax = Math.round((rtTotal / seatedPax) * 100) / 100;
     const outTotal = Math.round((rtTotal / 2) * 100) / 100;
     const inTotal = Math.round((rtTotal - outTotal) * 100) / 100;
-    const halfPerPax = Math.round((outTotal / paxCount) * 100) / 100;
+    const halfPerPax = tb.infants > 0 ? undefined : Math.round((outTotal / seatedPax) * 100) / 100;
+    const inHalfPerPax = tb.infants > 0 ? undefined : Math.round((inTotal / seatedPax) * 100) / 100;
+    const rtNote =
+      tb.infants > 0
+        ? `Tarifa real ida+volta (${rtTotal.toFixed(2)}€ total para ${seatedPax} ${seatedPax === 1 ? 'lugar' : 'lugares'} + ${tb.infants} ${tb.infants === 1 ? 'bebé ao colo' : 'bebés ao colo'} — metade contabilizada neste sentido).`
+        : `Tarifa real ida+volta (${rtTotal.toFixed(2)}€ total / ${rtPerPax.toFixed(2)}€/pessoa para ${seatedPax} ${seatedPax === 1 ? 'pessoa' : 'pessoas'} — metade contabilizada neste sentido).`;
     const name = airlineName(it.airline);
     const flightNum = it.flight_number ? `${it.airline || ''}${it.flight_number}`.trim() : '';
     const origCode = it.origin_airport || orig;
@@ -578,7 +592,7 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
         priceTotal: outTotal,
         pricePerPerson: halfPerPax,
         approximate: false,
-        notes: `Tarifa real ida+volta (${rtTotal.toFixed(2)}€ total / ${rtPerPax.toFixed(2)}€/pessoa para ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} — metade contabilizada neste sentido).`,
+        notes: rtNote,
         bookingUrl: outBookingUrl,
         compareUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(
           `Flights from ${origCode} to ${destCode} on ${depOut.date} through ${depIn.date}`
@@ -599,9 +613,9 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
         durationLabel: formatDur(durBack),
         stopsLabel: trIn === 0 ? 'Direto' : `${trIn} ${trIn === 1 ? 'escala' : 'escalas'}`,
         priceTotal: inTotal,
-        pricePerPerson: Math.round((inTotal / paxCount) * 100) / 100,
+        pricePerPerson: inHalfPerPax,
         approximate: false,
-        notes: `Tarifa real ida+volta (${rtTotal.toFixed(2)}€ total / ${rtPerPax.toFixed(2)}€/pessoa para ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} — metade contabilizada neste sentido).`,
+        notes: rtNote,
         bookingUrl: inBookingUrl,
         compareUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(
           `Flights from ${origCode} to ${destCode} on ${depOut.date} through ${depIn.date}`

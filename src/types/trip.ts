@@ -19,6 +19,8 @@ export interface TripQuery {
   departureDate: string;
   returnDate: string;
   flexibleMonth: string;
+  /** Mês de volta opcional em viagens de ida e volta com datas flexíveis (por omissão igual a flexibleMonth) */
+  flexibleReturnMonth?: string;
   flexibleNights: number;
   /** Noites de alojamento pretendidas no destino em viagens apenas de ida */
   stayNights?: number;

@@ -48,11 +48,12 @@ export const LoadingPanel: React.FC<{ title: string; detail: string }> = ({ titl
   </div>
 );
 
-export const Stepper: React.FC<{ current: number; maxReached: number; onGo: (step: number) => void }> = ({
-  current,
-  maxReached,
-  onGo,
-}) => {
+export const Stepper: React.FC<{
+  current: number;
+  maxReached: number;
+  skippedSteps?: number[];
+  onGo: (step: number) => void;
+}> = ({ current, maxReached, skippedSteps = [], onGo }) => {
   const { t } = useI18n();
   const steps = [t.stepTrip, t.stepTransport, t.stepLodging, t.stepGuide];
 
@@ -60,11 +61,12 @@ export const Stepper: React.FC<{ current: number; maxReached: number; onGo: (ste
     <ol className="stepper-bar">
       {steps.map((label, i) => {
         const n = i + 1;
-        const state = n === current ? 'current' : n <= maxReached ? 'done' : 'todo';
+        const isSkipped = skippedSteps.includes(n);
+        const state = isSkipped ? 'skipped' : n === current ? 'current' : n <= maxReached ? 'done' : 'todo';
         return (
           <li key={label} className={`step ${state}`}>
-            <button type="button" disabled={n > maxReached || n === current} onClick={() => onGo(n)}>
-              <span className="step-dot">{n}</span>
+            <button type="button" disabled={isSkipped || n > maxReached || n === current} onClick={() => onGo(n)}>
+              <span className="step-dot">{isSkipped ? '–' : n}</span>
               <span className="step-label">{label}</span>
             </button>
           </li>

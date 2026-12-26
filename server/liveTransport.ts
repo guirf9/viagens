@@ -15,12 +15,14 @@ import {
   resolveFlexibleMonthBounds,
   spreadDatesInMonth,
   todayStr,
+  toMinutes,
 } from '../src/utils/dates.js';
 import { localizeDynamicText } from '../src/utils/localizeDynamic.js';
 import {
   classifyQueryTravelers,
   classifyTravelers,
   computeRyanairGroupPrice,
+  formatGroupCountPt,
 } from '../src/utils/travelers.js';
 import { geocodeCity, haversineKm, normalizeText, type GeoPlace } from './geo.js';
 import { googleHl, safeLang, serverT } from './i18n.js';
@@ -287,7 +289,7 @@ async function fetchFlixLeg(args: {
   const [y, m, d] = args.date.split('-');
   const loc = safeLang(args.lang);
   const tb = classifyTravelers(args.adults, args.children, args.childAges);
-  const paxCount = tb.totalGuests;
+  const paidPax = tb.flixPaidPax;
   const productsObj: Record<string, number> = { adult: tb.flixAdults };
   if (tb.flixChildren > 0) productsObj.children = tb.flixChildren;
 
@@ -314,7 +316,7 @@ async function fetchFlixLeg(args: {
         if (r.status !== 'available') return false;
         const price = r.price?.total_with_platform_fee ?? r.price?.total ?? 0;
         if (price <= 0) return false;
-        if (typeof r.available?.seats === 'number' && r.available.seats < paxCount) return false;
+        if (typeof r.available?.seats === 'number' && r.available.seats < paidPax) return false;
         return true;
       })
       .sort(
@@ -341,11 +343,15 @@ async function fetchFlixLeg(args: {
       const ticketOnlyTotal = Math.round((r.price?.total || 0) * 100) / 100;
       const totalWithFee = Math.round((r.price?.total_with_platform_fee ?? ticketOnlyTotal) * 100) / 100;
       const fee = Math.round((totalWithFee - ticketOnlyTotal) * 100) / 100;
-      const perPersonTicket = Math.round((r.price?.average ?? ticketOnlyTotal / paxCount) * 100) / 100;
-      const perPersonFinal = Math.round((totalWithFee / paxCount) * 100) / 100;
+      const perPersonTicket = Math.round((r.price?.average ?? ticketOnlyTotal / paidPax) * 100) / 100;
+      const perPersonFinal = tb.flixInfants > 0 ? undefined : Math.round((totalWithFee / paidPax) * 100) / 100;
       const seatsNote =
         typeof r.available?.seats === 'number' ? ` · ${r.available.seats} lugares livres` : '';
       const feeText = fee > 0 ? ` + ${fee.toFixed(2)}€ taxa FlixBus` : '';
+      const flixNotes =
+        tb.flixInfants > 0
+          ? `Bilhete: ${perPersonTicket.toFixed(2)}€/lugar × ${paidPax} + ${tb.flixInfants} ${tb.flixInfants === 1 ? 'bebé ao colo' : 'bebés ao colo'} grátis (<2 anos) = ${ticketOnlyTotal.toFixed(2)}€${feeText} (total final ${totalWithFee.toFixed(2)}€)${seatsNote}.`
+          : `Bilhete: ${perPersonTicket.toFixed(2)}€/pessoa × ${paidPax} ${paidPax === 1 ? 'pessoa' : 'pessoas'} = ${ticketOnlyTotal.toFixed(2)}€${feeText} (total final ${totalWithFee.toFixed(2)}€)${seatsNote}.`;
 
       const legsCount = r.legs?.length || 1;
       const transfers = Math.max(0, legsCount - 1);
@@ -374,7 +380,7 @@ async function fetchFlixLeg(args: {
         priceTotal: totalWithFee,
         pricePerPerson: perPersonFinal,
         approximate: false,
-        notes: `Bilhete: ${perPersonTicket.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${ticketOnlyTotal.toFixed(2)}€${feeText} (total final ${totalWithFee.toFixed(2)}€)${seatsNote}.`,
+        notes: flixNotes,
         bookingUrl,
       };
     });
@@ -406,17 +412,21 @@ async function fetchRyanairLeg(args: {
   childAges?: number[];
   maxResults?: number;
   nearbyHubNote?: string;
+  timeFrom?: string;
+  timeTo?: string;
   lang?: AppLanguage;
 }): Promise<TransportOption[]> {
   const loc = safeLang(args.lang);
   const fetchRange = async (fromD: string, toD: string) => {
-    const url =
+    let url =
       `https://www.ryanair.com/api/farfnd/v4/oneWayFares` +
       `?departureAirportIataCode=${args.originIata}` +
       `&arrivalAirportIataCode=${args.destIata}` +
       `&outboundDepartureDateFrom=${fromD}` +
       `&outboundDepartureDateTo=${toD}` +
       `&currency=EUR&market=${ryanairMarket(loc)}`;
+    if (args.timeFrom) url += `&outboundDepartureTimeFrom=${encodeURIComponent(args.timeFrom)}`;
+    if (args.timeTo) url += `&outboundDepartureTimeTo=${encodeURIComponent(args.timeTo)}`;
     const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(9000) });
     if (!res.ok) return [];
     const data = (await res.json()) as { fares?: RyanairFare[] };
@@ -432,7 +442,7 @@ async function fetchRyanairLeg(args: {
     let rawFares = await fetchRange(args.dateFrom, args.dateTo);
     let nearbyDateNote = '';
 
-    if (rawFares.length === 0 && args.dateFrom === args.dateTo) {
+    if (rawFares.length === 0 && args.dateFrom === args.dateTo && !args.timeFrom && !args.timeTo) {
       const tomorrow = addDays(todayStr(), 1);
       const wideFrom = addDays(args.dateFrom, -3) < tomorrow ? tomorrow : addDays(args.dateFrom, -3);
       const wideTo = addDays(args.dateTo, 3);
@@ -447,7 +457,7 @@ async function fetchRyanairLeg(args: {
       .slice(0, args.maxResults ?? 6);
 
     const tb = classifyTravelers(args.adults, args.children, args.childAges);
-    const paxCount = tb.totalGuests;
+    const seatedPax = tb.ryrSeatedPax;
 
     return fares.map((f, idx) => {
       const dep = parseIsoLocal(f.departureDate!);
@@ -459,11 +469,11 @@ async function fetchRyanairLeg(args: {
       const min = diffMin % 60;
       const unitSeatFare = Math.round(f.price!.value * 100) / 100;
       const total = computeRyanairGroupPrice(unitSeatFare, tb, 1);
-      const perPerson = Math.round((total / paxCount) * 100) / 100;
+      const perPerson = tb.ryrInfants > 0 ? undefined : Math.round((total / seatedPax) * 100) / 100;
       const infantNote =
         tb.ryrInfants > 0
-          ? ` (${tb.ryrSeatedPax} lugar${tb.ryrSeatedPax === 1 ? '' : 'es'} × ${unitSeatFare.toFixed(2)}€ + ${tb.ryrInfants} bebé × 25.00€ = ${total.toFixed(2)}€ total)`
-          : `: ${unitSeatFare.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€ total`;
+          ? ` (${seatedPax} ${seatedPax === 1 ? 'lugar' : 'lugares'} × ${unitSeatFare.toFixed(2)}€ + ${tb.ryrInfants} ${tb.ryrInfants === 1 ? 'bebé ao colo' : 'bebés ao colo'} × 25.00€ taxa fixa Ryanair = ${total.toFixed(2)}€ total)`
+          : `: ${unitSeatFare.toFixed(2)}€/pessoa × ${seatedPax} ${seatedPax === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€ total`;
 
       return {
         id: `ryr-${args.legIndex}-${dep.date}-${idx}`,
@@ -556,7 +566,7 @@ async function fetchRyanairMonthFares(args: {
     );
 
     const tb = classifyTravelers(args.adults, args.children, args.childAges);
-    const paxCount = tb.totalGuests;
+    const seatedPax = tb.ryrSeatedPax;
     return fares.map((f) => {
       const dep = parseIsoLocal(f.departureDate);
       const arr = parseIsoLocal(f.arrivalDate);
@@ -567,7 +577,11 @@ async function fetchRyanairMonthFares(args: {
       const min = diffMin % 60;
       const unitSeatFare = Math.round(f.price!.value! * 100) / 100;
       const total = computeRyanairGroupPrice(unitSeatFare, tb, 1);
-      const perPerson = Math.round((total / paxCount) * 100) / 100;
+      const perPerson = tb.ryrInfants > 0 ? undefined : Math.round((total / seatedPax) * 100) / 100;
+      const monthNote =
+        tb.ryrInfants > 0
+          ? `Tarifa real Ryanair: ${seatedPax} ${seatedPax === 1 ? 'lugar' : 'lugares'} × ${unitSeatFare.toFixed(2)}€ + ${tb.ryrInfants} ${tb.ryrInfants === 1 ? 'bebé ao colo' : 'bebés ao colo'} × 25.00€ (taxa fixa Ryanair) = ${total.toFixed(2)}€ total (mala de cabine pequena incluída).`
+          : `Tarifa real Ryanair: ${unitSeatFare.toFixed(2)}€/pessoa × ${seatedPax} ${seatedPax === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€ total (mala de cabine pequena incluída).`;
 
       return {
         id: `ryr-m-${args.legIndex}-${dep.date}-${orig}-${dest}`,
@@ -586,7 +600,7 @@ async function fetchRyanairMonthFares(args: {
         priceTotal: total,
         pricePerPerson: perPerson,
         approximate: false,
-        notes: `${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}Tarifa real Ryanair: ${unitSeatFare.toFixed(2)}€/lugar${tb.ryrInfants > 0 ? ` + ${tb.ryrInfants} bebé × 25.00€` : ''} = ${total.toFixed(2)}€ total (mala de cabine pequena incluída).`,
+        notes: `${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}${monthNote}`,
         bookingUrl: buildRyanairBookingUrl({
           originIata: orig,
           destIata: dest,
@@ -871,10 +885,10 @@ async function fetchRyanairConnectingLeg(args: {
           const p2Unit = Math.round(f2.price!.value * 100) / 100;
           const p1Total = computeRyanairGroupPrice(p1Unit, tb, 1);
           const p2Total = computeRyanairGroupPrice(p2Unit, tb, 1);
-          const p1PerPax = Math.round((p1Total / paxCount) * 100) / 100;
-          const p2PerPax = Math.round((p2Total / paxCount) * 100) / 100;
+          const p1PerPax = Math.round((p1Total / tb.ryrSeatedPax) * 100) / 100;
+          const p2PerPax = Math.round((p2Total / tb.ryrSeatedPax) * 100) / 100;
           const combinedTotal = Math.round((p1Total + p2Total) * 100) / 100;
-          const combinedPerPax = Math.round((combinedTotal / paxCount) * 100) / 100;
+          const combinedPerPax = tb.ryrInfants > 0 ? undefined : Math.round((combinedTotal / tb.ryrSeatedPax) * 100) / 100;
 
           const url1 = buildRyanairBookingUrl({
             originIata: origCode,
@@ -947,7 +961,10 @@ async function fetchRyanairConnectingLeg(args: {
               priceTotal: combinedTotal,
               pricePerPerson: combinedPerPax,
               approximate: false,
-              notes: `${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}Combinação self-transfer de 2 voos Ryanair (${p1PerPax.toFixed(2)}€ + ${p2PerPax.toFixed(2)}€ = ${combinedPerPax.toFixed(2)}€/pessoa × ${paxCount} = ${combinedTotal.toFixed(2)}€). Reserve os 2 bilhetes separados nos links abaixo.`,
+              notes:
+                tb.ryrInfants > 0
+                  ? `${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}Combinação self-transfer de 2 voos Ryanair para ${formatGroupCountPt(tb)} (${p1Total.toFixed(2)}€ + ${p2Total.toFixed(2)}€ = ${combinedTotal.toFixed(2)}€ total, inclui taxa fixa bebé Ryanair 25€/voo). Reserve os 2 bilhetes separados nos links abaixo.`
+                  : `${args.nearbyHubNote ? `${args.nearbyHubNote} ` : ''}Combinação self-transfer de 2 voos Ryanair (${p1Unit.toFixed(2)}€ + ${p2Unit.toFixed(2)}€ = ${(p1Unit + p2Unit).toFixed(2)}€/pessoa × ${tb.ryrSeatedPax} = ${combinedTotal.toFixed(2)}€). Reserve os 2 bilhetes separados nos links abaixo.`,
               bookingUrl: url1,
               compareUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(
                 `Flights from ${origCode} to ${destCode} on ${dep1.date} one way`
@@ -1100,11 +1117,11 @@ async function fetchCrossLowCostConnectingLeg(args: {
         const tb = classifyQueryTravelers(args.query);
         const p1Unit = Math.round(f1.price!.value * 100) / 100;
         const p1Total = computeRyanairGroupPrice(p1Unit, tb, 1);
-        const p1PerPax = Math.round((p1Total / paxCount) * 100) / 100;
+        const p1PerPax = Math.round((p1Total / tb.seatedPax) * 100) / 100;
         const p2Total = best2.priceTotal;
-        const p2PerPax = best2.pricePerPerson ?? Math.round((p2Total / paxCount) * 100) / 100;
+        const p2PerPax = best2.pricePerPerson ?? Math.round((p2Total / tb.seatedPax) * 100) / 100;
         const combinedTotal = Math.round((p1Total + p2Total) * 100) / 100;
-        const combinedPerPax = Math.round((combinedTotal / paxCount) * 100) / 100;
+        const combinedPerPax = tb.infants > 0 ? undefined : Math.round((combinedTotal / tb.seatedPax) * 100) / 100;
 
         const cleanProvider2 = best2.provider.replace(/\s*\([^)]*\)/g, '').trim();
         const flightNum2 = best2.provider.match(/\(([^)]+)\)/)?.[1];
@@ -1163,7 +1180,10 @@ async function fetchCrossLowCostConnectingLeg(args: {
           priceTotal: combinedTotal,
           pricePerPerson: combinedPerPax,
           approximate: false,
-          notes: `Combinação self-transfer multi-companhia (Ryanair ${p1PerPax.toFixed(2)}€ + ${cleanProvider2} ${p2PerPax.toFixed(2)}€ = ${combinedPerPax.toFixed(2)}€/pessoa × ${paxCount} = ${combinedTotal.toFixed(2)}€). Reserve os 2 bilhetes separados nos links abaixo.`,
+          notes:
+            tb.infants > 0
+              ? `Combinação self-transfer multi-companhia para ${formatGroupCountPt(tb)} (Ryanair ${p1Total.toFixed(2)}€ + ${cleanProvider2} ${p2Total.toFixed(2)}€ = ${combinedTotal.toFixed(2)}€ total). Reserve os 2 bilhetes separados nos links abaixo.`
+              : `Combinação self-transfer multi-companhia (Ryanair ${p1PerPax.toFixed(2)}€ + ${cleanProvider2} ${p2PerPax.toFixed(2)}€ = ${(combinedPerPax ?? combinedTotal).toFixed(2)}€/pessoa × ${tb.seatedPax} = ${combinedTotal.toFixed(2)}€). Reserve os 2 bilhetes separados nos links abaixo.`,
           bookingUrl: url1,
           compareUrl: best2.compareUrl,
           segments: [seg1, seg2],
@@ -1282,15 +1302,31 @@ function cleanProviderShort(provider: string): string {
   return provider.replace(/\s*\([^)]*\)/g, '').trim() || provider;
 }
 
+function isValidReturnLegPair(
+  outOpt: TransportOption,
+  inOpt: TransportOption,
+  allowSameDay: boolean,
+  minSameDayMinutes = 60
+): boolean {
+  const days = diffDays(outOpt.arriveDate, inOpt.date);
+  if (days >= 1) return true;
+  if (allowSameDay && days === 0 && outOpt.arriveDate === outOpt.date) {
+    return toMinutes(inOpt.departTime) >= toMinutes(outOpt.arriveTime) + minSameDayMinutes;
+  }
+  return false;
+}
+
 /**
- * Calcula, para TODAS as datas do mês com ida + volta válidas separadas exatamente por `nights` noites,
+ * Calcula, para TODAS as datas válidas (mesmo mês ou mês de ida → mês de volta, incluindo 0 noites no mesmo dia),
  * a combinação de transporte mais barata (ordenado por preço total crescente) e garante diversidade de meios.
  */
 function computeFlexibleRoundTripWindows(
   options: TransportOption[],
   nights: number,
-  paxCount: number,
-  allowedStartSet?: Set<string>
+  seatedPax: number,
+  allowedStartSet?: Set<string>,
+  allowedReturnSet?: Set<string>,
+  isCrossMonth = false
 ): FlexibleDateWindow[] {
   const outByDate = new Map<string, TransportOption[]>();
   const inByDate = new Map<string, TransportOption[]>();
@@ -1303,6 +1339,7 @@ function computeFlexibleRoundTripWindows(
       arr.push(o);
       outByDate.set(o.date, arr);
     } else if (o.direction === 'volta') {
+      if (allowedReturnSet && !allowedReturnSet.has(o.date)) continue;
       const arr = inByDate.get(o.date) || [];
       arr.push(o);
       inByDate.set(o.date, arr);
@@ -1310,49 +1347,89 @@ function computeFlexibleRoundTripWindows(
   }
 
   const allWindows: FlexibleDateWindow[] = [];
-  for (const [dep, outs] of outByDate.entries()) {
-    const ret = addDays(dep, nights);
+  const allowSameDay = nights === 0;
+
+  const evaluateDatePair = (dep: string, ret: string, pairNights: number) => {
+    const outs = outByDate.get(dep);
     const ins = inByDate.get(ret);
-    if (!ins || ins.length === 0) continue;
+    if (!outs || outs.length === 0 || !ins || ins.length === 0) return;
 
     const sortedOuts = [...outs].sort((a, b) => a.priceTotal - b.priceTotal);
     const sortedIns = [...ins].sort((a, b) => a.priceTotal - b.priceTotal);
 
-    let bestOut: TransportOption | null = null;
-    let bestIn: TransportOption | null = null;
-    let bestTotal = Infinity;
-    const modesSet = new Set<TransportMode>();
+    const tryMinGap = (minSameDayMin: number) => {
+      let bestOut: TransportOption | null = null;
+      let bestIn: TransportOption | null = null;
+      let bestTotal = Infinity;
+      const modesSet = new Set<TransportMode>();
 
-    for (const o of sortedOuts) {
-      for (const i of sortedIns) {
-        if (diffDays(o.arriveDate, i.date) < 1) continue;
-        if (o.mode === i.mode) modesSet.add(o.mode);
-        const sum = Math.round((o.priceTotal + i.priceTotal) * 100) / 100;
-        if (sum < bestTotal) {
-          bestTotal = sum;
-          bestOut = o;
-          bestIn = i;
+      for (const o of sortedOuts) {
+        for (const i of sortedIns) {
+          if (!isValidReturnLegPair(o, i, allowSameDay, minSameDayMin)) continue;
+          if (o.mode === i.mode) modesSet.add(o.mode);
+          const sum = Math.round((o.priceTotal + i.priceTotal) * 100) / 100;
+          if (sum < bestTotal) {
+            bestTotal = sum;
+            bestOut = o;
+            bestIn = i;
+          }
         }
       }
+      return { bestOut, bestIn, bestTotal, modesSet };
+    };
+
+    // Em 0 noites (bate-volta no mesmo dia), prefere margem confortável (>= 3h no destino), com fallback >= 1h
+    let best = allowSameDay ? tryMinGap(180) : tryMinGap(60);
+    if (allowSameDay && (!best.bestOut || !best.bestIn)) {
+      best = tryMinGap(60);
     }
+    if (!best.bestOut || !best.bestIn || !Number.isFinite(best.bestTotal)) return;
 
-    if (!bestOut || !bestIn || !Number.isFinite(bestTotal)) continue;
-    modesSet.add(bestOut.mode);
-    modesSet.add(bestIn.mode);
-
-    const pOut = cleanProviderShort(bestOut.provider);
-    const pIn = cleanProviderShort(bestIn.provider);
+    best.modesSet.add(best.bestOut.mode);
+    best.modesSet.add(best.bestIn.mode);
+    const pOut = cleanProviderShort(best.bestOut.provider);
+    const pIn = cleanProviderShort(best.bestIn.provider);
     allWindows.push({
       departureDate: dep,
       returnDate: ret,
-      nights,
-      minTotalPrice: bestTotal,
-      minPricePerPerson: Math.round((bestTotal / Math.max(1, paxCount)) * 100) / 100,
-      cheapestMode: bestOut.mode,
+      nights: pairNights,
+      minTotalPrice: best.bestTotal,
+      minPricePerPerson: Math.round((best.bestTotal / Math.max(1, seatedPax)) * 100) / 100,
+      cheapestMode: best.bestOut.mode,
       cheapestProvider: pOut === pIn ? pOut : `${pOut} + ${pIn}`,
-      modesAvailable: Array.from(modesSet),
-      bestOptionIds: { 0: bestOut.id, 1: bestIn.id },
+      modesAvailable: Array.from(best.modesSet),
+      bestOptionIds: { 0: best.bestOut.id, 1: best.bestIn.id },
     });
+  };
+
+  // 1) Primeiro procura pares que cumprem exatamente as N noites (mesmo mês ou atravessando mês de ida -> mês de volta)
+  for (const dep of outByDate.keys()) {
+    const ret = addDays(dep, nights);
+    if (allowedReturnSet && !allowedReturnSet.has(ret)) continue;
+    evaluateDatePair(dep, ret, nights);
+  }
+
+  // 2) Se escolheu mês de volta diferente do mês de ida e nenhuma janela exata de N noites consegue ligar ambos os meses
+  //    (ex.: ida em Fevereiro e volta em Abril, ou sem voo exato na fronteira), emparelha os dias mais baratos de ida × volta!
+  if (isCrossMonth && allWindows.length === 0 && outByDate.size > 0 && inByDate.size > 0) {
+    const topOutDates = Array.from(outByDate.entries())
+      .map(([d, list]) => ({ d, min: Math.min(...list.map((x) => x.priceTotal)) }))
+      .sort((a, b) => a.min - b.min)
+      .slice(0, 10)
+      .map((x) => x.d);
+    const topInDates = Array.from(inByDate.entries())
+      .map(([d, list]) => ({ d, min: Math.min(...list.map((x) => x.priceTotal)) }))
+      .sort((a, b) => a.min - b.min)
+      .slice(0, 10)
+      .map((x) => x.d);
+
+    for (const dep of topOutDates) {
+      for (const ret of topInDates) {
+        const span = diffDays(dep, ret);
+        if (span < 1) continue;
+        evaluateDatePair(dep, ret, span);
+      }
+    }
   }
 
   allWindows.sort((a, b) =>
@@ -1361,10 +1438,20 @@ function computeFlexibleRoundTripWindows(
       : a.departureDate.localeCompare(b.departureDate)
   );
 
+  // Deduplica para apresentar datas variadas (evita repetir o mesmo par) e garante diversidade de meios
+  const uniqueWindows: FlexibleDateWindow[] = [];
+  const seenPairs = new Set<string>();
+  for (const w of allWindows) {
+    const key = `${w.departureDate}|${w.returnDate || ''}`;
+    if (seenPairs.has(key)) continue;
+    seenPairs.add(key);
+    uniqueWindows.push(w);
+  }
+
   // Mantém top 6 mais baratas; se existir outro meio de transporte fora do top 5, inclui a data mais barata desse meio!
-  const top = allWindows.slice(0, 6);
+  const top = uniqueWindows.slice(0, 6);
   const includedModes = new Set(top.map((w) => w.cheapestMode));
-  for (const w of allWindows.slice(6)) {
+  for (const w of uniqueWindows.slice(6)) {
     if (!includedModes.has(w.cheapestMode)) {
       includedModes.add(w.cheapestMode);
       if (top.length >= 6) top[top.length - 1] = w;
@@ -1836,8 +1923,15 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
       const monthBounds = resolveFlexibleMonthBounds(query.flexibleMonth);
       const allowedStartSet = new Set(monthBounds.allDates);
       const sampleDeps = spreadDatesInMonth(query.flexibleMonth, 5);
-      const paxCount = Math.max(1, query.adults + query.children);
-      const stayNights = Math.max(1, query.stayNights || query.flexibleNights || 3);
+      const paxCount = classifyQueryTravelers(query).seatedPax;
+      const stayNights = Math.max(
+        0,
+        query.stayNights != null
+          ? query.stayNights
+          : Number.isFinite(query.flexibleNights)
+            ? query.flexibleNights
+            : 3
+      );
       const isLongDistance = distanceKm != null && distanceKm >= 350;
       const isIntercontinental = distanceKm != null && distanceKm >= 3800;
       const skipGroundEurope = distanceKm != null && distanceKm >= 2600;
@@ -2194,7 +2288,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     const cleanStops = query.stops.filter((s) => s.city.trim().length > 0);
     const origin = query.origin.trim();
     const totalNights = cleanStops.reduce((sum, s) => sum + Math.max(1, s.nights || 2), 0);
-    const paxCount = Math.max(1, query.adults + query.children);
+    const paxCount = classifyQueryTravelers(query).seatedPax;
 
     const runMultiCityForStartDate = async (startDate: string) => {
       const legSpecs: Array<{
@@ -2332,20 +2426,59 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   const sameCountryPT = originGeo?.countryCode === 'PT' && destGeo?.countryCode === 'PT';
   const nights =
     query.dateMode === 'specific' && query.departureDate && query.returnDate
-      ? Math.max(1, diffDays(query.departureDate, query.returnDate))
-      : Math.max(1, query.flexibleNights || 4);
+      ? Math.max(0, diffDays(query.departureDate, query.returnDate))
+      : Math.max(0, Number.isFinite(query.flexibleNights) ? query.flexibleNights : 4);
 
   const isFlexible = query.dateMode === 'flexible';
   const monthBounds = isFlexible ? resolveFlexibleMonthBounds(query.flexibleMonth) : null;
+  const rawRetBounds =
+    isFlexible && query.flexibleReturnMonth
+      ? resolveFlexibleMonthBounds(query.flexibleReturnMonth)
+      : monthBounds;
+  const retMonthBounds =
+    monthBounds && rawRetBounds && rawRetBounds.monthYm >= monthBounds.monthYm
+      ? rawRetBounds
+      : monthBounds;
+  const isCrossMonth = Boolean(
+    monthBounds && retMonthBounds && retMonthBounds.monthYm > monthBounds.monthYm
+  );
   const allowedStartSet = monthBounds ? new Set(monthBounds.allDates) : undefined;
+  const allowedReturnSet = isCrossMonth && retMonthBounds ? new Set(retMonthBounds.allDates) : undefined;
   const needNextMonthIn = Boolean(
-    monthBounds && addDays(monthBounds.endDate, nights).slice(0, 7) !== monthBounds.monthYm
+    !isCrossMonth &&
+      monthBounds &&
+      addDays(monthBounds.endDate, nights).slice(0, 7) !== monthBounds.monthYm
   );
 
+  // Em datas flexíveis com mês de ida diferente do mês de volta:
+  // - se `nights` consegue ligar o fim do mês de ida ao início do mês de volta, amostra essas datas de fronteira;
+  // - caso contrário (ex.: ida em Fevereiro, volta em Abril), amostra 5 datas espaçadas em cada mês independentemente!
+  const crossBridgeDeps =
+    isCrossMonth && monthBounds && retMonthBounds && nights >= 1
+      ? monthBounds.allDates.filter((d) => allowedReturnSet?.has(addDays(d, nights)))
+      : [];
+  const sampleSpreadFrom = (list: string[], count: number): string[] => {
+    if (list.length <= count) return list;
+    const out: string[] = [];
+    const step = (list.length - 1) / Math.max(1, count - 1);
+    for (let i = 0; i < count; i++) {
+      const d = list[Math.min(list.length - 1, Math.round(i * step))];
+      if (!out.includes(d)) out.push(d);
+    }
+    return out;
+  };
+
   const depDates = isFlexible
-    ? spreadDatesInMonth(query.flexibleMonth, 5)
+    ? isCrossMonth && crossBridgeDeps.length > 0
+      ? sampleSpreadFrom(crossBridgeDeps, 5)
+      : spreadDatesInMonth(query.flexibleMonth, 5)
     : [query.departureDate];
   if (depDates.length === 0) depDates.push(addDays(todayStr(), 30));
+
+  const independentCrossRetDates =
+    isFlexible && isCrossMonth && crossBridgeDeps.length === 0 && retMonthBounds
+      ? spreadDatesInMonth(query.flexibleReturnMonth || query.flexibleMonth, 5)
+      : [];
 
   const isLongDistance = distanceKm != null && distanceKm >= 350;
   const isIntercontinental = distanceKm != null && distanceKm >= 3800;
@@ -2365,7 +2498,9 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   const sources: SourceLink[] = [];
   const discoveredExtras: SourceLink[] = [];
   const flixCheckedDeps = new Set<string>();
+  const flixCheckedRets = new Set<string>();
   const rjCheckedDeps = new Set<string>();
+  const rjCheckedRets = new Set<string>();
 
   // 1. FlixBus & FlixTrain LIVE
   const hasFlixDirect = Boolean(flixOrigin && flixDest && flixOrigin.id !== flixDest.id);
@@ -2382,10 +2517,16 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         lang,
       }),
     });
-    for (const dep of depDates) {
+    for (let idx = 0; idx < depDates.length; idx++) {
+      const dep = depDates[idx];
       flixCheckedDeps.add(dep);
       const ret =
-        !isFlexible && query.returnDate ? query.returnDate : addDays(dep, nights);
+        !isFlexible && query.returnDate
+          ? query.returnDate
+          : independentCrossRetDates.length > 0
+            ? independentCrossRetDates[idx % independentCrossRetDates.length]
+            : addDays(dep, nights);
+      flixCheckedRets.add(ret);
       tasks.push(
         fetchFlixLeg({
           legIndex: 0,
@@ -2395,7 +2536,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: dep,
           adults: query.adults,
           children: query.children,
-        childAges: query.childAges,
+          childAges: query.childAges,
           lang,
         }),
         fetchFlixLeg({
@@ -2406,7 +2547,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: ret,
           adults: query.adults,
           children: query.children,
-        childAges: query.childAges,
+          childAges: query.childAges,
           lang,
         })
       );
@@ -2415,10 +2556,16 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
 
   // 1b. RegioJet LIVE (comboios e autocarros na Europa — gratuito)
   if (rjOrigin && rjDest && rjOrigin.id !== rjDest.id) {
-    for (const dep of depDates.slice(0, 2)) {
+    for (let idx = 0; idx < Math.min(2, depDates.length); idx++) {
+      const dep = depDates[idx];
       rjCheckedDeps.add(dep);
       const ret =
-        !isFlexible && query.returnDate ? query.returnDate : addDays(dep, nights);
+        !isFlexible && query.returnDate
+          ? query.returnDate
+          : independentCrossRetDates.length > 0
+            ? independentCrossRetDates[idx % independentCrossRetDates.length]
+            : addDays(dep, nights);
+      rjCheckedRets.add(ret);
       tasks.push(
         fetchRegioJetLeg({
           legIndex: 0,
@@ -2428,7 +2575,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: dep,
           adults: query.adults,
           children: query.children,
-        childAges: query.childAges,
+          childAges: query.childAges,
         }).then((res) => {
           if (res.source) sources.push(res.source);
           return res.options;
@@ -2441,7 +2588,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           date: ret,
           adults: query.adults,
           children: query.children,
-        childAges: query.childAges,
+          childAges: query.childAges,
         }).then((res) => res.options)
       );
     }
@@ -2526,8 +2673,8 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
       }),
     });
 
-    if (isFlexible && monthBounds) {
-      // Mês inteiro numa chamada por direção (`cheapestPerDay`) -> TODOS os dias disponíveis do mês!
+    if (isFlexible && monthBounds && retMonthBounds) {
+      // Mês inteiro numa chamada por direção (`cheapestPerDay`) -> TODOS os dias disponíveis do mês de ida e do mês de volta!
       for (const { o, d } of airportPairs.slice(0, 4)) {
         const outNote = d.isNearbyHub
           ? `Aeroporto próximo a ${d.distanceKm} km de ${destGeo?.name || query.destination.trim()} (necessário transfer/autocarro local).`
@@ -2552,7 +2699,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             minDate: monthBounds.startDate,
             adults: query.adults,
             children: query.children,
-        childAges: query.childAges,
+            childAges: query.childAges,
             nearbyHubNote: outNote,
             lang,
           }),
@@ -2563,11 +2710,11 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
             destIata: o.airport.code,
             originName: d.airport.name || query.destination.trim(),
             destName: o.airport.name || query.origin.trim(),
-            monthFirstDate: monthBounds.monthFirstDate,
-            minDate: addDays(monthBounds.startDate, nights),
+            monthFirstDate: retMonthBounds.monthFirstDate,
+            minDate: isCrossMonth ? retMonthBounds.startDate : addDays(monthBounds.startDate, nights),
             adults: query.adults,
             children: query.children,
-        childAges: query.childAges,
+            childAges: query.childAges,
             nearbyHubNote: inNote,
             lang,
           })
@@ -2585,8 +2732,48 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               minDate: monthBounds.nextMonthFirstDate,
               adults: query.adults,
               children: query.children,
-        childAges: query.childAges,
+              childAges: query.childAges,
               nearbyHubNote: inNote,
+              lang,
+            })
+          );
+        }
+      }
+
+      // Em 0 noites (bate-volta no mesmo dia): cheapestPerDay devolve apenas 1 voo/dia (muitas vezes à noite).
+      // Pesquisa também voos de MANHÃ na ida e TARDE/NOITE na volta em 3 datas espaçadas para garantir pares válidos no mesmo dia!
+      if (nights === 0 && airportPairs[0]) {
+        const p0 = airportPairs[0];
+        for (const dayTry of depDates.slice(0, 3)) {
+          tasks.push(
+            fetchRyanairLeg({
+              legIndex: 0,
+              direction: 'ida',
+              originIata: p0.o.airport.code,
+              destIata: p0.d.airport.code,
+              dateFrom: dayTry,
+              dateTo: dayTry,
+              timeFrom: '05:00',
+              timeTo: '14:00',
+              adults: query.adults,
+              children: query.children,
+              childAges: query.childAges,
+              maxResults: 4,
+              lang,
+            }),
+            fetchRyanairLeg({
+              legIndex: 1,
+              direction: 'volta',
+              originIata: p0.d.airport.code,
+              destIata: p0.o.airport.code,
+              dateFrom: dayTry,
+              dateTo: dayTry,
+              timeFrom: '14:00',
+              timeTo: '23:59',
+              adults: query.adults,
+              children: query.children,
+              childAges: query.childAges,
+              maxResults: 4,
               lang,
             })
           );
@@ -2715,11 +2902,14 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   const globalDestIata =
     resolvedDestIata || (!airportPairs[0]?.d.isNearbyHub ? airportPairs[0]?.d.airport.code : null) || null;
 
-  const firstRet = !isFlexible && query.returnDate ? query.returnDate : addDays(depDates[0], nights);
+  const firstRet =
+    !isFlexible && query.returnDate
+      ? query.returnDate
+      : independentCrossRetDates[0] || addDays(depDates[0], nights);
 
   if (travelpayoutsConfigured() && globalOriginIata && globalDestIata && globalOriginIata !== globalDestIata) {
-    if (isFlexible && monthBounds) {
-      // Em datas flexíveis: pesquisa o mês inteiro por sentido (todas as companhias!) + ida+volta filtrada exatamente pelas N noites!
+    if (isFlexible && monthBounds && retMonthBounds) {
+      // Em datas flexíveis: pesquisa o mês de ida + mês de volta por sentido (todas as companhias!) + ida+volta!
       tasks.push(
         fetchTravelpayoutsOneWayFlights({
           query,
@@ -2741,7 +2931,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           destIata: globalOriginIata,
           fromCity: query.destination.trim(),
           toCity: query.origin.trim(),
-          departureAt: monthBounds.monthYm,
+          departureAt: retMonthBounds.monthYm,
           isIntercontinental,
           maxResults: 30,
         }),
@@ -2750,9 +2940,9 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           originIata: globalOriginIata,
           destIata: globalDestIata,
           departureAt: monthBounds.monthYm,
-          returnAt: monthBounds.monthYm,
+          returnAt: retMonthBounds.monthYm,
           isIntercontinental,
-          exactNights: nights,
+          exactNights: isCrossMonth && crossBridgeDeps.length === 0 ? undefined : nights,
         })
       );
       if (needNextMonthIn) {
@@ -2787,67 +2977,88 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
 
   let flatResults = (await Promise.all(tasks)).flat();
 
-  // Em datas flexíveis: calcula já as datas mais baratas do mês para as N noites e enriquece esse par vencedor com TODAS as operadoras!
-  const paxCountAll = Math.max(1, query.adults + query.children);
+  // Em datas flexíveis: calcula já as datas mais baratas para o(s) mês(es) e N noites e enriquece esse par vencedor!
+  const paxCountAll = classifyQueryTravelers(query).seatedPax;
   let preFlexWindows = isFlexible
-    ? computeFlexibleRoundTripWindows(flatResults, nights, paxCountAll, allowedStartSet)
+    ? computeFlexibleRoundTripWindows(
+        flatResults,
+        nights,
+        paxCountAll,
+        allowedStartSet,
+        allowedReturnSet,
+        isCrossMonth
+      )
     : [];
   const primaryDep = preFlexWindows[0]?.departureDate || depDates[0];
   const primaryRet = preFlexWindows[0]?.returnDate || firstRet;
 
   if (isFlexible) {
     const flexEnrichTasks: Promise<TransportOption[]>[] = [];
-    if (hasFlixDirect && flixOrigin && flixDest && !flixCheckedDeps.has(primaryDep)) {
-      flixCheckedDeps.add(primaryDep);
-      flexEnrichTasks.push(
-        fetchFlixLeg({
-          legIndex: 0,
-          direction: 'ida',
-          fromCity: flixOrigin,
-          toCity: flixDest,
-          date: primaryDep,
-          adults: query.adults,
-          children: query.children,
-        childAges: query.childAges,
-          lang,
-        }),
-        fetchFlixLeg({
-          legIndex: 1,
-          direction: 'volta',
-          fromCity: flixDest,
-          toCity: flixOrigin,
-          date: primaryRet,
-          adults: query.adults,
-          children: query.children,
-        childAges: query.childAges,
-          lang,
-        })
-      );
+    if (hasFlixDirect && flixOrigin && flixDest) {
+      if (!flixCheckedDeps.has(primaryDep)) {
+        flixCheckedDeps.add(primaryDep);
+        flexEnrichTasks.push(
+          fetchFlixLeg({
+            legIndex: 0,
+            direction: 'ida',
+            fromCity: flixOrigin,
+            toCity: flixDest,
+            date: primaryDep,
+            adults: query.adults,
+            children: query.children,
+            childAges: query.childAges,
+            lang,
+          })
+        );
+      }
+      if (!flixCheckedRets.has(primaryRet)) {
+        flixCheckedRets.add(primaryRet);
+        flexEnrichTasks.push(
+          fetchFlixLeg({
+            legIndex: 1,
+            direction: 'volta',
+            fromCity: flixDest,
+            toCity: flixOrigin,
+            date: primaryRet,
+            adults: query.adults,
+            children: query.children,
+            childAges: query.childAges,
+            lang,
+          })
+        );
+      }
     }
-    if (rjOrigin && rjDest && rjOrigin.id !== rjDest.id && !rjCheckedDeps.has(primaryDep)) {
-      rjCheckedDeps.add(primaryDep);
-      flexEnrichTasks.push(
-        fetchRegioJetLeg({
-          legIndex: 0,
-          direction: 'ida',
-          fromCity: rjOrigin,
-          toCity: rjDest,
-          date: primaryDep,
-          adults: query.adults,
-          children: query.children,
-        childAges: query.childAges,
-        }).then((res) => res.options),
-        fetchRegioJetLeg({
-          legIndex: 1,
-          direction: 'volta',
-          fromCity: rjDest,
-          toCity: rjOrigin,
-          date: primaryRet,
-          adults: query.adults,
-          children: query.children,
-        childAges: query.childAges,
-        }).then((res) => res.options)
-      );
+    if (rjOrigin && rjDest && rjOrigin.id !== rjDest.id) {
+      if (!rjCheckedDeps.has(primaryDep)) {
+        rjCheckedDeps.add(primaryDep);
+        flexEnrichTasks.push(
+          fetchRegioJetLeg({
+            legIndex: 0,
+            direction: 'ida',
+            fromCity: rjOrigin,
+            toCity: rjDest,
+            date: primaryDep,
+            adults: query.adults,
+            children: query.children,
+            childAges: query.childAges,
+          }).then((res) => res.options)
+        );
+      }
+      if (!rjCheckedRets.has(primaryRet)) {
+        rjCheckedRets.add(primaryRet);
+        flexEnrichTasks.push(
+          fetchRegioJetLeg({
+            legIndex: 1,
+            direction: 'volta',
+            fromCity: rjDest,
+            toCity: rjOrigin,
+            date: primaryRet,
+            adults: query.adults,
+            children: query.children,
+            childAges: query.childAges,
+          }).then((res) => res.options)
+        );
+      }
     }
     if (canTryTransit) {
       const origAddr = originGeo ? `${originGeo.name}, ${originGeo.country}` : query.origin.trim();
@@ -3103,7 +3314,14 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
 
   const results = dedupeAndSortAscending(flatResults);
   const flexibleWindows = isFlexible
-    ? computeFlexibleRoundTripWindows(results, nights, paxCountAll, allowedStartSet)
+    ? computeFlexibleRoundTripWindows(
+        results,
+        nights,
+        paxCountAll,
+        allowedStartSet,
+        allowedReturnSet,
+        isCrossMonth
+      )
     : undefined;
   const winningDep = flexibleWindows?.[0]?.departureDate || primaryDep;
   const winningRet = flexibleWindows?.[0]?.returnDate || primaryRet;

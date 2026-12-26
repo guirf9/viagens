@@ -7,7 +7,7 @@ import type {
   TripQuery,
 } from '../src/types/trip.js';
 import { addDays, diffDays, formatDatePt, todayStr } from '../src/utils/dates.js';
-import { classifyQueryTravelers, classifyTravelers } from '../src/utils/travelers.js';
+import { classifyQueryTravelers, classifyTravelers, formatGroupCountPt } from '../src/utils/travelers.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
 import { buildGoogleHotelsUrl } from './googleHotels.js';
@@ -248,6 +248,9 @@ async function queryGoogleFlightsBackend(args: {
   const infantsSeat = Math.max(0, args.infantsInSeat || 0);
   const isRt = Boolean(args.returnDate);
 
+  const hasKidsOrInfants = childrenCount > 0 || infantsLap > 0 || infantsSeat > 0;
+  const timeoutMs = hasKidsOrInfants ? 28000 : 16000;
+
   if (args.provider === 'searchapi') {
     const apiKey = getEnv('SEARCHAPI_KEY')?.trim();
     if (!apiKey) return [];
@@ -270,7 +273,7 @@ async function queryGoogleFlightsBackend(args: {
     if (args.departureToken) params.set('departure_token', args.departureToken);
 
     const res = await fetch(`https://www.searchapi.io/api/v1/search?${params.toString()}`, {
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return [];
     const data = (await res.json()) as {
@@ -301,7 +304,7 @@ async function queryGoogleFlightsBackend(args: {
 
     const res = await fetch(`https://api.hasdata.com/scrape/google/flights?${params.toString()}`, {
       headers: { 'x-api-key': apiKey },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(14000),
     });
     if (!res.ok) return [];
     const raw = (await res.json()) as Record<string, unknown>;
@@ -337,7 +340,7 @@ async function queryGoogleFlightsBackend(args: {
   if (args.departureToken) params.set('departure_token', args.departureToken);
 
   const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) return [];
   const data = (await res.json()) as {
@@ -414,7 +417,8 @@ function mapSerpOffer(args: {
   const airlines = Array.from(new Set(legs.map((l) => l.airline).filter((x): x is string => Boolean(x))));
   const airline = airlines.length > 1 ? airlines.slice(0, 2).join(' + ') : airlines[0] || 'Companhia Aérea';
   const flightNum = legs.length === 1 && first.flight_number ? ` (${first.flight_number})` : '';
-  const paxCount = Math.max(1, query.adults + query.children);
+  const tb = classifyQueryTravelers(query);
+  const seatedPax = tb.seatedPax;
 
   const rawPrice = offer.price ?? args.rtPriceTotal ?? 0;
   const legTotal = isRoundTripHalf
@@ -422,7 +426,7 @@ function mapSerpOffer(args: {
       ? Math.round((rawPrice / 2) * 100) / 100
       : Math.round((rawPrice - Math.round((rawPrice / 2) * 100) / 100) * 100) / 100
     : Math.round(rawPrice * 100) / 100;
-  const perPerson = Math.round((legTotal / paxCount) * 100) / 100;
+  const perPerson = tb.infants > 0 ? undefined : Math.round((legTotal / seatedPax) * 100) / 100;
 
   const links = transportLinks(
     { mode: 'aviao', provider: airlines[0] || airline, from: fromCity, to: toCity, date: depDate },
@@ -476,9 +480,15 @@ function mapSerpOffer(args: {
     });
   }
 
-  const notes = isRoundTripHalf
-    ? `Tarifa real ida+volta (${rawPrice.toFixed(2)}€ total / ${(rawPrice / paxCount).toFixed(2)}€/pessoa para ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} — metade contabilizada neste sentido).`
-    : `Tarifa real Google Voos: ${perPerson.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${legTotal.toFixed(2)}€ total.`;
+  const groupLabel = formatGroupCountPt(tb);
+  const notes =
+    tb.infants > 0
+      ? isRoundTripHalf
+        ? `Tarifa real ida+volta (${rawPrice.toFixed(2)}€ total para ${groupLabel} — bebé ao colo já incluído; metade contabilizada neste sentido).`
+        : `Tarifa real Google Voos para ${groupLabel}: ${legTotal.toFixed(2)}€ total (bebé ao colo já incluído segundo a política da companhia).`
+      : isRoundTripHalf
+        ? `Tarifa real ida+volta (${rawPrice.toFixed(2)}€ total / ${(rawPrice / seatedPax).toFixed(2)}€/pessoa para ${seatedPax} ${seatedPax === 1 ? 'pessoa' : 'pessoas'} — metade contabilizada neste sentido).`
+        : `Tarifa real Google Voos: ${(perPerson ?? legTotal).toFixed(2)}€/pessoa × ${seatedPax} ${seatedPax === 1 ? 'pessoa' : 'pessoas'} = ${legTotal.toFixed(2)}€ total.`;
 
   return {
     id: `serp-${legIndex}-${depDate}-${idx}`,
@@ -522,7 +532,7 @@ export async function fetchSerpApiOneWayFlights(args: {
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
   const tb = classifyQueryTravelers(args.query);
-  const cacheKey = `gflights:ow:v3|${depIata}|${arrIata}|${args.date}|${tb.rawAdults}|${tb.agesKey}`;
+  const cacheKey = `gflights:ow:v4|${depIata}|${arrIata}|${args.date}|${tb.rawAdults}|${tb.agesKey}`;
   const cached = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cached) {
     serpFlightCache.set(cacheKey, cached);
@@ -591,7 +601,7 @@ export async function fetchSerpApiRoundTripFlights(
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
   const tb = classifyQueryTravelers(query);
-  const cacheKey = `gflights:rt:v3|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${tb.rawAdults}|${tb.agesKey}`;
+  const cacheKey = `gflights:rt:v4|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${tb.rawAdults}|${tb.agesKey}`;
   const cachedRt = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cachedRt) {
     serpFlightCache.set(cacheKey, cachedRt);
@@ -791,8 +801,9 @@ export async function fetchSerpApiHotels(args: {
   const st = serverT(lang);
   const city = args.city.trim();
   const tb = classifyQueryTravelers(args.query);
+  const hotelAges = tb.hotelChildrenAges;
   const childrenCount = tb.childAges.length;
-  const cacheKey = `serp:hotel:v3|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${tb.agesKey}|${lang}`;
+  const cacheKey = `serp:hotel:v4|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
   const cachedHotels =
     serpHotelCache.get(cacheKey) ||
     (await getCachedJson<{ options: LodgingOption[]; sources: SourceLink[] }>(cacheKey));
@@ -815,9 +826,9 @@ export async function fetchSerpApiHotels(args: {
       gl: lang === 'en' ? 'gb' : lang,
       api_key: apiKey,
     });
-    if (childrenCount > 0) {
-      params.set('children', String(childrenCount));
-      params.set('children_ages', tb.childAges.join(','));
+    if (hotelAges.length > 0) {
+      params.set('children', String(hotelAges.length));
+      params.set('children_ages', hotelAges.join(','));
     }
     if (vacationRentals) params.set('vacation_rentals', 'true');
 
@@ -879,7 +890,11 @@ export async function fetchSerpApiHotels(args: {
       .sort((a, b) => a.price.total - b.price.total)
       .slice(0, 10);
 
-    const rooms = Math.max(1, Math.ceil((args.query.adults + childrenCount) / 2));
+    const rooms = tb.rooms;
+    const infantCribNote =
+      tb.infants > 0
+        ? ` + ${tb.infants} ${tb.infants === 1 ? 'bebé' : 'bebés'} (<2 anos, berço habitualmente grátis).`
+        : '';
 
     const options: LodgingOption[] = valid.map(({ p, price }, idx) => {
       const otaPrices = (p.prices || [])
@@ -943,8 +958,8 @@ export async function fetchSerpApiHotels(args: {
         directHotelUrl: p.link || undefined,
         googleHotelsUrl,
         notes: compared
-          ? `${st.confirmedAvailable} (Google Hotels). ${st.comparedPrefix}: ${compared}.`
-          : st.confirmedVia(`${bestSource} / Google Hotels`),
+          ? `${st.confirmedAvailable} (Google Hotels). ${st.comparedPrefix}: ${compared}.${infantCribNote}`
+          : `${st.confirmedVia(`${bestSource} / Google Hotels`)}${infantCribNote}`,
         bookingUrl: otaPrices[0]?.link || bookingSearchUrl,
       };
     });
@@ -1203,7 +1218,11 @@ export async function fetchSerpApiTransit(args: {
 
   const tb = classifyTravelers(args.adults, args.children, args.childAges);
   // Na CP, Rede Expressos e maioria dos comboios/autocarros europeus, crianças <4 anos viajam grátis
-  const paxCount = Math.max(1, tb.rawAdults + tb.childAges.filter((a) => a >= 4).length);
+  const paxCount = tb.transitPaidPax;
+  const freeKidsBit =
+    tb.transitFreeKids > 0
+      ? ` + ${tb.transitFreeKids} grátis (<4 anos)`
+      : '';
   const { unix, isReferenceFare } = pickTransitQueryUnix(args.date);
 
   // Para tarifas de referência (>12 dias), partilha cache de 7 dias na D1 por dia-da-semana e recalcula total para paxCount!
@@ -1221,6 +1240,10 @@ export async function fetchSerpApiTransit(args: {
         const total = Math.round(perPerson * paxCount * 100) / 100;
         const dayDelta = Math.max(0, diffDays(o.date, o.arriveDate));
         const arriveDate = dayDelta > 0 ? addDays(args.date, dayDelta) : args.date;
+        const cleanOp = o.provider.replace(/\s*\([^)]*\)/g, '').trim() || o.provider;
+        const freshNote = isReferenceFare
+          ? `Tarifa real de referência (${perPerson.toFixed(2)}€/lugar × ${paxCount}${freeKidsBit} = ${total.toFixed(2)}€). Confirme o preço final para ${args.date} no site da ${cleanOp}.`
+          : `Tarifa real ${cleanOp} (${perPerson.toFixed(2)}€/lugar × ${paxCount}${freeKidsBit} = ${total.toFixed(2)}€).`;
         return {
           ...o,
           id: `gmaps-${args.legIndex}-${args.date}-${idx}`,
@@ -1229,7 +1252,8 @@ export async function fetchSerpApiTransit(args: {
           date: args.date,
           arriveDate,
           priceTotal: total,
-          pricePerPerson: perPerson,
+          pricePerPerson: tb.infants > 0 ? undefined : perPerson,
+          notes: freshNote,
         };
       }),
     };
@@ -1358,8 +1382,8 @@ export async function fetchSerpApiTransit(args: {
 
     const transfers = Math.max(0, transitTrips.length - 1);
     const fareNote = isReferenceFare
-      ? `Tarifa real de referência (${perPerson.toFixed(2)}€/pessoa × ${paxCount} = ${total.toFixed(2)}€). Confirme o preço final para ${args.date} no site da ${operatorName}.`
-      : `Tarifa real ${operatorName} (${perPerson.toFixed(2)}€/pessoa × ${paxCount} ${paxCount === 1 ? 'pessoa' : 'pessoas'} = ${total.toFixed(2)}€).`;
+      ? `Tarifa real de referência (${perPerson.toFixed(2)}€/lugar × ${paxCount}${freeKidsBit} = ${total.toFixed(2)}€). Confirme o preço final para ${args.date} no site da ${operatorName}.`
+      : `Tarifa real ${operatorName} (${perPerson.toFixed(2)}€/lugar × ${paxCount}${freeKidsBit} = ${total.toFixed(2)}€).`;
 
     options.push({
       id: `gmaps-${args.legIndex}-${args.date}-${idx}`,
@@ -1376,7 +1400,7 @@ export async function fetchSerpApiTransit(args: {
       durationLabel: formatSecondsDuration(durSec, dir.formatted_duration),
       stopsLabel: transfers === 0 ? 'Direto' : `${transfers} transbordo${transfers > 1 ? 's' : ''}`,
       priceTotal: total,
-      pricePerPerson: perPerson,
+      pricePerPerson: tb.infants > 0 ? undefined : perPerson,
       approximate: isReferenceFare,
       notes: fareNote,
       bookingUrl,

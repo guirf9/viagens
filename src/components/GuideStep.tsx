@@ -34,6 +34,7 @@ interface Props {
   isSavedFavorite: boolean;
   savingFavorite: boolean;
   isLoggedIn: boolean;
+  skippedLodging?: boolean;
   onSaveFavorite: () => void;
   onOpenProfile: () => void;
   onBack: () => void;
@@ -48,6 +49,7 @@ export const GuideStep: React.FC<Props> = ({
   isSavedFavorite,
   savingFavorite,
   isLoggedIn,
+  skippedLodging = false,
   onSaveFavorite,
   onOpenProfile,
   onBack,
@@ -458,7 +460,7 @@ export const GuideStep: React.FC<Props> = ({
 
       <div className="action-bar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>
-          <ArrowLeft size={16} /> {t.changeLodging}
+          <ArrowLeft size={16} /> {skippedLodging ? t.changeTransports : t.changeLodging}
         </button>
         <button type="button" className="btn btn-secondary" onClick={onRestart}>
           <RotateCcw size={16} /> {t.newTrip}

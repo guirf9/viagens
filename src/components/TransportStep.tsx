@@ -6,6 +6,7 @@ import {
   Calendar,
   Check,
   ExternalLink,
+  FileText,
   Navigation,
   Plane,
   Ship,
@@ -22,9 +23,10 @@ import type {
   TransportSearchResult,
   TripQuery,
 } from '../types/trip';
-import { addDays, diffDays } from '../utils/dates';
+import { addDays, diffDays, toMinutes } from '../utils/dates';
 import { trackPartnerClick } from '../utils/affiliateLink';
 import { localizeDynamicText } from '../utils/localizeDynamic';
+import { classifyQueryTravelers } from '../utils/travelers';
 import { ShareTripBar } from './ShareTripBar';
 import { SourceBanner } from './shared';
 
@@ -40,6 +42,7 @@ interface Props {
   query: TripQuery;
   result: TransportSearchResult;
   selectedByLeg: Record<number, TransportOption>;
+  skipLodging?: boolean;
   onSelectLeg: (legIndex: number, opt: TransportOption) => void;
   onSelectAll: (selections: Record<number, TransportOption>) => void;
   onBack: () => void;
@@ -50,6 +53,7 @@ export const TransportStep: React.FC<Props> = ({
   query,
   result,
   selectedByLeg,
+  skipLodging = false,
   onSelectLeg,
   onSelectAll,
   onBack,
@@ -86,7 +90,29 @@ export const TransportStep: React.FC<Props> = ({
 
   const isOneWay = query.tripType === 'oneway' || result.legs.length === 1;
   const isMultiCity = !isOneWay && (result.legs.length > 2 || query.tripType === 'multicity');
-  const totalGuests = Math.max(1, query.adults + query.children);
+  const allowSameDayReturn = !isOneWay && !isMultiCity && result.nights === 0;
+  const tb = useMemo(() => classifyQueryTravelers(query), [query]);
+  const totalGuests = tb.seatedPax;
+  const hasInfants = tb.infants > 0;
+  const infantGroupSubLabel = `${tb.seatedPax} ${tb.seatedPax === 1 ? t.seatShortSingular : t.seatShortPlural} + ${tb.infants} ${tb.infants === 1 ? t.infantShortSingular : t.infantShortPlural}`;
+
+  const isCrossMonthFlex =
+    !isMultiCity &&
+    !isOneWay &&
+    query.dateMode === 'flexible' &&
+    Boolean(query.flexibleReturnMonth && query.flexibleReturnMonth !== query.flexibleMonth);
+  const flexMonthHeadingLabel = isCrossMonthFlex
+    ? `${query.flexibleMonth} → ${query.flexibleReturnMonth}`
+    : query.flexibleMonth || (flexWindows[0] ? formatDate(flexWindows[0].departureDate) : '');
+
+  const isPairChronologicallyValid = (outOpt: TransportOption, inOpt: TransportOption): boolean => {
+    const d = diffDays(outOpt.arriveDate, inOpt.date);
+    if (d >= 1) return true;
+    if (allowSameDayReturn && d === 0 && outOpt.arriveDate === outOpt.date) {
+      return toMinutes(inOpt.departTime) >= toMinutes(outOpt.arriveTime) + 60;
+    }
+    return false;
+  };
 
   const scopedLegOptions = (leg: TransportLegGroup): TransportOption[] => {
     let base = [...leg.options].sort((a, b) => a.priceTotal - b.priceTotal);
@@ -147,7 +173,7 @@ export const TransportStep: React.FC<Props> = ({
         if (mOuts.length > 0 && mIns.length > 0) {
           for (const o of mOuts) {
             const target = activeWindow?.returnDate || addDays(o.date, result.nights);
-            const exact = mIns.find((i) => i.date === target && diffDays(o.arriveDate, i.date) >= 1);
+            const exact = mIns.find((i) => i.date === target && isPairChronologicallyValid(o, i));
             if (exact && o.priceTotal + exact.priceTotal < bestSum) {
               bestSum = o.priceTotal + exact.priceTotal;
               bestOut = o;
@@ -156,7 +182,7 @@ export const TransportStep: React.FC<Props> = ({
           }
           if (!bestIn) {
             for (const o of mOuts) {
-              const valid = mIns.find((i) => diffDays(o.arriveDate, i.date) >= 1);
+              const valid = mIns.find((i) => isPairChronologicallyValid(o, i));
               if (valid && o.priceTotal + valid.priceTotal < bestSum) {
                 bestSum = o.priceTotal + valid.priceTotal;
                 bestOut = o;
@@ -174,7 +200,7 @@ export const TransportStep: React.FC<Props> = ({
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => a.totalPrice - b.totalPrice);
-  }, [isMultiCity, isOneWay, result.legs, modes, result.nights, activeWindow]);
+  }, [isMultiCity, isOneWay, result.legs, modes, result.nights, activeWindow, allowSameDayReturn]);
 
   const selectWindowBestOptions = (win: FlexibleDateWindow) => {
     const next: Record<number, TransportOption> = {};
@@ -228,11 +254,11 @@ export const TransportStep: React.FC<Props> = ({
       } else {
         const prev = next[leg.legIndex - 1];
         if (!isMultiCity && !isOneWay && query.dateMode === 'flexible' && prev) {
-          const target = addDays(prev.date, result.nights);
-          const exact = sorted.find((o) => o.date === target && diffDays(prev.arriveDate, o.date) >= 1);
-          next[leg.legIndex] = exact || sorted.find((o) => diffDays(prev.arriveDate, o.date) >= 1) || sorted[0];
+          const target = activeWindow?.returnDate || addDays(prev.date, result.nights);
+          const exact = sorted.find((o) => o.date === target && isPairChronologicallyValid(prev, o));
+          next[leg.legIndex] = exact || sorted.find((o) => isPairChronologicallyValid(prev, o)) || sorted[0];
         } else if (prev) {
-          next[leg.legIndex] = sorted.find((o) => diffDays(prev.arriveDate, o.date) >= 1) || sorted[0];
+          next[leg.legIndex] = sorted.find((o) => isPairChronologicallyValid(prev, o)) || sorted[0];
         } else {
           next[leg.legIndex] = sorted[0];
         }
@@ -247,12 +273,13 @@ export const TransportStep: React.FC<Props> = ({
       !isMultiCity &&
       !isOneWay &&
       !activeWindow &&
+      !isCrossMonthFlex &&
       leg.legIndex === 1 &&
       query.dateMode === 'flexible' &&
       selectedByLeg[0]
     ) {
       const target = addDays(selectedByLeg[0].date, result.nights);
-      const matching = base.filter((o) => o.date === target);
+      const matching = base.filter((o) => o.date === target && isPairChronologicallyValid(selectedByLeg[0], o));
       if (matching.length > 0) base = matching;
     }
     if (modeFilter !== 'todos') {
@@ -302,12 +329,17 @@ export const TransportStep: React.FC<Props> = ({
     for (let i = 0; i < result.legs.length - 1; i++) {
       const a = selectedByLeg[i];
       const b = selectedByLeg[i + 1];
-      if (a && b && diffDays(a.arriveDate, b.date) < 1) {
+      if (!a || !b) continue;
+      if (allowSameDayReturn && result.legs.length === 2) {
+        if (!isPairChronologicallyValid(a, b)) {
+          return `${t.stageWord} 2 (${result.legs[1].from} → ${result.legs[1].to}) ≥ 1h ${afterWord} ${a.arriveTime}.`;
+        }
+      } else if (diffDays(a.arriveDate, b.date) < 1) {
         return `${t.stageWord} ${i + 2} (${result.legs[i + 1].from} → ${result.legs[i + 1].to}) ≥ 1 ${t.nightSingular} ${afterWord} ${t.stageWord} ${i + 1}.`;
       }
     }
     return null;
-  }, [isOneWay, result.legs, selectedByLeg, t, lang]);
+  }, [isOneWay, result.legs, selectedByLeg, t, lang, allowSameDayReturn]);
 
   const totalPrice = selectedList.reduce((s, o) => s + o.priceTotal, 0);
 
@@ -544,7 +576,11 @@ export const TransportStep: React.FC<Props> = ({
                     </div>
                     <div className="price-sub">
                       {t.groupTotal}
-                      {o.pricePerPerson != null ? ` (${formatMoney(o.pricePerPerson)}${t.perPerson})` : ''}
+                      {hasInfants
+                        ? ` (${infantGroupSubLabel})`
+                        : o.pricePerPerson != null
+                          ? ` (${formatMoney(o.pricePerPerson)}${t.perPerson})`
+                          : ''}
                     </div>
                     <div className={`radio-dot ${selected ? 'on' : ''}`} />
                   </div>
@@ -598,14 +634,14 @@ export const TransportStep: React.FC<Props> = ({
                 <Calendar size={16} color="#1c7c54" />
                 <strong>
                   {fmtTemplate(t.flexBestDatesTitle, {
-                    month: query.flexibleMonth || formatDate(flexWindows[0].departureDate),
+                    month: flexMonthHeadingLabel,
                     nights: `${result.nights} ${result.nights === 1 ? t.nightSingular : t.nightPlural}`,
                   })}
                 </strong>
               </div>
               <p className="flex-calc-sub">
                 {fmtTemplate(isMultiCity ? t.flexBestDatesMultiSub : t.flexBestDatesSub, {
-                  month: query.flexibleMonth || formatDate(flexWindows[0].departureDate),
+                  month: flexMonthHeadingLabel,
                   nights: `${result.nights} ${result.nights === 1 ? t.nightSingular : t.nightPlural}`,
                 })}
               </p>
@@ -663,12 +699,18 @@ export const TransportStep: React.FC<Props> = ({
                       {modeLabel[win.cheapestMode]}
                     </span>
                   </div>
-                  <div className="flex-window-dates">{dateRangeText}</div>
+                  <div className="flex-window-dates">
+                    {dateRangeText}
+                    {win.returnDate && win.nights !== result.nights
+                      ? ` · ${win.nights} ${win.nights === 1 ? t.nightSingular : t.nightPlural}`
+                      : ''}
+                  </div>
                   <div className="flex-window-price-row">
                     <strong>{formatMoney(win.minTotalPrice)}</strong>
                     <span>
-                      ({formatMoney(win.minPricePerPerson)}
-                      {t.perPerson})
+                      {hasInfants
+                        ? `(${infantGroupSubLabel})`
+                        : `(${formatMoney(win.minPricePerPerson)}${t.perPerson})`}
                     </span>
                   </div>
                   <div className="flex-window-meta">
@@ -742,8 +784,9 @@ export const TransportStep: React.FC<Props> = ({
                   <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>
                     {formatMoney(s.totalPrice)}{' '}
                     <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#516170' }}>
-                      ({formatMoney(Math.round((s.totalPrice / totalGuests) * 100) / 100)}
-                      {t.perPerson})
+                      {hasInfants
+                        ? `(${infantGroupSubLabel})`
+                        : `(${formatMoney(Math.round((s.totalPrice / totalGuests) * 100) / 100)}${t.perPerson})`}
                     </span>
                   </div>
                   <div style={{ fontSize: '0.78rem', color: '#516170' }}>
@@ -916,7 +959,15 @@ export const TransportStep: React.FC<Props> = ({
           disabled={!allLegsSelected || Boolean(sequenceError)}
           onClick={onContinue}
         >
-          {t.searchLodgingBtn} <ArrowRight size={16} />
+          {skipLodging ? (
+            <>
+              <FileText size={16} /> {t.skipLodgingGuideBtn}
+            </>
+          ) : (
+            <>
+              {t.searchLodgingBtn} <ArrowRight size={16} />
+            </>
+          )}
         </button>
       </div>
     </div>

@@ -45,12 +45,18 @@ function tripNights(query: TripQuery): number {
     return query.stops.reduce((s, st) => s + Math.max(1, st.nights || 2), 0);
   }
   if (query.tripType === 'oneway') {
-    return Math.max(1, query.stayNights || query.flexibleNights || 3);
+    const raw =
+      query.stayNights != null
+        ? query.stayNights
+        : query.dateMode === 'flexible' && Number.isFinite(query.flexibleNights)
+          ? query.flexibleNights
+          : 3;
+    return Math.max(0, raw);
   }
   if (query.dateMode === 'specific' && query.departureDate && query.returnDate) {
-    return Math.max(1, diffDays(query.departureDate, query.returnDate));
+    return Math.max(0, diffDays(query.departureDate, query.returnDate));
   }
-  return Math.max(1, query.flexibleNights || 4);
+  return Math.max(0, Number.isFinite(query.flexibleNights) ? query.flexibleNights : 4);
 }
 
 interface GuideI18nStrings {
@@ -505,7 +511,14 @@ export function extractCityStays(
   if (query.tripType === 'oneway') {
     const arrLeg = ordered[0];
     if (!arrLeg) return [];
-    const nights = Math.max(1, query.stayNights || query.flexibleNights || 3);
+    const nights = Math.max(
+      0,
+      query.stayNights != null
+        ? query.stayNights
+        : query.dateMode === 'flexible' && Number.isFinite(query.flexibleNights)
+          ? query.flexibleNights
+          : 3
+    );
     const checkIn = arrLeg.arriveDate;
     const checkOut = addDays(checkIn, nights);
     return [{ city: query.destination.trim(), checkIn, checkOut, nights }];
@@ -523,7 +536,7 @@ export function extractCityStays(
     if (!arrLeg || !depLeg) continue;
     const checkIn = arrLeg.arriveDate;
     const checkOut = depLeg.date;
-    const nights = Math.max(1, diffDays(checkIn, checkOut));
+    const nights = Math.max(0, diffDays(checkIn, checkOut));
     stays.push({ city: stopCities[i], checkIn, checkOut, nights });
   }
   return stays;
@@ -619,11 +632,12 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
   ]);
 
   const isOneWay = req.query.tripType === 'oneway';
+  const hasLodgings = lodgings.length > 0;
   const firstDate = transports[0].date;
   const lastLeg = transports[transports.length - 1];
   const lastStay = stays[stays.length - 1];
   const lastDate = isOneWay
-    ? lastStay?.checkOut || addDays(firstDate, 3)
+    ? lastStay?.checkOut || transports[0].arriveDate || firstDate
     : lastLeg.arriveDate > lastLeg.date
       ? lastLeg.arriveDate
       : lastLeg.date;
@@ -658,27 +672,29 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
     const isFirst = i === 0;
     const isLast = !isOneWay && i === transports.length - 1;
 
-    // Se está a sair de uma cidade visitada (intercidades ou regresso) -> Check-out antes de sair
+    // Se está a sair de uma cidade visitada (intercidades ou regresso) -> Check-out (se houver alojamento) + deslocação
     if (i > 0) {
       const prevLodging = lodgings[i - 1] || lodgings[0];
-      const checkOutMin = toMinutes(prevLodging.checkOutTime);
       const atStation = depMin - buf.arriveBefore;
       const leave = atStation - buf.transfer;
 
-      if (leave < 0) {
-        warnings.push(gs.earlyDepWarn(leg.from, leg.departTime, prevLodging.name));
-      }
+      if (prevLodging) {
+        const checkOutMin = toMinutes(prevLodging.checkOutTime);
+        if (leave < 0) {
+          warnings.push(gs.earlyDepWarn(leg.from, leg.departTime, prevLodging.name));
+        }
 
-      const coTime = Math.max(0, Math.min(checkOutMin, leave - 15));
-      push(leg.date, {
-        time: fromMinutes(coTime),
-        kind: 'alojamento',
-        title: `Check-out: ${prevLodging.name} (${stays[i - 1]?.city || leg.from})`,
-        details:
-          leave - 15 < checkOutMin
-            ? gs.checkOutEarly(prevLodging.checkOutTime)
-            : gs.checkOutNormal(prevLodging.checkOutTime),
-      });
+        const coTime = Math.max(0, Math.min(checkOutMin, leave - 15));
+        push(leg.date, {
+          time: fromMinutes(coTime),
+          kind: 'alojamento',
+          title: `Check-out: ${prevLodging.name} (${stays[i - 1]?.city || leg.from})`,
+          details:
+            leave - 15 < checkOutMin
+              ? gs.checkOutEarly(prevLodging.checkOutTime)
+              : gs.checkOutNormal(prevLodging.checkOutTime),
+        });
+      }
       push(leg.date, {
         time: fromMinutes(Math.max(0, leave)),
         kind: 'transporte',
@@ -747,52 +763,63 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
       push(leg.date, transportItem(leg, lang));
     }
 
-    // Se está a chegar a uma cidade do roteiro -> Chegada + Check-in
+    // Se está a chegar a uma cidade do roteiro -> Chegada (+ Check-in quando houver alojamento)
     if (!isLast && stays[i]) {
       const nextLodging = lodgings[i] || lodgings[lodgings.length - 1];
       const cityLabel = intels[i]?.cityName || stays[i].city;
       const ready = Math.min(arrMin + buf.transfer, 23 * 60 + 59);
-      const checkInMin = toMinutes(nextLodging.checkInTime);
 
-      push(leg.arriveDate, {
-        time: leg.arriveTime,
-        kind: 'transporte',
-        title: gs.arrivalTitle(cityLabel, leg.to),
-        details: gs.arrivalDetails(leg.provider, nextLodging.name, buf.transfer),
-      });
-
-      if (arrMin >= 22 * 60) {
-        warnings.push(gs.lateArrivalWarn(cityLabel, leg.arriveTime, nextLodging.name));
-      } else if (arrMin < 6 * 60) {
-        warnings.push(gs.earlyArrivalWarn(cityLabel, leg.arriveTime, nextLodging.checkInTime, nextLodging.name));
-      }
-
-      let windowStart: number;
-      if (ready >= checkInMin) {
+      if (nextLodging) {
+        const checkInMin = toMinutes(nextLodging.checkInTime);
         push(leg.arriveDate, {
-          time: fromMinutes(ready),
-          kind: 'alojamento',
-          title: `Check-in: ${nextLodging.name} (${cityLabel})`,
-          details: gs.checkInFrom(nextLodging.area, nextLodging.checkInTime),
+          time: leg.arriveTime,
+          kind: 'transporte',
+          title: gs.arrivalTitle(cityLabel, leg.to),
+          details: gs.arrivalDetails(leg.provider, nextLodging.name, buf.transfer),
         });
-        windowStart = ready + 30;
+
+        if (arrMin >= 22 * 60) {
+          warnings.push(gs.lateArrivalWarn(cityLabel, leg.arriveTime, nextLodging.name));
+        } else if (arrMin < 6 * 60) {
+          warnings.push(gs.earlyArrivalWarn(cityLabel, leg.arriveTime, nextLodging.checkInTime, nextLodging.name));
+        }
+
+        let windowStart: number;
+        if (ready >= checkInMin) {
+          push(leg.arriveDate, {
+            time: fromMinutes(ready),
+            kind: 'alojamento',
+            title: `Check-in: ${nextLodging.name} (${cityLabel})`,
+            details: gs.checkInFrom(nextLodging.area, nextLodging.checkInTime),
+          });
+          windowStart = ready + 30;
+        } else {
+          push(leg.arriveDate, {
+            time: fromMinutes(ready),
+            kind: 'alojamento',
+            title: gs.dropLuggageTitle(nextLodging.name, cityLabel),
+            details: gs.dropLuggageDesc(nextLodging.checkInTime, cityLabel),
+          });
+          push(leg.arriveDate, {
+            time: nextLodging.checkInTime,
+            kind: 'alojamento',
+            title: gs.roomCheckInTitle(nextLodging.name),
+            details: gs.roomCheckInDesc(nextLodging.area, nextLodging.checkInTime),
+          });
+          windowStart = ready + 20;
+        }
+
+        windows.set(leg.arriveDate, { start: windowStart, end: 22 * 60, city: cityLabel });
       } else {
+        // Viagem de 0 noites / sem alojamento: chega diretamente ao centro e aproveita a janela livre até ao regresso!
         push(leg.arriveDate, {
-          time: fromMinutes(ready),
-          kind: 'alojamento',
-          title: gs.dropLuggageTitle(nextLodging.name, cityLabel),
-          details: gs.dropLuggageDesc(nextLodging.checkInTime, cityLabel),
+          time: leg.arriveTime,
+          kind: 'transporte',
+          title: gs.arrivalTitle(cityLabel, leg.to),
+          details: `${localizeDynamicText(leg.provider, lang)}. ${gs.transferEst(buf.transfer)}`,
         });
-        push(leg.arriveDate, {
-          time: nextLodging.checkInTime,
-          kind: 'alojamento',
-          title: gs.roomCheckInTitle(nextLodging.name),
-          details: gs.roomCheckInDesc(nextLodging.area, nextLodging.checkInTime),
-        });
-        windowStart = ready + 20;
+        windows.set(leg.arriveDate, { start: Math.min(ready + 15, 22 * 60), end: 22 * 60, city: cityLabel });
       }
-
-      windows.set(leg.arriveDate, { start: windowStart, end: 22 * 60, city: cityLabel });
     } else if (isLast) {
       push(leg.arriveDate, {
         time: leg.arriveTime,
@@ -896,9 +923,10 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
   }
 
   const transportCost = Math.round(transports.reduce((s, t) => s + t.priceTotal, 0) * 100) / 100;
-  const knownLodging = lodgings.every((l) => l.priceTotal != null)
-    ? Math.round(lodgings.reduce((s, l) => s + (l.priceTotal ?? 0), 0) * 100) / 100
-    : null;
+  const knownLodging =
+    hasLodgings && lodgings.every((l) => l.priceTotal != null)
+      ? Math.round(lodgings.reduce((s, l) => s + (l.priceTotal ?? 0), 0) * 100) / 100
+      : null;
   const totalKnown = Math.round((transportCost + (knownLodging ?? 0)) * 100) / 100;
   const totalNights = stays.reduce((s, st) => s + st.nights, 0);
   const routeCities = intels.map((x) => x.cityName);
@@ -908,6 +936,13 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
 
   const groupDesc = describeGroup(req.query, lang);
   const nightWord = totalNights === 1 ? gs.night[0] : gs.night[1];
+  const noLodgingSummaryMap: Record<AppLanguage, string> = {
+    pt: 'Sem alojamento (0 noites / bate-volta)',
+    en: 'No accommodation (0 nights / day trip)',
+    es: 'Sin alojamiento (0 noches / ida y vuelta en el día)',
+    fr: 'Sans hébergement (0 nuit / aller-retour journée)',
+    de: 'Ohne Unterkunft (0 Nächte / Tagesausflug)',
+  };
 
   const summaryLines = [
     `${gs.routePrefix}: ${routeLabel}`,
@@ -923,10 +958,12 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
             `${gs.transportWord} ${idx + 1}: ${localizeDynamicText(t.provider, lang)} (${t.from} → ${t.to}) · ${fmtD(t.date)} ${t.departTime}→${t.arriveTime} · ${t.priceTotal} EUR`,
           ]
     ),
-    ...lodgings.map(
-      (l) =>
-        `${gs.lodgingWord} (${l.city}): ${l.name} · Check-in ${l.checkInTime} / Check-out ${l.checkOutTime}${l.priceTotal != null ? ` · ${l.priceTotal} EUR` : ''}`
-    ),
+    ...(hasLodgings
+      ? lodgings.map(
+          (l) =>
+            `${gs.lodgingWord} (${l.city}): ${l.name} · Check-in ${l.checkInTime} / Check-out ${l.checkOutTime}${l.priceTotal != null ? ` · ${l.priceTotal} EUR` : ''}`
+        )
+      : [`${gs.lodgingWord}: ${noLodgingSummaryMap[lang]}`]),
     gs.estimatedTotal(totalKnown),
   ];
 

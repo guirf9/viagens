@@ -30,6 +30,8 @@ export interface TravelerBreakdown {
   childAges: number[];
   /** Total de passageiros (incluindo bebés) */
   totalGuests: number;
+  /** Passageiros com lugar próprio (adultos + crianças >= 2 anos) */
+  seatedPax: number;
   /** Bebés ao colo (0–1 anos) */
   infants: number;
   /** Crianças (2–11 anos) */
@@ -62,12 +64,19 @@ export interface TravelerBreakdown {
   tvChildren: number;
   tvInfants: number;
 
-  /** FlixBus: 15+ = adult, 0–14 = children (tarifa reduzida) */
+  /** FlixBus: 15+ = adult, 2–14 = children (lugar próprio); 0–1 = bebé ao colo GRÁTIS (não paga bilhete) */
   flixAdults: number;
   flixChildren: number;
+  flixInfants: number;
+  flixPaidPax: number;
 
-  /** Alojamentos: bebés <2 não exigem cama/quarto extra; Airbnb 13+ = adulto, 2–12 = criança, 0–1 = bebé */
+  /** Comboios / Autocarros regionais (CP, Rede Expressos, RegioJet): <4 anos viajam grátis */
+  transitPaidPax: number;
+  transitFreeKids: number;
+
+  /** Alojamentos: bebés <2 dormem em berço (não exigem cama/quarto extra); hotelChildrenAges contém apenas idades 2..17 */
   bedGuests: number;
+  hotelChildrenAges: number[];
   rooms: number;
   airbnbAdults: number;
   airbnbChildren: number;
@@ -93,6 +102,7 @@ export function classifyTravelers(
   const kids2to11 = ages.filter((a) => a >= 2 && a <= 11).length;
   const teens12to15 = ages.filter((a) => a >= 12 && a <= 15).length;
   const youth16to17 = ages.filter((a) => a >= 16).length;
+  const seatedPax = rawAdults + kids2to11 + teens12to15 + youth16to17;
 
   // Google Flights: 12+ conta como adulto; máximo 1 bebé ao colo por adulto (excesso vai para lugar próprio)
   const gfAdults = rawAdults + teens12to15 + youth16to17;
@@ -117,12 +127,19 @@ export function classifyTravelers(
   const tvChildren = kids2to11;
   const tvInfants = infants;
 
-  // FlixBus: 15+ = adult, 0–14 = children
-  const flixChildren = ages.filter((a) => a <= 14).length;
+  // FlixBus: 15+ = adult, 2–14 = children (lugar próprio); bebés <2 viajam grátis ao colo (política oficial FlixBus)
+  const flixInfants = infants;
+  const flixChildren = ages.filter((a) => a >= 2 && a <= 14).length;
   const flixAdults = rawAdults + ages.filter((a) => a >= 15).length;
+  const flixPaidPax = Math.max(1, flixAdults + flixChildren);
 
-  // Alojamentos: bebés (<2) ficam em berço e não forçam um quarto extra
-  const bedGuests = rawAdults + ages.filter((a) => a >= 2).length;
+  // Comboios / Autocarros (CP, Rede Expressos, RegioJet): crianças <4 anos viajam grátis
+  const transitFreeKids = ages.filter((a) => a < 4).length;
+  const transitPaidPax = Math.max(1, rawAdults + ages.filter((a) => a >= 4).length);
+
+  // Alojamentos: bebés (<2) dormem em berço (não contam como cama/hóspede pago nem forçam quarto extra)
+  const hotelChildrenAges = ages.filter((a) => a >= 2);
+  const bedGuests = rawAdults + hotelChildrenAges.length;
   const rooms = Math.max(1, Math.ceil(bedGuests / 2));
 
   // Airbnb: 13+ = adults, 2–12 = children, 0–1 = infants
@@ -136,6 +153,7 @@ export function classifyTravelers(
     rawAdults,
     childAges: ages,
     totalGuests,
+    seatedPax,
     infants,
     kids2to11,
     teens12to15,
@@ -157,13 +175,28 @@ export function classifyTravelers(
     tvInfants,
     flixAdults,
     flixChildren,
+    flixInfants,
+    flixPaidPax,
+    transitPaidPax,
+    transitFreeKids,
     bedGuests,
+    hotelChildrenAges,
     rooms,
     airbnbAdults,
     airbnbChildren,
     airbnbInfants,
     agesKey,
   };
+}
+
+/** Descrição canónica em PT do grupo (traduzida automaticamente pelo localizeDynamicText). */
+export function formatGroupCountPt(tb: TravelerBreakdown): string {
+  if (tb.infants <= 0) {
+    return `${tb.totalGuests} ${tb.totalGuests === 1 ? 'pessoa' : 'pessoas'}`;
+  }
+  const seatedLabel = `${tb.seatedPax} ${tb.seatedPax === 1 ? 'lugar' : 'lugares'}`;
+  const infantLabel = `${tb.infants} ${tb.infants === 1 ? 'bebé ao colo' : 'bebés ao colo'}`;
+  return `${seatedLabel} + ${infantLabel}`;
 }
 
 export function classifyQueryTravelers(query: Pick<TripQuery, 'adults' | 'children' | 'childAges'>): TravelerBreakdown {
