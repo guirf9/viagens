@@ -480,74 +480,76 @@ export async function fetchApifyRoundTripFlights(
     return cached;
   }
 
-  const rows = await runApifyActorSync(
-    APIFY_FLIGHTS_ACTOR,
-    {
-      origin: depIata,
-      destination: arrIata,
-      departureDate: outboundDate,
-      returnDate,
-      adults: tb.gfAdults,
-      children: tb.gfChildren,
-      infantsOnLap: tb.gfInfantsOnLap,
-      infantsInSeat: tb.gfInfantsInSeat,
-      cabinClass: 'economy',
-      currency: 'EUR',
-      market: 'pt',
-      language: safeLang(query.lang),
-      sortBy: 'price',
-      maxResults: 8,
-      resolveReturnFlights: true,
-      maxReturnResolutions: 2,
-      maxReturnOptions: 6,
-      kayakWhenGoogleEmpty: false,
-      includePriceInsights: false,
-      includeRunSummary: false,
-    },
-    26
-  );
+  // Executa ida (tarifa ida+volta) e volta em PARALELO com `resolveReturnFlights: false` (~8–12s total em vez de >45s sequenciais!)
+  const commonInput = {
+    adults: tb.gfAdults,
+    children: tb.gfChildren,
+    infantsOnLap: tb.gfInfantsOnLap,
+    infantsInSeat: tb.gfInfantsInSeat,
+    cabinClass: 'economy',
+    currency: 'EUR',
+    market: 'pt',
+    language: safeLang(query.lang),
+    sortBy: 'price',
+    maxResults: 6,
+    resolveReturnFlights: false,
+    kayakWhenGoogleEmpty: false,
+    includePriceInsights: false,
+    includeRunSummary: false,
+  };
 
-  const validRows = rows.filter(
-    (r) => !r.error && r.type !== 'search_summary' && r.type !== 'run_summary'
-  );
+  const [outRowsRaw, inRowsRaw] = await Promise.all([
+    runApifyActorSync(
+      APIFY_FLIGHTS_ACTOR,
+      {
+        ...commonInput,
+        origin: depIata,
+        destination: arrIata,
+        departureDate: outboundDate,
+        returnDate,
+      },
+      26
+    ),
+    runApifyActorSync(
+      APIFY_FLIGHTS_ACTOR,
+      {
+        ...commonInput,
+        origin: arrIata,
+        destination: depIata,
+        departureDate: returnDate,
+      },
+      26
+    ),
+  ]);
 
-  const outOptions: TransportOption[] = [];
-  const inOptions: TransportOption[] = [];
-  const seenReturnKeys = new Set<string>();
+  const filterValid = (list: Record<string, unknown>[]) =>
+    list.filter((r) => !r.error && r.type !== 'search_summary' && r.type !== 'run_summary');
 
-  for (let i = 0; i < validRows.length && outOptions.length < 8; i++) {
-    const row = validRows[i];
-    const outOpt = mapApifyFlightRow({
-      row,
-      idx: i,
-      legIndex: 0,
-      direction: 'ida',
-      fallbackDate: outboundDate,
-      fromCity: query.origin.trim(),
-      toCity: query.destination.trim(),
-      depIata,
-      arrIata,
-      query,
-      isRoundTripHalf: true,
-    });
-    if (outOpt) outOptions.push(outOpt);
+  const outOptions = filterValid(outRowsRaw)
+    .map((row, idx) =>
+      mapApifyFlightRow({
+        row,
+        idx,
+        legIndex: 0,
+        direction: 'ida',
+        fallbackDate: outboundDate,
+        fromCity: query.origin.trim(),
+        toCity: query.destination.trim(),
+        depIata,
+        arrIata,
+        query,
+        isRoundTripHalf: true,
+      })
+    )
+    .filter((x): x is TransportOption => x !== null)
+    .sort((a, b) => a.priceTotal - b.priceTotal)
+    .slice(0, 6);
 
-    const rawReturns = Array.isArray(row.returnOptions)
-      ? (row.returnOptions as Record<string, unknown>[])
-      : row.cheapestReturn && typeof row.cheapestReturn === 'object'
-        ? [row.cheapestReturn as Record<string, unknown>]
-        : [];
-
-    const parentPrice = parsePriceNum(row.totalPrice) ?? parsePriceNum(row.price) ?? undefined;
-    for (let rIdx = 0; rIdx < rawReturns.length && inOptions.length < 8; rIdx++) {
-      const retRow = rawReturns[rIdx];
-      const retOpt = mapApifyFlightRow({
-        row: {
-          ...retRow,
-          airline: retRow.airline || row.airline,
-          googleFlightsUrl: retRow.googleFlightsUrl || row.googleFlightsUrl,
-        },
-        idx: inOptions.length,
+  const inOptions = filterValid(inRowsRaw)
+    .map((row, idx) =>
+      mapApifyFlightRow({
+        row,
+        idx,
         legIndex: 1,
         direction: 'volta',
         fallbackDate: returnDate,
@@ -556,33 +558,12 @@ export async function fetchApifyRoundTripFlights(
         depIata: arrIata,
         arrIata: depIata,
         query,
-        isRoundTripHalf: true,
-        rtPriceTotal: parentPrice,
-      });
-      if (retOpt) {
-        const key = `${retOpt.provider}|${retOpt.departTime}|${retOpt.arriveTime}|${retOpt.priceTotal}`;
-        if (!seenReturnKeys.has(key)) {
-          seenReturnKeys.add(key);
-          inOptions.push(retOpt);
-        }
-      }
-    }
-  }
-
-  // Se o actor não devolveu `returnOptions[]` preenchido, consulta 1 sentido para a volta
-  if (outOptions.length > 0 && inOptions.length === 0) {
-    const owIn = await fetchApifyOneWayFlights({
-      query,
-      legIndex: 1,
-      direction: 'volta',
-      fromCity: query.destination.trim(),
-      toCity: query.origin.trim(),
-      date: returnDate,
-      originIataOverride: destIataOverride,
-      destIataOverride: originIataOverride,
-    });
-    inOptions.push(...owIn);
-  }
+        isRoundTripHalf: false,
+      })
+    )
+    .filter((x): x is TransportOption => x !== null)
+    .sort((a, b) => a.priceTotal - b.priceTotal)
+    .slice(0, 6);
 
   const combined = [...outOptions, ...inOptions];
   if (outOptions.length > 0 && inOptions.length > 0) {

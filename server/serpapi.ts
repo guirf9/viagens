@@ -720,7 +720,7 @@ export async function fetchSerpApiRoundTripFlights(
     // Fallback: se round_trip não devolver tarifas (comum em rotas low-cost europeias como LIS↔ZAG),
     // consulta one-way independente na ida E na volta para capturar todas as low-cost e ligações de 1 escala!
     if (outOffers.length === 0) {
-      // Fallback 1: Apify Google Flights (ida+volta numa única chamada com $5/mês grátis renováveis!)
+      // Fallback 1: Apify Google Flights (ida+volta em paralelo com $5/mês grátis renováveis!)
       if (apifyConfigured()) {
         const apifyRt = await fetchApifyRoundTripFlights(
           query,
@@ -736,6 +736,8 @@ export async function fetchSerpApiRoundTripFlights(
           setCachedJson(cacheKey, apifyRt, SERP_FLIGHT_TTL);
           return apifyRt;
         }
+        // Evita chamar Apify novamente no fallback one-way se já devolveu dados parciais
+        if (apifyRt.length > 0) return apifyRt;
       }
 
       const [owOut, owIn] = await Promise.all([
