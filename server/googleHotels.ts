@@ -39,6 +39,10 @@ export function searchApiConfigured(): boolean {
   return Boolean(getEnv('SEARCHAPI_KEY')?.trim());
 }
 
+export function dataForSeoConfigured(): boolean {
+  return Boolean(getEnv('DATAFORSEO_LOGIN')?.trim() && getEnv('DATAFORSEO_PASSWORD')?.trim());
+}
+
 interface GoogleHotelProp {
   name?: string;
   type?: string;
@@ -298,6 +302,193 @@ export async function fetchSearchApiGoogleHotels(args: {
       });
       options = [...options, ...vrOpts].sort((a, b) => (a.priceTotal ?? Infinity) - (b.priceTotal ?? Infinity)).slice(0, 10);
     }
+
+    const sources: SourceLink[] =
+      options.length > 0
+        ? [
+            {
+              title: st.googleHotelsSource(city),
+              url: buildGoogleHotelsUrl({
+                city,
+                checkIn: args.checkIn,
+                checkOut: args.checkOut,
+                adults: args.query.adults,
+                children: childrenCount,
+                lang,
+              }),
+            },
+          ]
+        : [];
+
+    const result = { options, sources };
+    if (options.length > 0) {
+      googleHotelsMemCache.set(cacheKey, result);
+      setCachedJson(cacheKey, result, GOOGLE_HOTELS_TTL);
+    }
+    return result;
+  } catch {
+    return { options: [], sources: [] };
+  }
+}
+
+interface DataForSeoHotelItem {
+  title?: string;
+  hotel_identifier?: string;
+  stars?: number;
+  url?: string;
+  price?: { price?: number; displayed_price?: string };
+  prices?: { price?: number; displayed_price?: string };
+  overview_images?: string[];
+  hotel_images?: string[];
+  location?: { latitude?: number; longitude?: number };
+  rating?: { value?: number; votes_count?: number };
+}
+
+/**
+ * Pesquisa Google Hotels LIVE via DataForSEO Business Data API (`hotel_searches/live`, pay-as-you-go ~$0,004/pesquisa)
+ * com `sort_by: 'lowest_price'` e cache persistente de 12h na Cloudflare D1.
+ */
+export async function fetchDataForSeoGoogleHotels(args: {
+  query: TripQuery;
+  city: string;
+  country?: string;
+  lat?: number;
+  lon?: number;
+  checkIn: string;
+  checkOut: string;
+  nights: number;
+}): Promise<{ options: LodgingOption[]; sources: SourceLink[] }> {
+  const login = getEnv('DATAFORSEO_LOGIN')?.trim();
+  const password = getEnv('DATAFORSEO_PASSWORD')?.trim();
+  if (!login || !password) return { options: [], sources: [] };
+
+  const lang = safeLang(args.query.lang);
+  const st = serverT(lang);
+  const city = args.city.trim();
+  const childrenCount = Math.max(0, args.query.children);
+  const rooms = Math.max(1, Math.ceil((args.query.adults + childrenCount) / 2));
+  const cacheKey = `ghotels:dfs:v1|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${args.query.adults}|${childrenCount}|${lang}`;
+
+  const cached =
+    googleHotelsMemCache.get(cacheKey) ||
+    (await getCachedJson<{ options: LodgingOption[]; sources: SourceLink[] }>(cacheKey));
+  if (cached) {
+    googleHotelsMemCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const keyword = args.country ? `Hotels in ${city}, ${args.country}` : `Hotels in ${city}`;
+  const taskBody: Record<string, unknown> = {
+    keyword,
+    language_code: lang,
+    currency: 'EUR',
+    check_in: args.checkIn,
+    check_out: args.checkOut,
+    adults: Math.max(1, args.query.adults),
+    sort_by: 'lowest_price',
+    depth: 20,
+  };
+  if (typeof args.lat === 'number' && typeof args.lon === 'number') {
+    taskBody.location_coordinate = `${args.lat.toFixed(4)},${args.lon.toFixed(4)},11z`;
+  } else {
+    taskBody.location_code = 2620; // Portugal (global Google Hotels query with city in keyword)
+  }
+  if (childrenCount > 0) {
+    taskBody.children = Array(childrenCount).fill(8);
+  }
+
+  try {
+    const auth = btoa(`${login}:${password}`);
+    const res = await fetch('https://api.dataforseo.com/v3/business_data/google/hotel_searches/live', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify([taskBody]),
+      signal: AbortSignal.timeout(18000),
+    });
+    if (!res.ok) return { options: [], sources: [] };
+    const data = (await res.json()) as {
+      tasks?: Array<{
+        result?: Array<{ items?: DataForSeoHotelItem[] }>;
+      }>;
+    };
+    const items = data.tasks?.[0]?.result?.[0]?.items || [];
+
+    const options: LodgingOption[] = items
+      .map((item) => {
+        const name = item.title?.trim();
+        const rawNight = item.prices?.price ?? item.price?.price ?? 0;
+        if (!name || typeof rawNight !== 'number' || rawNight <= 0) return null;
+        const perNight = Math.round(rawNight);
+        const total = Math.round(perNight * Math.max(1, args.nights));
+        const rawRating = item.rating?.value;
+        const rating10 =
+          typeof rawRating === 'number' && rawRating > 0
+            ? Math.round((rawRating <= 5 ? rawRating * 2 : rawRating) * 10) / 10
+            : null;
+        const isHostel = /hostel|albergue|ostello/i.test(name);
+        const bookingSearchUrl = lodgingLink({
+          name,
+          city,
+          checkIn: args.checkIn,
+          checkOut: args.checkOut,
+          query: args.query,
+        });
+        const googleHotelsUrl = buildGoogleHotelsUrl({
+          name,
+          city,
+          checkIn: args.checkIn,
+          checkOut: args.checkOut,
+          adults: args.query.adults,
+          children: childrenCount,
+          lang,
+        });
+        const imageUrl = item.overview_images?.[0] || item.hotel_images?.[0];
+        return {
+          name,
+          perNight,
+          total,
+          rating10,
+          reviews: item.rating?.votes_count,
+          stars: typeof item.stars === 'number' && item.stars > 0 ? item.stars : null,
+          kind: isHostel ? st.accommTypes.hostel : st.accommTypes.hotel,
+          lat: item.location?.latitude,
+          lon: item.location?.longitude,
+          imageUrl,
+          directHotelUrl: item.url || undefined,
+          googleHotelsUrl,
+          bookingSearchUrl,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .sort((a, b) => a.total - b.total)
+      .slice(0, 10)
+      .map((h, idx) => ({
+        id: `gh-dfs-${city}-${idx}`,
+        city,
+        name: h.name,
+        kind: h.kind,
+        stars: h.stars,
+        area: `${city}${h.reviews ? ` (${st.reviewsWord(h.reviews)})` : ''}`,
+        pricePerNight: h.perNight,
+        priceTotal: h.total,
+        checkInTime: h.kind === st.accommTypes.hostel ? '14:00' : '15:00',
+        checkOutTime: '11:00',
+        rating: h.rating10,
+        approximate: false,
+        availableConfirmed: true,
+        roomsCount: rooms,
+        providerName: 'Google Hotels',
+        imageUrl: h.imageUrl,
+        lat: h.lat,
+        lon: h.lon,
+        directHotelUrl: h.directHotelUrl,
+        googleHotelsUrl: h.googleHotelsUrl,
+        notes: st.confirmedVia('Google Hotels'),
+        bookingUrl: h.googleHotelsUrl || h.bookingSearchUrl,
+      }));
 
     const sources: SourceLink[] =
       options.length > 0

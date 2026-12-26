@@ -24,6 +24,8 @@ import {
   fetchSerpApiOneWayFlights,
   fetchSerpApiRoundTripFlights,
   fetchSerpApiTransit,
+  googleFlightsConfigured,
+  hasDedicatedGoogleFlightsProvider,
   serpApiConfigured,
   type SerpTransitResult,
 } from './serpapi.js';
@@ -973,7 +975,7 @@ async function fetchCrossLowCostConnectingLeg(args: {
   date: string;
   excludeHubs?: Set<string>;
 }): Promise<TransportOption[]> {
-  if (!serpApiConfigured()) return [];
+  if (!googleFlightsConfigured() && !travelpayoutsConfigured()) return [];
   const loc = safeLang(args.query.lang);
   try {
     const origCode = args.originIata.toUpperCase();
@@ -1622,10 +1624,10 @@ async function searchOneMultiCityLeg(args: {
 
   let flatOptions = (await Promise.all(tasks)).flat();
 
-  // SerpApi Google Voos: usado em fallback quando Travelpayouts + Ryanair ainda não trouxeram cobertura suficiente
-  // (em intercontinental se < 2 voos; na Europa se < 2 voos ou sem outra companhia quando o voo mais barato > 75€/pax),
-  // sempre protegido pela cache persistente de 6h na Cloudflare D1!
-  if (serpApiConfigured() && fromIata && toIata && fromIata !== toIata) {
+  // Google Voos LIVE (cascata SearchApi.io -> HasData -> SerpApi, com cache persistente de 6h na Cloudflare D1):
+  // Quando existe fornecedor dedicado (SearchApi/HasData), compara TODAS as companhias (TAP, easyJet, Wizz Air, Vueling,
+  // Transavia, Azores Airlines, Emirates, United, LATAM, etc.) sempre que faltam companhias além da Ryanair.
+  if (googleFlightsConfigured() && fromIata && toIata && fromIata !== toIata) {
     const paxCountLocal = Math.max(1, query.adults + query.children);
     const flightsFound = flatOptions.filter((o) => o.mode === 'aviao');
     const nonRyrFlights = flightsFound.filter((o) => !o.id.startsWith('ryr-'));
@@ -1634,9 +1636,12 @@ async function searchOneMultiCityLeg(args: {
         ? Math.min(...flightsFound.map((o) => o.pricePerPerson ?? o.priceTotal / paxCountLocal))
         : Infinity;
 
+    const dedicatedGf = hasDedicatedGoogleFlightsProvider();
     const needsSerpFlights = isIntercontinental
       ? flightsFound.length < 2
-      : flightsFound.length < 2 || (nonRyrFlights.length === 0 && cheapestSoFar > 75);
+      : dedicatedGf
+        ? flightsFound.length < 2 || nonRyrFlights.length === 0
+        : flightsFound.length < 2 || (nonRyrFlights.length === 0 && cheapestSoFar > 75);
 
     if (needsSerpFlights) {
       sources.push({
@@ -1994,6 +1999,35 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
               );
             }
           }
+        }
+      }
+      if (googleFlightsConfigured() && fromIata && toIata && fromIata !== toIata) {
+        const bestDayFlights = flatOpts.filter((o) => o.mode === 'aviao' && o.date === bestDep);
+        const nonRyrBest = bestDayFlights.filter((o) => !o.id.startsWith('ryr-'));
+        const needBestGf = isIntercontinental
+          ? bestDayFlights.length < 2
+          : hasDedicatedGoogleFlightsProvider()
+            ? bestDayFlights.length < 2 || nonRyrBest.length === 0
+            : bestDayFlights.length < 2;
+        if (needBestGf) {
+          sources.push({
+            title: `Google Voos (${fromIata} → ${toIata})`,
+            url: `https://www.google.com/travel/flights?q=${encodeURIComponent(
+              `Flights from ${fromIata} to ${toIata} on ${bestDep} one way`
+            )}&curr=EUR&hl=${googleHl(lang)}`,
+          });
+          enrichTasks.push(
+            fetchSerpApiOneWayFlights({
+              query,
+              legIndex: 0,
+              direction: 'ida',
+              fromCity: origin,
+              toCity: destination,
+              date: bestDep,
+              originIataOverride: fromIata,
+              destIataOverride: toIata,
+            })
+          );
         }
       }
       const canTryTransitOw =
@@ -2777,10 +2811,10 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     }
   }
 
-  // Google Voos via SerpApi (com cache persistente 6h na Cloudflare D1):
-  // Corre automaticamente sempre que Travelpayouts + Ryanair ainda não cobriram bem ida e volta
-  // (em intercontinental se < 2 pares; na Europa se faltar voo na ida/volta ou sem companhia além da Ryanair acima de 75€/pax).
-  if (serpApiConfigured() && globalOriginIata && globalDestIata && globalOriginIata !== globalDestIata) {
+  // Google Voos LIVE (cascata SearchApi.io -> HasData -> SerpApi, com cache persistente de 6h na Cloudflare D1):
+  // Quando existe fornecedor dedicado (SearchApi/HasData), compara TODAS as companhias aéreas (TAP, easyJet, Wizz Air,
+  // Vueling, Transavia, Azores Airlines, Iberia, Air France, KLM, Emirates, United, LATAM, etc.) além da Ryanair.
+  if (googleFlightsConfigured() && globalOriginIata && globalDestIata && globalOriginIata !== globalDestIata) {
     const outFlightsInit = flatResults.filter(
       (o) => o.direction === 'ida' && o.mode === 'aviao' && (!isFlexible || o.date === primaryDep)
     );
@@ -2798,12 +2832,18 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         ? Math.min(...inFlightsInit.map((o) => o.pricePerPerson ?? o.priceTotal / paxCountAll))
         : Infinity;
 
+    const dedicatedGf = hasDedicatedGoogleFlightsProvider();
     const needsSerpRt = isIntercontinental
       ? outFlightsInit.length < 2 || inFlightsInit.length < 2
-      : outFlightsInit.length < 2 ||
-        inFlightsInit.length < 2 ||
-        (nonRyrOut.length === 0 && minOutInit > 75) ||
-        (nonRyrIn.length === 0 && minInInit > 75);
+      : dedicatedGf
+        ? outFlightsInit.length < 2 ||
+          inFlightsInit.length < 2 ||
+          nonRyrOut.length === 0 ||
+          nonRyrIn.length === 0
+        : outFlightsInit.length < 2 ||
+          inFlightsInit.length < 2 ||
+          (nonRyrOut.length === 0 && minOutInit > 75) ||
+          (nonRyrIn.length === 0 && minInInit > 75);
 
     if (needsSerpRt) {
       sources.push({

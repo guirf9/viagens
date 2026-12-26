@@ -8,6 +8,7 @@ const TP_TTL_SECONDS = 4 * 60 * 60; // 4 horas em Cloudflare D1
 
 const AIRLINE_NAMES: Record<string, string> = {
   TP: 'TAP Air Portugal',
+  NI: 'Portugália / TAP Express',
   FR: 'Ryanair',
   RK: 'Ryanair UK',
   MW: 'Malta Air',
@@ -25,7 +26,9 @@ const AIRLINE_NAMES: Record<string, string> = {
   V7: 'Volotea',
   IB: 'Iberia',
   I2: 'Iberia Express',
+  YW: 'Air Nostrum / Iberia Regional',
   UX: 'Air Europa',
+  NT: 'Binter Canarias',
   AF: 'Air France',
   KL: 'KLM',
   LH: 'Lufthansa',
@@ -50,25 +53,39 @@ const AIRLINE_NAMES: Record<string, string> = {
   KM: 'KM Malta Airlines',
   BT: 'airBaltic',
   FI: 'Icelandair',
+  OG: 'PLAY',
+  N0: 'Norse Atlantic',
   PC: 'Pegasus',
   TK: 'Turkish Airlines',
   EK: 'Emirates',
   QR: 'Qatar Airways',
   EY: 'Etihad',
   AT: 'Royal Air Maroc',
+  DT: 'TAAG',
+  VR: 'Cabo Verde Airlines',
   S4: 'Azores Airlines',
   DL: 'Delta',
   UA: 'United',
   AA: 'American Airlines',
   AC: 'Air Canada',
+  TS: 'Air Transat',
+  WS: 'WestJet',
   LA: 'LATAM',
   AD: 'Azul',
+  G3: 'GOL',
+  AV: 'Avianca',
+  CM: 'Copa Airlines',
+  AM: 'Aeroméxico',
   NH: 'ANA',
   JL: 'Japan Airlines',
   SQ: 'Singapore Airlines',
+  CX: 'Cathay Pacific',
   CA: 'Air China',
   TR: 'Scoot',
   LS: 'Jet2',
+  BY: 'TUI Airways',
+  TB: 'TUI fly',
+  X3: 'TUI fly',
 };
 
 interface TpPriceItem {
@@ -141,6 +158,7 @@ const TRANSAVIA_CODES = new Set(['HV', 'TO']);
 /** URLs oficiais diretos de cada companhia aérea (para "Ir direto para <Companhia>" abrir SEMPRE o site da companhia). */
 const DIRECT_AIRLINE_HOME: Record<string, string> = {
   TP: 'https://www.flytap.com/pt-pt/',
+  NI: 'https://www.flytap.com/pt-pt/',
   W6: 'https://wizzair.com/',
   W4: 'https://wizzair.com/',
   W9: 'https://wizzair.com/',
@@ -148,7 +166,9 @@ const DIRECT_AIRLINE_HOME: Record<string, string> = {
   V7: 'https://www.volotea.com/',
   IB: 'https://www.iberia.com/',
   I2: 'https://www.iberiaexpress.com/',
+  YW: 'https://www.iberia.com/',
   UX: 'https://www.aireuropa.com/',
+  NT: 'https://www.bintercanarias.com/',
   AF: 'https://www.airfrance.com/',
   KL: 'https://www.klm.com/',
   LH: 'https://www.lufthansa.com/',
@@ -192,13 +212,27 @@ const DIRECT_AIRLINE_HOME: Record<string, string> = {
   CA: 'https://www.airchina.com/',
   TR: 'https://www.flyscoot.com/',
   LS: 'https://www.jet2.com/',
+  BY: 'https://www.tui.co.uk/flight/',
+  TB: 'https://www.tuifly.be/',
+  X3: 'https://www.tui.com/flug/',
+  OG: 'https://www.flyplay.com/',
+  N0: 'https://flynorse.com/',
+  TS: 'https://www.airtransat.com/',
+  WS: 'https://www.westjet.com/',
+  G3: 'https://www.voegol.com.br/',
+  AV: 'https://www.avianca.com/',
+  CM: 'https://www.copaair.com/',
+  AM: 'https://www.aeromexico.com/',
+  DT: 'https://www.taag.com/',
+  VR: 'https://www.caboverdeairlines.com/',
+  CX: 'https://www.cathaypacific.com/',
 };
 
 /**
  * Constrói o link DIRETO para o site oficial da companhia aérea (com rota, data e passageiros pré-preenchidos
  * sempre que a companhia suporta deep-link como Ryanair, easyJet e Transavia).
  */
-function buildDirectAirlineBookingUrl(args: {
+export function buildDirectAirlineBookingUrl(args: {
   airlineCode?: string;
   originIata: string;
   destIata: string;

@@ -10,7 +10,7 @@ import { addDays, diffDays, formatDatePt, todayStr } from '../src/utils/dates.js
 import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
 import { buildGoogleHotelsUrl } from './googleHotels.js';
-import { safeLang, serverT } from './i18n.js';
+import { googleHl, safeLang, serverT } from './i18n.js';
 import { iataFor, lodgingLink, transportLinks } from './links.js';
 
 const SERP_FLIGHT_TTL = 6 * 60 * 60; // 6 horas na Cloudflare D1
@@ -18,7 +18,27 @@ const SERP_HOTEL_TTL = 12 * 60 * 60; // 12 horas na Cloudflare D1 (poupa crédit
 const SERP_TRANSIT_TTL = 7 * 24 * 60 * 60; // 7 dias na Cloudflare D1 (horários/tarifas de referência)
 
 export function serpApiConfigured(): boolean {
-  return Boolean(getEnv('SERPAPI_KEY'));
+  return Boolean(getEnv('SERPAPI_KEY')?.trim());
+}
+
+/**
+ * Verdadeiro quando existe pelo menos um fornecedor LIVE de Google Voos configurado
+ * (SearchApi.io, HasData ou SerpApi) — cobre TODAS as companhias aéreas do mundo.
+ */
+export function googleFlightsConfigured(): boolean {
+  return Boolean(
+    getEnv('SEARCHAPI_KEY')?.trim() ||
+      getEnv('HASDATA_KEY')?.trim() ||
+      getEnv('SERPAPI_KEY')?.trim()
+  );
+}
+
+/**
+ * Verdadeiro quando está configurado um fornecedor dedicado (SearchApi.io ou HasData),
+ * permitindo ativar Google Voos também em rotas europeias para comparar easyJet, TAP, Wizz Air, Vueling, etc.
+ */
+export function hasDedicatedGoogleFlightsProvider(): boolean {
+  return Boolean(getEnv('SEARCHAPI_KEY')?.trim() || getEnv('HASDATA_KEY')?.trim());
 }
 
 const SERP_AIRPORT_GROUPS: Record<string, string> = {
@@ -41,9 +61,18 @@ function serpAirportCodeFromIata(code: string | null): string | null {
   return SERP_AIRPORT_GROUPS[code] || code;
 }
 
+type GoogleFlightsProvider = 'searchapi' | 'hasdata' | 'serpapi';
+
+interface SerpFlightAirport {
+  name?: string;
+  id?: string;
+  date?: string;
+  time?: string;
+}
+
 interface SerpFlightLeg {
-  departure_airport?: { name?: string; id?: string; time?: string };
-  arrival_airport?: { name?: string; id?: string; time?: string };
+  departure_airport?: SerpFlightAirport;
+  arrival_airport?: SerpFlightAirport;
   duration?: number;
   airline?: string;
   flight_number?: string;
@@ -59,6 +88,276 @@ interface SerpFlightOffer {
 
 const serpFlightCache = new Map<string, TransportOption[]>();
 const serpHotelCache = new Map<string, { options: LodgingOption[]; sources: SourceLink[] }>();
+
+function parseNumericPrice(val: unknown): number | undefined {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
+  if (typeof val === 'string') {
+    const clean = val.replace(/[^0-9.,]/g, '').replace(',', '.');
+    const n = Number(clean);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return undefined;
+}
+
+function padTimeHhMm(raw: string, fallback: string): string {
+  const m = raw.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return fallback;
+  return `${m[1].padStart(2, '0')}:${m[2]}`;
+}
+
+function splitAirportDateTime(
+  airport: SerpFlightAirport | undefined,
+  fallbackDate: string,
+  fallbackTime: string
+): { date: string; time: string } {
+  const rawDate = (airport?.date || '').trim();
+  const rawTime = (airport?.time || '').trim();
+  if (rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+    return { date: rawDate, time: padTimeHhMm(rawTime, fallbackTime) };
+  }
+  if (rawTime) {
+    const parts = rawTime.split(/[ T]+/);
+    if (parts.length >= 2 && /^\d{4}-\d{2}-\d{2}$/.test(parts[0])) {
+      return { date: parts[0], time: padTimeHhMm(parts[1], fallbackTime) };
+    }
+    const m = rawTime.match(/(\d{1,2}):(\d{2})/);
+    if (m) return { date: fallbackDate, time: `${m[1].padStart(2, '0')}:${m[2]}` };
+  }
+  return { date: fallbackDate, time: fallbackTime };
+}
+
+function normalizeGenericAirport(raw: unknown, fallbackTime?: unknown): SerpFlightAirport {
+  if (typeof raw === 'string') {
+    return {
+      id: raw.length <= 4 ? raw.toUpperCase() : undefined,
+      name: raw,
+      time: typeof fallbackTime === 'string' ? fallbackTime : undefined,
+    };
+  }
+  const obj = (raw || {}) as Record<string, unknown>;
+  return {
+    name: typeof obj.name === 'string' ? obj.name : undefined,
+    id: typeof obj.id === 'string' ? obj.id : typeof obj.code === 'string' ? obj.code : undefined,
+    date: typeof obj.date === 'string' ? obj.date : undefined,
+    time:
+      typeof obj.time === 'string'
+        ? obj.time
+        : typeof fallbackTime === 'string'
+          ? fallbackTime
+          : undefined,
+  };
+}
+
+function normalizeFlightOffers(rawList: unknown[]): SerpFlightOffer[] {
+  const out: SerpFlightOffer[] = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const rawLegs = Array.isArray(rec.flights) ? rec.flights : [];
+    const flights: SerpFlightLeg[] = rawLegs
+      .filter((l): l is Record<string, unknown> => Boolean(l && typeof l === 'object'))
+      .map((l) => ({
+        departure_airport: normalizeGenericAirport(
+          l.departure_airport ?? l.departureAirport,
+          l.departure_time ?? l.departureTime
+        ),
+        arrival_airport: normalizeGenericAirport(
+          l.arrival_airport ?? l.arrivalAirport,
+          l.arrival_time ?? l.arrivalTime
+        ),
+        duration: typeof l.duration === 'number' ? l.duration : undefined,
+        airline: typeof l.airline === 'string' ? l.airline : undefined,
+        flight_number:
+          typeof l.flight_number === 'string'
+            ? l.flight_number
+            : typeof l.flightNumber === 'string'
+              ? l.flightNumber
+              : undefined,
+      }));
+    if (flights.length === 0) continue;
+
+    const rawLayovers = Array.isArray(rec.layovers) ? rec.layovers : [];
+    const layovers = rawLayovers
+      .filter((lv): lv is Record<string, unknown> => Boolean(lv && typeof lv === 'object'))
+      .map((lv) => ({
+        duration: typeof lv.duration === 'number' ? lv.duration : undefined,
+        name:
+          typeof lv.name === 'string'
+            ? lv.name
+            : typeof lv.airport === 'string'
+              ? lv.airport
+              : undefined,
+        id:
+          typeof lv.id === 'string'
+            ? lv.id
+            : typeof lv.airport === 'string' && lv.airport.length <= 4
+              ? lv.airport
+              : undefined,
+        overnight: Boolean(lv.overnight),
+      }));
+
+    const totalDuration =
+      typeof rec.total_duration === 'number'
+        ? rec.total_duration
+        : typeof rec.totalDuration === 'number'
+          ? rec.totalDuration
+          : flights.reduce((sum, f) => sum + (f.duration || 0), 0) || undefined;
+
+    out.push({
+      flights,
+      layovers: layovers.length > 0 ? layovers : undefined,
+      total_duration: totalDuration,
+      price: parseNumericPrice(rec.price),
+      departure_token:
+        typeof rec.departure_token === 'string'
+          ? rec.departure_token
+          : typeof rec.departureToken === 'string'
+            ? rec.departureToken
+            : undefined,
+    });
+  }
+  return out;
+}
+
+function getActiveFlightProviders(preferred?: GoogleFlightsProvider): GoogleFlightsProvider[] {
+  const all: GoogleFlightsProvider[] = [];
+  if (getEnv('SEARCHAPI_KEY')?.trim()) all.push('searchapi');
+  if (getEnv('HASDATA_KEY')?.trim()) all.push('hasdata');
+  if (getEnv('SERPAPI_KEY')?.trim()) all.push('serpapi');
+  if (preferred && all.includes(preferred)) return [preferred];
+  return all;
+}
+
+async function queryGoogleFlightsBackend(args: {
+  provider: GoogleFlightsProvider;
+  depIata: string;
+  arrIata: string;
+  outboundDate: string;
+  returnDate?: string;
+  adults: number;
+  children: number;
+  lang: string;
+  departureToken?: string;
+}): Promise<SerpFlightOffer[]> {
+  const adults = String(Math.max(1, args.adults));
+  const childrenCount = Math.max(0, args.children);
+  const isRt = Boolean(args.returnDate);
+
+  if (args.provider === 'searchapi') {
+    const apiKey = getEnv('SEARCHAPI_KEY')?.trim();
+    if (!apiKey) return [];
+    const params = new URLSearchParams({
+      engine: 'google_flights',
+      flight_type: isRt ? 'round_trip' : 'one_way',
+      departure_id: args.depIata,
+      arrival_id: args.arrIata,
+      outbound_date: args.outboundDate,
+      adults,
+      currency: 'EUR',
+      gl: 'pt',
+      hl: args.lang,
+      api_key: apiKey,
+    });
+    if (isRt && args.returnDate) params.set('return_date', args.returnDate);
+    if (childrenCount > 0) params.set('children', String(childrenCount));
+    if (args.departureToken) params.set('departure_token', args.departureToken);
+
+    const res = await fetch(`https://www.searchapi.io/api/v1/search?${params.toString()}`, {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      best_flights?: unknown[];
+      other_flights?: unknown[];
+    };
+    return normalizeFlightOffers([...(data.best_flights || []), ...(data.other_flights || [])]);
+  }
+
+  if (args.provider === 'hasdata') {
+    const apiKey = getEnv('HASDATA_KEY')?.trim();
+    if (!apiKey) return [];
+    const params = new URLSearchParams({
+      departureId: args.depIata,
+      arrivalId: args.arrIata,
+      outboundDate: args.outboundDate,
+      type: isRt ? 'roundTrip' : 'oneWay',
+      adults,
+      currency: 'EUR',
+      gl: 'pt',
+      hl: args.lang,
+    });
+    if (isRt && args.returnDate) params.set('returnDate', args.returnDate);
+    if (childrenCount > 0) params.set('children', String(childrenCount));
+    if (args.departureToken) params.set('departureToken', args.departureToken);
+
+    const res = await fetch(`https://api.hasdata.com/scrape/google/flights?${params.toString()}`, {
+      headers: { 'x-api-key': apiKey },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return [];
+    const raw = (await res.json()) as Record<string, unknown>;
+    const payload = (raw.json && typeof raw.json === 'object' ? raw.json : raw) as Record<string, unknown>;
+    const combined = [
+      ...(Array.isArray(payload.bestFlights) ? payload.bestFlights : []),
+      ...(Array.isArray(payload.otherFlights) ? payload.otherFlights : []),
+      ...(Array.isArray(payload.allFlights) ? payload.allFlights : []),
+      ...(Array.isArray(payload.best_flights) ? payload.best_flights : []),
+      ...(Array.isArray(payload.other_flights) ? payload.other_flights : []),
+    ];
+    return normalizeFlightOffers(combined);
+  }
+
+  const apiKey = getEnv('SERPAPI_KEY')?.trim();
+  if (!apiKey) return [];
+  const params = new URLSearchParams({
+    engine: 'google_flights',
+    departure_id: args.depIata,
+    arrival_id: args.arrIata,
+    outbound_date: args.outboundDate,
+    type: isRt ? '1' : '2',
+    adults,
+    children: String(childrenCount),
+    currency: 'EUR',
+    hl: args.lang,
+    gl: 'pt',
+    api_key: apiKey,
+  });
+  if (isRt && args.returnDate) params.set('return_date', args.returnDate);
+  if (args.departureToken) params.set('departure_token', args.departureToken);
+
+  const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) return [];
+  const data = (await res.json()) as {
+    best_flights?: unknown[];
+    other_flights?: unknown[];
+  };
+  return normalizeFlightOffers([...(data.best_flights || []), ...(data.other_flights || [])]);
+}
+
+async function queryGoogleFlightsCascade(args: {
+  depIata: string;
+  arrIata: string;
+  outboundDate: string;
+  returnDate?: string;
+  adults: number;
+  children: number;
+  lang: string;
+  departureToken?: string;
+  preferredProvider?: GoogleFlightsProvider;
+}): Promise<{ offers: SerpFlightOffer[]; provider: GoogleFlightsProvider | null }> {
+  const providers = getActiveFlightProviders(args.preferredProvider);
+  for (const provider of providers) {
+    try {
+      const offers = await queryGoogleFlightsBackend({ ...args, provider });
+      if (offers.length > 0) return { offers, provider };
+    } catch {
+      // tenta próximo fornecedor da cascata
+    }
+  }
+  return { offers: [], provider: null };
+}
 
 function mapSerpOffer(args: {
   offer: SerpFlightOffer;
@@ -90,12 +389,12 @@ function mapSerpOffer(args: {
   const legs = offer.flights!;
   const first = legs[0];
   const last = legs[legs.length - 1];
-  const depParts = (first.departure_airport?.time || `${fallbackDate} 08:00`).split(' ');
-  const arrParts = (last.arrival_airport?.time || `${fallbackDate} 10:00`).split(' ');
-  const depDate = depParts[0] || fallbackDate;
-  const depTime = (depParts[1] || '08:00').slice(0, 5);
-  const arrDate = arrParts[0] || depDate;
-  const arrTime = (arrParts[1] || '10:00').slice(0, 5);
+  const depDT = splitAirportDateTime(first.departure_airport, fallbackDate, '08:00');
+  const arrDT = splitAirportDateTime(last.arrival_airport, depDT.date, '10:00');
+  const depDate = depDT.date;
+  const depTime = depDT.time;
+  const arrDate = arrDT.date;
+  const arrTime = arrDT.time;
   const durMin = offer.total_duration || 120;
   const h = Math.floor(durMin / 60);
   const m = durMin % 60;
@@ -119,7 +418,7 @@ function mapSerpOffer(args: {
 
   const googleUrl = `https://www.google.com/travel/flights?q=${encodeURIComponent(
     `Flights from ${first.departure_airport?.id || depIata} to ${last.arrival_airport?.id || arrIata} on ${depDate}`
-  )}&curr=EUR&hl=pt-PT`;
+  )}&curr=EUR&hl=${googleHl(query.lang)}`;
 
   const layoverInfo = offer.layovers?.[0];
   let stopsLabel = 'Direto';
@@ -139,13 +438,13 @@ function mapSerpOffer(args: {
   let segments: TransportSegment[] | undefined;
   if (legs.length >= 2) {
     segments = legs.map((seg) => {
-      const sDep = (seg.departure_airport?.time || `${depDate} 08:00`).split(' ');
-      const sArr = (seg.arrival_airport?.time || `${depDate} 10:00`).split(' ');
+      const sDep = splitAirportDateTime(seg.departure_airport, depDate, '08:00');
+      const sArr = splitAirportDateTime(seg.arrival_airport, sDep.date, '10:00');
       const segAirline = seg.airline || airlines[0] || 'Companhia Aérea';
       const segFrom = seg.departure_airport?.id || fromCity;
       const segTo = seg.arrival_airport?.id || toCity;
       const segLink = transportLinks(
-        { mode: 'aviao', provider: segAirline, from: segFrom, to: segTo, date: sDep[0] || depDate },
+        { mode: 'aviao', provider: segAirline, from: segFrom, to: segTo, date: sDep.date },
         query
       );
       return {
@@ -153,10 +452,10 @@ function mapSerpOffer(args: {
         flightNumber: seg.flight_number || undefined,
         from: `${seg.departure_airport?.name || segFrom} (${seg.departure_airport?.id || segFrom})`,
         to: `${seg.arrival_airport?.name || segTo} (${seg.arrival_airport?.id || segTo})`,
-        date: sDep[0] || depDate,
-        departTime: (sDep[1] || '08:00').slice(0, 5),
-        arriveDate: sArr[0] || sDep[0] || depDate,
-        arriveTime: (sArr[1] || '10:00').slice(0, 5),
+        date: sDep.date,
+        departTime: sDep.time,
+        arriveDate: sArr.date,
+        arriveTime: sArr.time,
         priceTotal: 0,
         pricePerPerson: 0,
         bookingUrl: segLink.bookingUrl || googleUrl,
@@ -192,7 +491,7 @@ function mapSerpOffer(args: {
   };
 }
 
-/** Pesquisa de voo de 1 sentido (usado nas etapas de viagens multidestino) */
+/** Pesquisa de voo de 1 sentido via Google Voos LIVE (cascata SearchApi.io -> HasData -> SerpApi + cache 6h D1) */
 export async function fetchSerpApiOneWayFlights(args: {
   query: TripQuery;
   legIndex: number;
@@ -203,14 +502,13 @@ export async function fetchSerpApiOneWayFlights(args: {
   originIataOverride?: string | null;
   destIataOverride?: string | null;
 }): Promise<TransportOption[]> {
-  const apiKey = getEnv('SERPAPI_KEY');
-  if (!apiKey) return [];
+  if (!googleFlightsConfigured()) return [];
 
   const depIata = serpAirportCodeFromIata(args.originIataOverride || iataFor(args.fromCity));
   const arrIata = serpAirportCodeFromIata(args.destIataOverride || iataFor(args.toCity));
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
-  const cacheKey = `serp:ow|${depIata}|${arrIata}|${args.date}|${args.query.adults}|${args.query.children}`;
+  const cacheKey = `gflights:ow:v2|${depIata}|${arrIata}|${args.date}|${args.query.adults}|${args.query.children}`;
   const cached = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cached) {
     serpFlightCache.set(cacheKey, cached);
@@ -222,33 +520,20 @@ export async function fetchSerpApiOneWayFlights(args: {
     }));
   }
 
-  const params = new URLSearchParams({
-    engine: 'google_flights',
-    departure_id: depIata,
-    arrival_id: arrIata,
-    outbound_date: args.date,
-    type: '2',
-    adults: String(Math.max(1, args.query.adults)),
-    children: String(Math.max(0, args.query.children)),
-    currency: 'EUR',
-    hl: 'pt',
-    gl: 'pt',
-    api_key: apiKey,
-  });
-
   try {
-    const res = await fetch(`https://serpapi.com/search.json?${params.toString()}`, {
-      signal: AbortSignal.timeout(15000),
+    const { offers: rawOffers } = await queryGoogleFlightsCascade({
+      depIata,
+      arrIata,
+      outboundDate: args.date,
+      adults: args.query.adults,
+      children: args.query.children,
+      lang: safeLang(args.query.lang),
     });
-    if (!res.ok) return [];
-    const data = (await res.json()) as {
-      best_flights?: SerpFlightOffer[];
-      other_flights?: SerpFlightOffer[];
-    };
-    const offers = [...(data.best_flights || []), ...(data.other_flights || [])]
+
+    const offers = rawOffers
       .filter((f) => typeof f.price === 'number' && f.price > 0 && f.flights && f.flights.length > 0)
       .sort((a, b) => (a.price || 0) - (b.price || 0))
-      .slice(0, 6);
+      .slice(0, 8);
 
     const mapped = offers.map((offer, idx) =>
       mapSerpOffer({
@@ -275,7 +560,7 @@ export async function fetchSerpApiOneWayFlights(args: {
   }
 }
 
-/** Pesquisa de voos reais ida+volta (type=1 + departure_token) para melhor preço em ida e volta */
+/** Pesquisa de voos reais ida+volta via Google Voos LIVE (cascata SearchApi.io -> HasData -> SerpApi + cache 6h D1) */
 export async function fetchSerpApiRoundTripFlights(
   query: TripQuery,
   outboundDate: string,
@@ -283,52 +568,38 @@ export async function fetchSerpApiRoundTripFlights(
   originIataOverride?: string | null,
   destIataOverride?: string | null
 ): Promise<TransportOption[]> {
-  const apiKey = getEnv('SERPAPI_KEY');
-  if (!apiKey) return [];
+  if (!googleFlightsConfigured()) return [];
 
   const depIata = serpAirportCodeFromIata(originIataOverride || iataFor(query.origin.trim()));
   const arrIata = serpAirportCodeFromIata(destIataOverride || iataFor(query.destination.trim()));
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
-  const cacheKey = `serp:rt|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${query.adults}|${query.children}`;
+  const cacheKey = `gflights:rt:v2|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${query.adults}|${query.children}`;
   const cachedRt = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cachedRt) {
     serpFlightCache.set(cacheKey, cachedRt);
     return cachedRt;
   }
 
-  const baseParams = {
-    engine: 'google_flights',
-    departure_id: depIata,
-    arrival_id: arrIata,
-    outbound_date: outboundDate,
-    return_date: returnDate,
-    type: '1',
-    adults: String(Math.max(1, query.adults)),
-    children: String(Math.max(0, query.children)),
-    currency: 'EUR',
-    hl: 'pt',
-    gl: 'pt',
-    api_key: apiKey,
-  };
+  const lang = safeLang(query.lang);
 
   try {
-    const outRes = await fetch(
-      `https://serpapi.com/search.json?${new URLSearchParams(baseParams).toString()}`,
-      { signal: AbortSignal.timeout(15000) }
-    );
-    if (!outRes.ok) return [];
-    const outData = (await outRes.json()) as {
-      best_flights?: SerpFlightOffer[];
-      other_flights?: SerpFlightOffer[];
-    };
+    const { offers: rawOutOffers, provider: winningProvider } = await queryGoogleFlightsCascade({
+      depIata,
+      arrIata,
+      outboundDate,
+      returnDate,
+      adults: query.adults,
+      children: query.children,
+      lang,
+    });
 
-    const outOffers = [...(outData.best_flights || []), ...(outData.other_flights || [])]
+    const outOffers = rawOutOffers
       .filter((f) => typeof f.price === 'number' && f.price > 0 && f.flights && f.flights.length > 0)
       .sort((a, b) => (a.price || 0) - (b.price || 0))
-      .slice(0, 6);
+      .slice(0, 8);
 
-    // Fallback: se type=1 (ida+volta) não devolver tarifas (comum em rotas low-cost europeias como LIS↔ZAG),
+    // Fallback: se round_trip não devolver tarifas (comum em rotas low-cost europeias como LIS↔ZAG),
     // consulta one-way independente na ida E na volta para capturar todas as low-cost e ligações de 1 escala!
     if (outOffers.length === 0) {
       const [owOut, owIn] = await Promise.all([
@@ -379,23 +650,23 @@ export async function fetchSerpApiRoundTripFlights(
 
     let inOptions: TransportOption[] = [];
     const fetchReturnsForToken = async (tokOffer: SerpFlightOffer, startIdx: number): Promise<TransportOption[]> => {
-      if (!tokOffer.departure_token) return [];
-      const retParams = new URLSearchParams({
-        ...baseParams,
-        departure_token: tokOffer.departure_token,
+      if (!tokOffer.departure_token || !winningProvider) return [];
+      const { offers: rawRetOffers } = await queryGoogleFlightsCascade({
+        depIata,
+        arrIata,
+        outboundDate,
+        returnDate,
+        adults: query.adults,
+        children: query.children,
+        lang,
+        departureToken: tokOffer.departure_token,
+        preferredProvider: winningProvider,
       });
-      const retRes = await fetch(`https://serpapi.com/search.json?${retParams.toString()}`, {
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!retRes.ok) return [];
-      const retData = (await retRes.json()) as {
-        best_flights?: SerpFlightOffer[];
-        other_flights?: SerpFlightOffer[];
-      };
-      const retOffers = [...(retData.best_flights || []), ...(retData.other_flights || [])]
+
+      const retOffers = rawRetOffers
         .filter((f) => f.flights && f.flights.length > 0)
         .sort((a, b) => (a.price || tokOffer.price || 0) - (b.price || tokOffer.price || 0))
-        .slice(0, 6);
+        .slice(0, 8);
 
       return retOffers.map((offer, idx) =>
         mapSerpOffer({

@@ -2,7 +2,13 @@ import { addDays, diffDays } from '../src/utils/dates.js';
 import type { AppLanguage, LodgingCityGroup, LodgingOption, SourceLink, TripQuery } from '../src/types/trip.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { geocodeCity, normalizeText, type GeoPlace } from './geo.js';
-import { buildGoogleHotelsUrl, fetchSearchApiGoogleHotels, searchApiConfigured } from './googleHotels.js';
+import {
+  buildGoogleHotelsUrl,
+  dataForSeoConfigured,
+  fetchDataForSeoGoogleHotels,
+  fetchSearchApiGoogleHotels,
+  searchApiConfigured,
+} from './googleHotels.js';
 import { safeLang, serverT } from './i18n.js';
 import { lodgingLink } from './links.js';
 import { fetchSerpApiHotels, serpApiConfigured } from './serpapi.js';
@@ -630,14 +636,44 @@ export async function searchLiveCityLodging(args: {
   const cityGeo = await geocodeCity(city);
   const country = cityGeo?.country;
 
-  // Corre em paralelo: SearchApi Google Hotels (se configurado) + SerpApi Google Hotels + resolução TripAdvisor/Xotelo
-  const [searchApiResult, serpResult, locationKey] = await Promise.all([
-    searchApiConfigured()
-      ? fetchSearchApiGoogleHotels({ query, city, country, checkIn, checkOut, nights })
-      : Promise.resolve({ options: [], sources: [] }),
-    serpApiConfigured()
-      ? fetchSerpApiHotels({ query, city, country, checkIn, checkOut, nights })
-      : Promise.resolve({ options: [], sources: [] }),
+  // Cascata económica de Google Hotels LIVE (evita gastar 2 APIs pagas na mesma pesquisa!):
+  // 1.º DataForSEO (~$0,004/pesquisa) -> 2.º SearchApi.io -> 3.º SerpApi, sempre em paralelo com Xotelo (0 €).
+  const fetchGoogleHotelsCascade = async (): Promise<{ options: LodgingOption[]; sources: SourceLink[] }> => {
+    let bestOptions: LodgingOption[] = [];
+    let bestSources: SourceLink[] = [];
+
+    if (dataForSeoConfigured()) {
+      const dfs = await fetchDataForSeoGoogleHotels({
+        query,
+        city,
+        country,
+        lat: cityGeo?.lat,
+        lon: cityGeo?.lon,
+        checkIn,
+        checkOut,
+        nights,
+      });
+      bestOptions = [...bestOptions, ...dfs.options];
+      bestSources = [...bestSources, ...dfs.sources];
+    }
+
+    if (bestOptions.length < 3 && searchApiConfigured()) {
+      const sa = await fetchSearchApiGoogleHotels({ query, city, country, checkIn, checkOut, nights });
+      bestOptions = [...bestOptions, ...sa.options];
+      bestSources = [...bestSources, ...sa.sources];
+    }
+
+    if (bestOptions.length < 3 && serpApiConfigured()) {
+      const sp = await fetchSerpApiHotels({ query, city, country, checkIn, checkOut, nights });
+      bestOptions = [...bestOptions, ...sp.options];
+      bestSources = [...bestSources, ...sp.sources];
+    }
+
+    return { options: bestOptions, sources: bestSources };
+  };
+
+  const [googleHotelsResult, locationKey] = await Promise.all([
+    fetchGoogleHotelsCascade(),
     resolveTripAdvisorKey(city, cityGeo),
   ]);
 
@@ -875,13 +911,13 @@ export async function searchLiveCityLodging(args: {
     }
   }
 
-  sources.push(...searchApiResult.sources, ...serpResult.sources);
+  sources.push(...googleHotelsResult.sources);
   if (xoteloOptions.length > 0) {
     sources.push({
       title: st.bookingSource(city, totalGuests),
       url: lodgingLink({ name: '', city, checkIn, checkOut, query, searchByPrice: true }),
     });
-    if (searchApiResult.sources.length === 0 && serpResult.sources.length === 0) {
+    if (googleHotelsResult.sources.length === 0) {
       sources.push({
         title: st.googleHotelsSource(city),
         url: buildGoogleHotelsUrl({ city, checkIn, checkOut, adults, children, lang }),
@@ -889,9 +925,9 @@ export async function searchLiveCityLodging(args: {
     }
   }
 
-  // Funde Google Hotels (SearchApi + SerpApi) + Xotelo Budget-Smart preservando fotos, GPS, link Google Hotels e menor preço!
+  // Funde Google Hotels (DataForSEO / SearchApi / SerpApi) + Xotelo Budget-Smart preservando fotos, GPS, link Google Hotels e menor preço!
   const byName = new Map<string, LodgingOption>();
-  for (const opt of [...searchApiResult.options, ...serpResult.options, ...xoteloOptions]) {
+  for (const opt of [...googleHotelsResult.options, ...xoteloOptions]) {
     const key = normalizeText(opt.name);
     const existing = byName.get(key);
     if (!existing) {
