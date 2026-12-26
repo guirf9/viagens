@@ -101,6 +101,11 @@ export const TransportStep: React.FC<Props> = ({
     !isOneWay &&
     query.dateMode === 'flexible' &&
     Boolean(query.flexibleReturnMonth && query.flexibleReturnMonth !== query.flexibleMonth);
+  const enforceExactNights =
+    !isMultiCity &&
+    !isOneWay &&
+    query.dateMode === 'flexible' &&
+    (flexWindows.length === 0 || flexWindows.some((w) => w.nights === result.nights));
   const flexMonthHeadingLabel = isCrossMonthFlex
     ? `${query.flexibleMonth} → ${query.flexibleReturnMonth}`
     : query.flexibleMonth || (flexWindows[0] ? formatDate(flexWindows[0].departureDate) : '');
@@ -113,6 +118,27 @@ export const TransportStep: React.FC<Props> = ({
     }
     return false;
   };
+
+  // Datas de ida que possuem pelo menos uma volta válida com exatamente `result.nights` noites
+  const validFlexOutDates = useMemo(() => {
+    const out = new Set<string>();
+    if (!enforceExactNights || result.legs.length !== 2) return out;
+    const outs = result.legs[0].options;
+    const insByDate = new Map<string, TransportOption[]>();
+    for (const i of result.legs[1].options) {
+      const list = insByDate.get(i.date) || [];
+      list.push(i);
+      insByDate.set(i.date, list);
+    }
+    for (const o of outs) {
+      const target = addDays(o.date, result.nights);
+      const candidates = insByDate.get(target);
+      if (candidates && candidates.some((i) => isPairChronologicallyValid(o, i))) {
+        out.add(o.date);
+      }
+    }
+    return out;
+  }, [enforceExactNights, result.legs, result.nights, allowSameDayReturn]);
 
   const scopedLegOptions = (leg: TransportLegGroup): TransportOption[] => {
     let base = [...leg.options].sort((a, b) => a.priceTotal - b.priceTotal);
@@ -180,7 +206,7 @@ export const TransportStep: React.FC<Props> = ({
               bestIn = exact;
             }
           }
-          if (!bestIn) {
+          if (!bestIn && !enforceExactNights) {
             for (const o of mOuts) {
               const valid = mIns.find((i) => isPairChronologicallyValid(o, i));
               if (valid && o.priceTotal + valid.priceTotal < bestSum) {
@@ -190,17 +216,21 @@ export const TransportStep: React.FC<Props> = ({
               }
             }
           }
+          if (!bestIn && enforceExactNights) return null;
         } else if (mIns.length > 0) {
+          if (enforceExactNights) return null;
           bestIn = mIns[0];
+        } else if (enforceExactNights) {
+          return null;
         }
 
         const totalPrice = (bestOut?.priceTotal ?? 0) + (bestIn?.priceTotal ?? 0);
-        const pairNights = bestOut && bestIn ? diffDays(bestOut.arriveDate, bestIn.date) : null;
+        const pairNights = bestOut && bestIn ? diffDays(bestOut.date, bestIn.date) : null;
         return { mode: m, bestOut, bestIn, totalPrice, pairNights };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .sort((a, b) => a.totalPrice - b.totalPrice);
-  }, [isMultiCity, isOneWay, result.legs, modes, result.nights, activeWindow, allowSameDayReturn]);
+  }, [isMultiCity, isOneWay, result.legs, modes, result.nights, activeWindow, allowSameDayReturn, enforceExactNights]);
 
   const selectWindowBestOptions = (win: FlexibleDateWindow) => {
     const next: Record<number, TransportOption> = {};
@@ -245,6 +275,24 @@ export const TransportStep: React.FC<Props> = ({
   };
 
   const handleSelectCheapestAll = () => {
+    if (!isMultiCity && !isOneWay && enforceExactNights && result.legs.length === 2) {
+      const outs = scopedLegOptions(result.legs[0]);
+      const ins = scopedLegOptions(result.legs[1]);
+      let bestPair: [TransportOption, TransportOption] | null = null;
+      let bestSum = Infinity;
+      for (const o of outs) {
+        const target = activeWindow?.returnDate || addDays(o.date, result.nights);
+        const exact = ins.find((i) => i.date === target && isPairChronologicallyValid(o, i));
+        if (exact && o.priceTotal + exact.priceTotal < bestSum) {
+          bestSum = o.priceTotal + exact.priceTotal;
+          bestPair = [o, exact];
+        }
+      }
+      if (bestPair) {
+        onSelectAll({ 0: bestPair[0], 1: bestPair[1] });
+        return;
+      }
+    }
     const next: Record<number, TransportOption> = {};
     for (const leg of result.legs) {
       const sorted = scopedLegOptions(leg);
@@ -269,18 +317,13 @@ export const TransportStep: React.FC<Props> = ({
 
   const getLegOptions = (leg: TransportLegGroup): TransportOption[] => {
     let base = scopedLegOptions(leg);
-    if (
-      !isMultiCity &&
-      !isOneWay &&
-      !activeWindow &&
-      !isCrossMonthFlex &&
-      leg.legIndex === 1 &&
-      query.dateMode === 'flexible' &&
-      selectedByLeg[0]
-    ) {
-      const target = addDays(selectedByLeg[0].date, result.nights);
-      const matching = base.filter((o) => o.date === target && isPairChronologicallyValid(selectedByLeg[0], o));
-      if (matching.length > 0) base = matching;
+    if (!isMultiCity && !isOneWay && !activeWindow && query.dateMode === 'flexible' && enforceExactNights) {
+      if (leg.legIndex === 0 && validFlexOutDates.size > 0) {
+        base = base.filter((o) => validFlexOutDates.has(o.date));
+      } else if (leg.legIndex === 1 && selectedByLeg[0]) {
+        const target = addDays(selectedByLeg[0].date, result.nights);
+        base = base.filter((o) => o.date === target && isPairChronologicallyValid(selectedByLeg[0], o));
+      }
     }
     if (modeFilter !== 'todos') {
       base = base.filter((o) => o.mode === modeFilter);
@@ -701,7 +744,7 @@ export const TransportStep: React.FC<Props> = ({
                   </div>
                   <div className="flex-window-dates">
                     {dateRangeText}
-                    {win.returnDate && win.nights !== result.nights
+                    {win.returnDate
                       ? ` · ${win.nights} ${win.nights === 1 ? t.nightSingular : t.nightPlural}`
                       : ''}
                   </div>

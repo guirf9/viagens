@@ -599,14 +599,16 @@ export function App() {
   const handleSelectLeg = (legIndex: number, opt: TransportOption) => {
     setSelectedTransports((prev) => {
       const next = { ...prev, [legIndex]: opt };
-      const isCrossMonth = Boolean(
-        query.flexibleReturnMonth && query.flexibleReturnMonth !== query.flexibleMonth
+      const enforceExactNights = Boolean(
+        transport &&
+          query.tripType === 'roundtrip' &&
+          query.dateMode === 'flexible' &&
+          (!transport.flexibleWindows?.length ||
+            transport.flexibleWindows.some((w) => w.nights === transport.nights))
       );
       if (
         transport &&
-        query.tripType === 'roundtrip' &&
-        query.dateMode === 'flexible' &&
-        !isCrossMonth &&
+        enforceExactNights &&
         legIndex === 0 &&
         prev[1] &&
         prev[1].date !== addDays(opt.date, transport.nights)
@@ -1251,7 +1253,7 @@ export function App() {
                     <SearchStep
                       value={query}
                       onChange={setQuery}
-                      onSubmit={() => void handleSearchTransport()}
+                      onSubmit={(submitted) => void handleSearchTransport(submitted)}
                       loading={false}
                     />
 

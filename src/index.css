@@ -3624,6 +3624,60 @@ h1, h2, h3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.nights-stepper {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.nights-stepper:focus-within {
+  border-color: #0cafd5;
+  box-shadow: 0 0 0 3px rgba(12, 175, 213, 0.14);
+}
+
+.nights-stepper button {
+  width: 38px;
+  height: 100%;
+  border: none;
+  background: #f7f4ee;
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.nights-stepper button:hover:not(:disabled) {
+  background: #e6f4f8;
+  color: #0f2440;
+}
+
+.nights-stepper button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.nights-stepper-input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: transparent;
+  text-align: center;
+  font-family: inherit;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink);
+  outline: none;
+  padding: 0 6px;
+}
+
 @media (max-width: 780px) {
   .field-row.field-row-3 {
     grid-template-columns: 1fr;
@@ -3842,6 +3896,16 @@ h1, h2, h3 {
   font-size: 0.8rem;
   color: #516170;
   margin-top: 3px;
+}
+
+.explore-card-dates {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #0f2440;
+  margin-top: 2px;
 }
 
 .explore-card-stops {

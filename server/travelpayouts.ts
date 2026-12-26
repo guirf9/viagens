@@ -329,7 +329,7 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
   if (!orig || !dest || orig === dest) return [];
 
   const isMonthQuery = args.departureAt.length === 7;
-  const cacheKey = `tp:ow:v2:${orig}:${dest}:${args.departureAt}`;
+  const cacheKey = `tp:ow:v3:${orig}:${dest}:${args.departureAt}`;
   let rawItems = await getCachedJson<TpPriceItem[]>(cacheKey);
 
   if (!rawItems) {
@@ -340,7 +340,7 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
       one_way: 'true',
       currency: 'eur',
       sorting: 'price',
-      limit: isMonthQuery ? '30' : '12',
+      limit: isMonthQuery ? '100' : '12',
       unique: 'false',
       token,
     });
@@ -367,7 +367,7 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
   const maxTransfers = args.isIntercontinental ? 2 : 1;
   const maxDurMin = args.isIntercontinental ? 36 * 60 : 16 * 60;
 
-  const filtered = rawItems
+  const sortedValid = rawItems
     .filter((it) => {
       if (!it.price || it.price <= 0 || !it.departure_at) return false;
       if (args.excludeRyanair && (it.airline === 'FR' || it.airline === 'RK')) return false;
@@ -377,8 +377,30 @@ export async function fetchTravelpayoutsOneWayFlights(args: {
       if (dur > maxDurMin) return false;
       return true;
     })
-    .sort((a, b) => (a.price || 99999) - (b.price || 99999))
-    .slice(0, args.maxResults ?? (isMonthQuery ? 30 : 6));
+    .sort((a, b) => (a.price || 99999) - (b.price || 99999));
+
+  // Em consultas mensais (datas flexíveis), mantém até 2 companhias mais baratas por dia para cobrir o mês inteiro!
+  let filtered: TpPriceItem[];
+  if (isMonthQuery) {
+    const perDateCount = new Map<string, number>();
+    const seenDateAirline = new Set<string>();
+    const spread: TpPriceItem[] = [];
+    const cap = Math.max(args.maxResults ?? 50, 50);
+    for (const it of sortedValid) {
+      const d = it.departure_at!.slice(0, 10);
+      const daKey = `${d}|${(it.airline || '').toUpperCase()}`;
+      if (seenDateAirline.has(daKey)) continue;
+      const cnt = perDateCount.get(d) || 0;
+      if (cnt >= 2) continue;
+      seenDateAirline.add(daKey);
+      perDateCount.set(d, cnt + 1);
+      spread.push(it);
+      if (spread.length >= cap) break;
+    }
+    filtered = spread;
+  } else {
+    filtered = sortedValid.slice(0, args.maxResults ?? 6);
+  }
 
   return filtered.map((it, idx) => {
     const dep = parseDepIso(it.departure_at!);
@@ -461,7 +483,7 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
   if (!orig || !dest || orig === dest) return [];
 
   const isMonthQuery = args.departureAt.length === 7;
-  const cacheKey = `tp:rt:v2:${orig}:${dest}:${args.departureAt}:${args.returnAt}`;
+  const cacheKey = `tp:rt:v3:${orig}:${dest}:${args.departureAt}:${args.returnAt}`;
   let rawItems = await getCachedJson<TpPriceItem[]>(cacheKey);
 
   if (!rawItems) {
@@ -473,7 +495,7 @@ export async function fetchTravelpayoutsRoundTripFlights(args: {
       one_way: 'false',
       currency: 'eur',
       sorting: 'price',
-      limit: isMonthQuery ? '30' : '10',
+      limit: isMonthQuery ? '200' : '10',
       unique: 'false',
       token,
     });

@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Globe, Plane, Search, Sparkles } from 'lucide-react';
+import { ArrowLeft, Calendar, Globe, Plane, Search, Sparkles } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
 import type { ExploreCityDeal, ExploreCountryDeal, ExploreSearchResult, TripQuery } from '../types/trip';
+import { diffDays } from '../utils/dates';
 import { classifyQueryTravelers } from '../utils/travelers';
 import { SourceBanner } from './shared';
 
@@ -129,6 +130,17 @@ export const ExploreStep: React.FC<Props> = ({ query, result, onSelectDestinatio
     window.scrollTo({ top: 180, behavior: 'smooth' });
   };
 
+  const shortDayMonth = (iso: string) => {
+    const parts = iso.split('-');
+    return parts.length === 3 ? `${parts[2]}/${parts[1]}` : formatDate(iso);
+  };
+
+  const dealDatesLabel = (dep: string, ret?: string) => {
+    if (!ret || result.isOneWay) return shortDayMonth(dep);
+    const n = Math.max(0, diffDays(dep, ret));
+    return `${n} ${n === 1 ? t.nightSingular : t.nightPlural} · ${shortDayMonth(dep)} → ${shortDayMonth(ret)}`;
+  };
+
   const showingCities = Boolean(selectedCountry) || viewMode === 'cities';
 
   return (
@@ -240,6 +252,9 @@ export const ExploreStep: React.FC<Props> = ({ query, result, onSelectDestinatio
                     <div className="explore-card-info">
                       <h3 className="explore-card-title">{country.countryName}</h3>
                       <div className="explore-card-sub">{t.exploreFlightsFrom}</div>
+                      <div className="explore-card-dates">
+                        <Calendar size={12} /> {dealDatesLabel(country.departureDate, country.returnDate)}
+                      </div>
                       <div className={`explore-card-stops ${country.direct ? 'is-direct' : ''}`}>
                         {country.direct ? t.exploreDirectLabel : t.exploreStopsLabel}
                       </div>
@@ -258,41 +273,39 @@ export const ExploreStep: React.FC<Props> = ({ query, result, onSelectDestinatio
         <div className="empty">{t.exploreNoResults}</div>
       ) : (
         <div className="explore-grid">
-          {filteredCities.map((city) => {
-            const datesHint = city.returnDate
-              ? `${formatDate(city.departureDate)} → ${formatDate(city.returnDate)}`
-              : formatDate(city.departureDate);
-            return (
-              <button
-                key={`${city.countryCode}-${city.iata}-${city.city}`}
-                type="button"
-                className="explore-card"
-                onClick={() => onSelectDestination(city.city, city)}
-              >
-                <div className="explore-photo-wrap">
-                  <ExplorePhoto imageUrl={city.imageUrl} title={city.city} fallbackCode={city.iata} />
-                  <span className="explore-city-badge">
-                    {city.airline} · {city.iata}
-                  </span>
-                </div>
-                <div className="explore-card-body">
-                  <div className="explore-card-info">
-                    <h3 className="explore-card-title">{city.city}</h3>
-                    <div className="explore-card-sub">
-                      {selectedCountry ? datesHint : `${city.countryName} · ${t.exploreFlightsFrom}`}
-                    </div>
-                    <div className={`explore-card-stops ${city.direct ? 'is-direct' : ''}`}>
-                      {city.direct ? t.exploreDirectLabel : t.exploreStopsLabel}
-                    </div>
+          {filteredCities.map((city) => (
+            <button
+              key={`${city.countryCode}-${city.iata}-${city.city}`}
+              type="button"
+              className="explore-card"
+              onClick={() => onSelectDestination(city.city, city)}
+            >
+              <div className="explore-photo-wrap">
+                <ExplorePhoto imageUrl={city.imageUrl} title={city.city} fallbackCode={city.iata} />
+                <span className="explore-city-badge">
+                  {city.airline} · {city.iata}
+                </span>
+              </div>
+              <div className="explore-card-body">
+                <div className="explore-card-info">
+                  <h3 className="explore-card-title">{city.city}</h3>
+                  <div className="explore-card-sub">
+                    {selectedCountry ? t.exploreFlightsFrom : `${city.countryName} · ${t.exploreFlightsFrom}`}
                   </div>
-                  <div className="explore-card-price-col">
-                    <div className="explore-card-price">{formatMoney(city.priceTotal)}</div>
-                    {groupHint && <div className="explore-card-price-sub">{groupHint}</div>}
+                  <div className="explore-card-dates">
+                    <Calendar size={12} /> {dealDatesLabel(city.departureDate, city.returnDate)}
+                  </div>
+                  <div className={`explore-card-stops ${city.direct ? 'is-direct' : ''}`}>
+                    {city.direct ? t.exploreDirectLabel : t.exploreStopsLabel}
                   </div>
                 </div>
-              </button>
-            );
-          })}
+                <div className="explore-card-price-col">
+                  <div className="explore-card-price">{formatMoney(city.priceTotal)}</div>
+                  {groupHint && <div className="explore-card-price-sub">{groupHint}</div>}
+                </div>
+              </div>
+            </button>
+          ))}
         </div>
       )}
     </div>

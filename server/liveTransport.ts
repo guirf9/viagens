@@ -2443,16 +2443,24 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     monthBounds && retMonthBounds && retMonthBounds.monthYm > monthBounds.monthYm
   );
   const allowedStartSet = monthBounds ? new Set(monthBounds.allDates) : undefined;
-  const allowedReturnSet = isCrossMonth && retMonthBounds ? new Set(retMonthBounds.allDates) : undefined;
+  const allowedReturnSet = retMonthBounds ? new Set(retMonthBounds.allDates) : undefined;
+  const sameMonthValidDeps =
+    !isCrossMonth && monthBounds && retMonthBounds
+      ? monthBounds.allDates.filter((d) => allowedReturnSet!.has(addDays(d, nights)))
+      : [];
   const needNextMonthIn = Boolean(
     !isCrossMonth &&
       monthBounds &&
+      sameMonthValidDeps.length === 0 &&
       addDays(monthBounds.endDate, nights).slice(0, 7) !== monthBounds.monthYm
   );
+  // Só restringe volta ao mês de volta quando existem dias válidos dentro dele (evita ficar vazio se só sobrarem 2 dias no mês!)
+  const strictReturnSet =
+    isCrossMonth || sameMonthValidDeps.length > 0 ? allowedReturnSet : undefined;
 
-  // Em datas flexíveis com mês de ida diferente do mês de volta:
-  // - se `nights` consegue ligar o fim do mês de ida ao início do mês de volta, amostra essas datas de fronteira;
-  // - caso contrário (ex.: ida em Fevereiro, volta em Abril), amostra 5 datas espaçadas em cada mês independentemente!
+  // Em datas flexíveis com mês de ida e mês de volta:
+  // - se `nights` consegue ligar o mês de ida ao mês de volta, amostra datas onde ida + N noites cai no mês de volta;
+  // - caso contrário (ex.: ida em Fevereiro, volta em Abril com 4 noites), amostra 5 datas espaçadas em cada mês!
   const crossBridgeDeps =
     isCrossMonth && monthBounds && retMonthBounds && nights >= 1
       ? monthBounds.allDates.filter((d) => allowedReturnSet?.has(addDays(d, nights)))
@@ -2471,7 +2479,9 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
   const depDates = isFlexible
     ? isCrossMonth && crossBridgeDeps.length > 0
       ? sampleSpreadFrom(crossBridgeDeps, 5)
-      : spreadDatesInMonth(query.flexibleMonth, 5)
+      : !isCrossMonth && sameMonthValidDeps.length > 0
+        ? sampleSpreadFrom(sameMonthValidDeps, 5)
+        : spreadDatesInMonth(query.flexibleMonth, 5)
     : [query.departureDate];
   if (depDates.length === 0) depDates.push(addDays(todayStr(), 30));
 
@@ -2985,7 +2995,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         nights,
         paxCountAll,
         allowedStartSet,
-        allowedReturnSet,
+        strictReturnSet,
         isCrossMonth
       )
     : [];
@@ -3319,7 +3329,7 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         nights,
         paxCountAll,
         allowedStartSet,
-        allowedReturnSet,
+        strictReturnSet,
         isCrossMonth
       )
     : undefined;

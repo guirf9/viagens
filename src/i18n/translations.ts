@@ -99,6 +99,7 @@ export interface Translations {
   zeroNightsBadge: string;
   zeroNightsHint: string;
   crossMonthHint: string;
+  crossMonthMinNightsHint: string;
   totalNightsLabel: string;
   distributedAcross: string;
   flexibleHint: string;
@@ -462,6 +463,7 @@ const pt: Translations = {
   zeroNightsBadge: '0 noites · sem alojamento',
   zeroNightsHint: 'Com 0 noites (bate-volta / sem hotel), o passo de alojamento é saltado automaticamente para o guia em PDF.',
   crossMonthHint: 'Ida em {dep} e volta em {ret}: calculamos automaticamente as datas mais baratas entre os dois meses.',
+  crossMonthMinNightsHint: 'Entre {dep} e {ret} o mínimo são {min} noites (o nº de noites escolhido é inferior — ajuste as noites ou emparelhamos as datas mais baratas entre os dois meses).',
   totalNightsLabel: 'Total de noites',
   distributedAcross: 'noites distribuídas por',
   flexibleHint:
@@ -826,6 +828,7 @@ const en: Translations = {
   zeroNightsBadge: '0 nights · no stay',
   zeroNightsHint: 'With 0 nights (day trip / no hotel), the accommodation step is skipped straight to your PDF guide.',
   crossMonthHint: 'Outbound in {dep} and return in {ret}: we automatically calculate the cheapest dates across both months.',
+  crossMonthMinNightsHint: 'Between {dep} and {ret} the minimum stay is {min} nights (fewer nights were selected — increase nights or we will pair the cheapest dates across both months).',
   totalNightsLabel: 'Total nights',
   distributedAcross: 'nights across',
   flexibleHint: 'The agent automatically checks operators in that month and sorts results from cheapest to highest.',
@@ -1174,6 +1177,7 @@ const es: Translations = {
   zeroNightsBadge: '0 noches · sin alojamiento',
   zeroNightsHint: 'Con 0 noches (ida y vuelta en el día / sin hotel), se salta el paso de alojamiento hacia la guía PDF.',
   crossMonthHint: 'Ida en {dep} y vuelta en {ret}: calculamos automáticamente las fechas más baratas entre ambos meses.',
+  crossMonthMinNightsHint: 'Entre {dep} y {ret} el mínimo son {min} noches (has elegido menos noches: ajústalas o combinaremos las fechas más baratas entre ambos meses).',
   totalNightsLabel: 'Total de noches',
   distributedAcross: 'noches distribuidas en',
   flexibleHint: 'El agente compara días en ese mes y ordena del más barato al más caro.',
@@ -1515,6 +1519,7 @@ const fr: Translations = {
   zeroNightsBadge: '0 nuit · sans hébergement',
   zeroNightsHint: 'Avec 0 nuit (aller-retour journée / sans hôtel), l’étape hébergement est sautée directement vers le guide PDF.',
   crossMonthHint: 'Aller en {dep} et retour en {ret} : nous calculons les dates les moins chères entre les deux mois.',
+  crossMonthMinNightsHint: 'Entre {dep} et {ret}, le minimum est de {min} nuits (votre durée est inférieure : ajustez ou nous associerons les dates les moins chères entre les deux mois).',
   totalNightsLabel: 'Total de nuits',
   distributedAcross: 'nuits réparties sur',
   flexibleHint: 'L’agent compare les jours disponibles dans ce mois et trie du moins cher au plus cher.',
@@ -1856,6 +1861,7 @@ const de: Translations = {
   zeroNightsBadge: '0 Nächte · ohne Unterkunft',
   zeroNightsHint: 'Bei 0 Nächten (Tagesausflug / ohne Hotel) wird der Unterkunftsschritt direkt zum PDF-Guide übersprungen.',
   crossMonthHint: 'Hinfahrt im {dep} und Rückfahrt im {ret}: Wir berechnen automatisch die günstigsten Daten beider Monate.',
+  crossMonthMinNightsHint: 'Zwischen {dep} und {ret} sind mindestens {min} Nächte nötig (passe die Nächte an oder wir kombinieren die günstigsten Daten beider Monate).',
   totalNightsLabel: 'Nächte gesamt',
   distributedAcross: 'Nächte verteilt auf',
   flexibleHint: 'Der Agent prüft verfügbare Tage in diesem Monat und sortiert vom günstigsten Preis an.',

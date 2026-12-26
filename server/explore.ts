@@ -573,13 +573,16 @@ export async function searchExploreDestinations(query: TripQuery): Promise<Explo
   const tb = classifyQueryTravelers(query);
   const seatedPax = tb.seatedPax;
 
-  // Janelas de datas para consulta em Ryanair + Travelpayouts
+  // Janelas de datas para consulta em Ryanair + Travelpayouts (respeitando estritamente nº de noites + meses escolhidos!)
   let outFrom: string;
   let outTo: string;
   let inFrom: string;
   let inTo: string;
   let tpDepAt: string;
   let tpRetAt: string;
+  let enforceExactNights = false;
+  let depBoundsAll: Set<string> | null = null;
+  let retBoundsAll: Set<string> | null = null;
 
   if (isFlexible) {
     const depBounds = resolveFlexibleMonthBounds(query.flexibleMonth);
@@ -589,11 +592,36 @@ export async function searchExploreDestinations(query: TripQuery): Promise<Explo
     const retBounds =
       rawRetBounds.monthYm >= depBounds.monthYm ? rawRetBounds : depBounds;
     const isCross = retBounds.monthYm > depBounds.monthYm;
+    depBoundsAll = new Set(depBounds.allDates);
+    retBoundsAll = new Set(retBounds.allDates);
 
-    outFrom = depBounds.startDate;
-    outTo = depBounds.endDate;
-    inFrom = isCross ? retBounds.startDate : addDays(depBounds.startDate, nights);
-    inTo = isCross ? retBounds.endDate : addDays(depBounds.endDate, nights);
+    const minCrossSpan = diffDays(depBounds.endDate, retBounds.startDate);
+    const maxCrossSpan = diffDays(depBounds.startDate, retBounds.endDate);
+    const nightsCanFitWindow = !isCross
+      ? nights >= 0 && nights <= maxCrossSpan
+      : nights >= minCrossSpan && nights <= maxCrossSpan;
+    enforceExactNights = !isOneWay && nightsCanFitWindow;
+
+    if (!isOneWay && enforceExactNights) {
+      // Restringe a janela de ida e volta para que TODAS as combinações possíveis caibam nos meses escolhidos com exatamente N noites!
+      const validDeps = depBounds.allDates.filter((d) => retBoundsAll!.has(addDays(d, nights)));
+      if (validDeps.length > 0) {
+        outFrom = validDeps[0];
+        outTo = validDeps[validDeps.length - 1];
+        inFrom = addDays(outFrom, nights);
+        inTo = addDays(outTo, nights);
+      } else {
+        outFrom = depBounds.startDate;
+        outTo = depBounds.endDate;
+        inFrom = addDays(outFrom, nights);
+        inTo = addDays(outTo, nights);
+      }
+    } else {
+      outFrom = depBounds.startDate;
+      outTo = depBounds.endDate;
+      inFrom = isCross ? retBounds.startDate : addDays(depBounds.startDate, nights);
+      inTo = isCross ? retBounds.endDate : addDays(depBounds.endDate, nights);
+    }
     tpDepAt = depBounds.monthYm;
     tpRetAt = retBounds.monthYm;
   } else {
@@ -605,9 +633,10 @@ export async function searchExploreDestinations(query: TripQuery): Promise<Explo
     inTo = ret;
     tpDepAt = dep;
     tpRetAt = ret;
+    enforceExactNights = !isOneWay;
   }
 
-  const cacheKey = `explore:v1|${originIata}|${isOneWay ? 'ow' : 'rt'}|${isFlexible ? 'fl' : 'ex'}|${outFrom}|${outTo}|${inFrom}|${inTo}|${nights}|${tb.rawAdults}|${tb.agesKey}|${lang}`;
+  const cacheKey = `explore:v2|${originIata}|${isOneWay ? 'ow' : 'rt'}|${isFlexible ? 'fl' : 'ex'}|${outFrom}|${outTo}|${inFrom}|${inTo}|n${nights}|${tb.rawAdults}|${tb.agesKey}|${lang}`;
   const memHit = exploreMemCache.get(cacheKey);
   if (memHit) return memHit;
   const d1Hit = await getCachedJson<ExploreSearchResult>(cacheKey);
@@ -636,7 +665,8 @@ export async function searchExploreDestinations(query: TripQuery): Promise<Explo
           `?departureAirportIataCode=${ryrOrigin}` +
           `&outboundDepartureDateFrom=${outFrom}` +
           `&outboundDepartureDateTo=${outTo}` +
-          `&currency=EUR&market=${ryanairMarket(lang)}&limit=100`;
+          `&currency=EUR&market=${ryanairMarket(lang)}` +
+          (!isOneWay && nights === 0 ? `&outboundDepartureTimeFrom=05:00&outboundDepartureTimeTo=13:30` : '');
         const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(8000) });
         if (!r.ok) return [];
         const data = (await r.json()) as { fares?: RyanairOwFareItem[] };
@@ -670,24 +700,42 @@ export async function searchExploreDestinations(query: TripQuery): Promise<Explo
         return entries;
       }
 
-      const u =
-        `https://www.ryanair.com/api/farfnd/v4/roundTripFares` +
-        `?departureAirportIataCode=${ryrOrigin}` +
-        `&outboundDepartureDateFrom=${outFrom}` +
-        `&outboundDepartureDateTo=${outTo}` +
-        `&inboundDepartureDateFrom=${inFrom}` +
-        `&inboundDepartureDateTo=${inTo}` +
-        `&currency=EUR&market=${ryanairMarket(lang)}&limit=100`;
-      const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(8000) });
-      if (!r.ok) return [];
-      const data = (await r.json()) as { fares?: RyanairRtFareItem[] };
+      // Ryanair `roundTripFares` aceita no máximo 25 resultados por página (limit=100 devolve HTTP 400 InvalidLimit!).
+      // Passa `durationFrom=${nights}&durationTo=${nights}` para garantir EXATAMENTE o número de noites escolhido!
+      const fetchRyrPage = async (offset: number): Promise<RyanairRtFareItem[]> => {
+        let u =
+          `https://www.ryanair.com/api/farfnd/v4/roundTripFares` +
+          `?departureAirportIataCode=${ryrOrigin}` +
+          `&outboundDepartureDateFrom=${outFrom}` +
+          `&outboundDepartureDateTo=${outTo}` +
+          `&inboundDepartureDateFrom=${inFrom}` +
+          `&inboundDepartureDateTo=${inTo}` +
+          `&currency=EUR&market=${ryanairMarket(lang)}` +
+          `&offset=${offset}`;
+        if (enforceExactNights && nights >= 1 && nights <= 30) {
+          u += `&durationFrom=${nights}&durationTo=${nights}`;
+        }
+        const r = await fetch(u, { headers: UA, signal: AbortSignal.timeout(8000) });
+        if (!r.ok) return [];
+        const data = (await r.json()) as { fares?: RyanairRtFareItem[] };
+        return Array.isArray(data.fares) ? data.fares : [];
+      };
+
+      const pages = await Promise.all([fetchRyrPage(0), fetchRyrPage(25)]);
+      const allFares = pages.flat();
       const entries: RawExploreEntry[] = [];
-      for (const f of data.fares || []) {
+      for (const f of allFares) {
         const ob = f.outbound;
         const ib = f.inbound;
         const ap = ob?.arrivalAirport;
         const unitRt = f.summary?.price?.value;
         if (!ap?.iataCode || !unitRt || unitRt <= 0 || !ob?.departureDate || !ib?.departureDate) continue;
+        const depD = ob.departureDate.slice(0, 10);
+        const retD = ib.departureDate.slice(0, 10);
+        if (enforceExactNights && diffDays(depD, retD) !== nights) continue;
+        if (depBoundsAll && !depBoundsAll.has(depD)) continue;
+        if (retBoundsAll && !retBoundsAll.has(retD) && (!enforceExactNights || retD > inTo)) continue;
+
         const iata = ap.iataCode.toUpperCase();
         const known = KNOWN_IATA_PLACES[iata];
         const cc = (ap.city?.countryCode || known?.cc || '').toUpperCase();
@@ -704,8 +752,8 @@ export async function searchExploreDestinations(query: TripQuery): Promise<Explo
           direct: true,
           transfers: 0,
           airline: 'Ryanair',
-          departureDate: ob.departureDate.slice(0, 10),
-          returnDate: ib.departureDate.slice(0, 10),
+          departureDate: depD,
+          returnDate: retD,
         });
       }
       return entries;
@@ -718,6 +766,7 @@ export async function searchExploreDestinations(query: TripQuery): Promise<Explo
     const token = getEnv('TRAVELPAYOUTS_API_TOKEN')?.trim();
     if (!token) return [];
 
+    // Usa `unique=false&limit=1000` para obter TODAS as durações de estadia e filtrar EXATAMENTE por `nights`!
     const queryTp = async (depAt: string, retAt?: string): Promise<TpExploreItem[]> => {
       const p = new URLSearchParams({
         origin: originIata,
@@ -725,8 +774,8 @@ export async function searchExploreDestinations(query: TripQuery): Promise<Explo
         one_way: isOneWay ? 'true' : 'false',
         currency: 'eur',
         sorting: 'price',
-        limit: '100',
-        unique: 'true',
+        limit: '1000',
+        unique: isOneWay ? 'true' : 'false',
         token,
       });
       if (!isOneWay && retAt) p.set('return_at', retAt);
@@ -743,23 +792,23 @@ export async function searchExploreDestinations(query: TripQuery): Promise<Explo
       }
     };
 
-    let items = await queryTp(tpDepAt, isOneWay ? undefined : tpRetAt);
-    // Se em datas exatas o cache da Travelpayouts tiver poucos destinos (<25), complementa com o mês inteiro!
-    if (!isFlexible && items.length < 25) {
-      const monthItems = await queryTp(tpDepAt.slice(0, 7), isOneWay ? undefined : tpRetAt.slice(0, 7));
-      const seenDest = new Set(items.map((x) => (x.destination || '').toUpperCase()));
-      for (const m of monthItems) {
-        const code = (m.destination || '').toUpperCase();
-        if (code && !seenDest.has(code)) {
-          seenDest.add(code);
-          items.push(m);
-        }
-      }
-    }
+    const items = await queryTp(tpDepAt, isOneWay ? undefined : tpRetAt);
 
     const entries: RawExploreEntry[] = [];
     for (const it of items) {
       if (!it.price || it.price <= 0 || !it.departure_at) continue;
+      const depD = it.departure_at.slice(0, 10);
+      const retD = !isOneWay && it.return_at ? it.return_at.slice(0, 10) : undefined;
+
+      if (!isOneWay) {
+        if (!retD) continue;
+        if (enforceExactNights && diffDays(depD, retD) !== nights) continue;
+        if (depBoundsAll && !depBoundsAll.has(depD)) continue;
+        if (retBoundsAll && !retBoundsAll.has(retD)) continue;
+      } else if (depBoundsAll && !depBoundsAll.has(depD)) {
+        continue;
+      }
+
       const destCode = (it.destination || it.destination_airport || '').toUpperCase();
       const apCode = (it.destination_airport || destCode).toUpperCase();
       if (!destCode || destCode === originIata) continue;
@@ -782,8 +831,8 @@ export async function searchExploreDestinations(query: TripQuery): Promise<Explo
         direct: transfers === 0,
         transfers,
         airline: AIRLINE_LABELS[airlineCode] || airlineCode || 'Companhia Aérea',
-        departureDate: it.departure_at.slice(0, 10),
-        returnDate: isOneWay ? undefined : it.return_at?.slice(0, 10),
+        departureDate: depD,
+        returnDate: retD,
       });
     }
     return entries;

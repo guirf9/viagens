@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeftRight,
   Calendar,
@@ -14,7 +14,7 @@ import {
 import { useI18n } from '../i18n';
 import { MONTH_NAMES_BY_LANG, fmtTemplate } from '../i18n/translations';
 import type { AppLanguage, TripQuery, TripStop, TripType } from '../types/trip';
-import { addDays, diffDays, todayStr } from '../utils/dates';
+import { addDays, diffDays, resolveFlexibleMonthBounds, todayStr } from '../utils/dates';
 import { localizeCityName } from '../utils/localizeDynamic';
 import { normalizeChildAges } from '../utils/travelers';
 import { PlaceAutocompleteInput } from './PlaceAutocompleteInput';
@@ -64,7 +64,7 @@ export function defaultQuery(lang: AppLanguage = 'pt'): TripQuery {
 interface Props {
   value: TripQuery;
   onChange: (q: TripQuery) => void;
-  onSubmit: () => void;
+  onSubmit: (submittedQuery?: TripQuery) => void;
   loading: boolean;
 }
 
@@ -214,6 +214,42 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
   const multicityTotalNights = value.stops.reduce((s, st) => s + Math.max(1, st.nights || 1), 0);
   const onewayNights = Math.max(0, value.stayNights ?? 3);
   const flexNights = Math.max(0, Number.isFinite(value.flexibleNights) ? value.flexibleNights : 4);
+  const [flexNightsDraft, setFlexNightsDraft] = useState<string>(String(flexNights));
+  const [stayNightsDraft, setStayNightsDraft] = useState<string>(String(onewayNights));
+
+  useEffect(() => {
+    setFlexNightsDraft(String(flexNights));
+  }, [flexNights]);
+
+  useEffect(() => {
+    setStayNightsDraft(String(onewayNights));
+  }, [onewayNights]);
+
+  const applyFlexNights = (nextN: number) => {
+    const clamped = Math.max(0, Math.min(60, Math.round(nextN)));
+    setFlexNightsDraft(String(clamped));
+    const patch: Partial<TripQuery> = { flexibleNights: clamped };
+    // 0 noites implica bate-volta no mesmo dia (mesmo mês de ida e volta)
+    if (clamped === 0 && effectiveReturnMonth !== effectiveFlexibleMonth) {
+      patch.flexibleReturnMonth = effectiveFlexibleMonth;
+    }
+    set(patch);
+  };
+
+  const applyStayNights = (nextN: number) => {
+    const clamped = Math.max(0, Math.min(30, Math.round(nextN)));
+    setStayNightsDraft(String(clamped));
+    set({ stayNights: clamped });
+  };
+
+  const depMonthBounds = isCrossMonthFlex ? resolveFlexibleMonthBounds(effectiveFlexibleMonth) : null;
+  const retMonthBounds = isCrossMonthFlex ? resolveFlexibleMonthBounds(effectiveReturnMonth) : null;
+  const minCrossNights =
+    depMonthBounds && retMonthBounds
+      ? Math.max(1, diffDays(depMonthBounds.endDate, retMonthBounds.startDate))
+      : 0;
+  const crossNightsTooShort = isCrossMonthFlex && minCrossNights > 0 && flexNights < minCrossNights;
+
   const nightsCount =
     value.tripType === 'multicity'
       ? multicityTotalNights
@@ -265,15 +301,27 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
       className="card search-card"
       onSubmit={(e) => {
         e.preventDefault();
+        const patch: Partial<TripQuery> = {};
         if (value.dateMode === 'flexible') {
-          const patch: Partial<TripQuery> = {};
           if (value.flexibleMonth !== effectiveFlexibleMonth) patch.flexibleMonth = effectiveFlexibleMonth;
-          if (value.tripType === 'roundtrip' && value.flexibleReturnMonth !== effectiveReturnMonth) {
-            patch.flexibleReturnMonth = effectiveReturnMonth;
+          if (value.tripType === 'roundtrip') {
+            const parsedDraft = flexNightsDraft.trim() === '' ? flexNights : Number(flexNightsDraft);
+            const cleanN = Number.isFinite(parsedDraft) ? Math.max(0, Math.min(60, Math.round(parsedDraft))) : flexNights;
+            if (cleanN !== value.flexibleNights) patch.flexibleNights = cleanN;
+            const targetRetMonth = cleanN === 0 ? effectiveFlexibleMonth : effectiveReturnMonth;
+            if (value.flexibleReturnMonth !== targetRetMonth) {
+              patch.flexibleReturnMonth = targetRetMonth;
+            }
           }
-          if (Object.keys(patch).length > 0) set(patch);
         }
-        onSubmit();
+        if (value.tripType === 'oneway') {
+          const parsedStay = stayNightsDraft.trim() === '' ? onewayNights : Number(stayNightsDraft);
+          const cleanStay = Number.isFinite(parsedStay) ? Math.max(0, Math.min(30, Math.round(parsedStay))) : onewayNights;
+          if (cleanStay !== value.stayNights) patch.stayNights = cleanStay;
+        }
+        const finalQuery = Object.keys(patch).length > 0 ? { ...value, ...patch } : value;
+        if (Object.keys(patch).length > 0) onChange(finalQuery);
+        onSubmit(finalQuery);
       }}
     >
       <div className="form-grid">
@@ -606,19 +654,47 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
               ) : value.tripType === 'oneway' ? (
                 <div className="field">
                   <label htmlFor="stay-nights">{t.stayNightsOneway}</label>
-                  <input
-                    id="stay-nights"
-                    type="number"
-                    className="input"
-                    min={0}
-                    max={30}
-                    value={onewayNights}
-                    onChange={(e) => {
-                      const raw = e.target.value === '' ? 0 : Number(e.target.value);
-                      const next = Number.isFinite(raw) ? Math.max(0, Math.min(30, Math.round(raw))) : 0;
-                      set({ stayNights: next });
-                    }}
-                  />
+                  <div className="nights-stepper">
+                    <button
+                      type="button"
+                      aria-label={`- ${t.stayNightsOneway}`}
+                      disabled={onewayNights <= 0}
+                      onClick={() => applyStayNights(onewayNights - 1)}
+                    >
+                      <Minus size={15} />
+                    </button>
+                    <input
+                      id="stay-nights"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      className="nights-stepper-input"
+                      value={stayNightsDraft}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/[^\d]/g, '').slice(0, 2);
+                        setStayNightsDraft(digits);
+                        if (digits !== '') {
+                          const n = Math.max(0, Math.min(30, Number(digits)));
+                          set({ stayNights: n });
+                        }
+                      }}
+                      onBlur={() => {
+                        if (stayNightsDraft.trim() === '') {
+                          setStayNightsDraft(String(onewayNights));
+                        } else {
+                          applyStayNights(Number(stayNightsDraft));
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`+ ${t.stayNightsOneway}`}
+                      disabled={onewayNights >= 30}
+                      onClick={() => applyStayNights(onewayNights + 1)}
+                    >
+                      <Plus size={15} />
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="field">
@@ -677,24 +753,51 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
               </div>
               <div className="field">
                 <label htmlFor="nights">{t.nightsCountLabel}</label>
-                <input
-                  id="nights"
-                  type="number"
-                  className="input"
-                  min={0}
-                  max={60}
-                  value={flexNights}
-                  onChange={(e) => {
-                    const raw = e.target.value === '' ? 0 : Number(e.target.value);
-                    const nextN = Number.isFinite(raw) ? Math.max(0, Math.min(60, Math.round(raw))) : 0;
-                    const patch: Partial<TripQuery> = { flexibleNights: nextN };
-                    // 0 noites implica bate-volta no mesmo dia (mesmo mês de ida e volta)
-                    if (nextN === 0 && effectiveReturnMonth !== effectiveFlexibleMonth) {
-                      patch.flexibleReturnMonth = effectiveFlexibleMonth;
-                    }
-                    set(patch);
-                  }}
-                />
+                <div className="nights-stepper">
+                  <button
+                    type="button"
+                    aria-label={`- ${t.nightsCountLabel}`}
+                    disabled={flexNights <= 0}
+                    onClick={() => applyFlexNights(flexNights - 1)}
+                  >
+                    <Minus size={15} />
+                  </button>
+                  <input
+                    id="nights"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    className="nights-stepper-input"
+                    value={flexNightsDraft}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/[^\d]/g, '').slice(0, 2);
+                      setFlexNightsDraft(digits);
+                      if (digits !== '') {
+                        const nextN = Math.max(0, Math.min(60, Number(digits)));
+                        const patch: Partial<TripQuery> = { flexibleNights: nextN };
+                        if (nextN === 0 && effectiveReturnMonth !== effectiveFlexibleMonth) {
+                          patch.flexibleReturnMonth = effectiveFlexibleMonth;
+                        }
+                        set(patch);
+                      }
+                    }}
+                    onBlur={() => {
+                      if (flexNightsDraft.trim() === '') {
+                        setFlexNightsDraft(String(flexNights));
+                      } else {
+                        applyFlexNights(Number(flexNightsDraft));
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label={`+ ${t.nightsCountLabel}`}
+                    disabled={flexNights >= 60}
+                    onClick={() => applyFlexNights(flexNights + 1)}
+                  >
+                    <Plus size={15} />
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -717,19 +820,47 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
               {value.tripType === 'oneway' ? (
                 <div className="field">
                   <label htmlFor="stay-nights-flex">{t.stayNightsOneway}</label>
-                  <input
-                    id="stay-nights-flex"
-                    type="number"
-                    className="input"
-                    min={0}
-                    max={30}
-                    value={onewayNights}
-                    onChange={(e) => {
-                      const raw = e.target.value === '' ? 0 : Number(e.target.value);
-                      const next = Number.isFinite(raw) ? Math.max(0, Math.min(30, Math.round(raw))) : 0;
-                      set({ stayNights: next });
-                    }}
-                  />
+                  <div className="nights-stepper">
+                    <button
+                      type="button"
+                      aria-label={`- ${t.stayNightsOneway}`}
+                      disabled={onewayNights <= 0}
+                      onClick={() => applyStayNights(onewayNights - 1)}
+                    >
+                      <Minus size={15} />
+                    </button>
+                    <input
+                      id="stay-nights-flex"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      className="nights-stepper-input"
+                      value={stayNightsDraft}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/[^\d]/g, '').slice(0, 2);
+                        setStayNightsDraft(digits);
+                        if (digits !== '') {
+                          const n = Math.max(0, Math.min(30, Number(digits)));
+                          set({ stayNights: n });
+                        }
+                      }}
+                      onBlur={() => {
+                        if (stayNightsDraft.trim() === '') {
+                          setStayNightsDraft(String(onewayNights));
+                        } else {
+                          applyStayNights(Number(stayNightsDraft));
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`+ ${t.stayNightsOneway}`}
+                      disabled={onewayNights >= 30}
+                      onClick={() => applyStayNights(onewayNights + 1)}
+                    >
+                      <Plus size={15} />
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="field">
@@ -743,11 +874,19 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           )}
 
           {isZeroNightsTrip && <p className="hint-text" style={{ color: '#9c6b19', fontWeight: 600 }}>{t.zeroNightsHint}</p>}
-          {isCrossMonthFlex && (
+          {crossNightsTooShort ? (
+            <p className="hint-text" style={{ color: '#b45309', fontWeight: 600 }}>
+              {fmtTemplate(t.crossMonthMinNightsHint, {
+                dep: effectiveFlexibleMonth,
+                ret: effectiveReturnMonth,
+                min: minCrossNights,
+              })}
+            </p>
+          ) : isCrossMonthFlex ? (
             <p className="hint-text" style={{ color: '#1c5d99', fontWeight: 600 }}>
               {fmtTemplate(t.crossMonthHint, { dep: effectiveFlexibleMonth, ret: effectiveReturnMonth })}
             </p>
-          )}
+          ) : null}
           {value.tripType === 'oneway' && !isZeroNightsTrip && <p className="hint-text">{t.stayNightsHint}</p>}
           {value.dateMode === 'flexible' && !isZeroNightsTrip && !isCrossMonthFlex && (
             <p className="hint-text">{t.flexibleHint}</p>
