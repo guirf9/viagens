@@ -1596,14 +1596,12 @@ async function searchOneMultiCityLeg(args: {
   }
 
   const maxIataDist = isLongDistance ? 220 : 45;
-  const [fromIata, toIata] = await Promise.all([
-    pairs[0]?.o.airport.code
-      ? Promise.resolve(pairs[0].o.airport.code)
-      : resolveGlobalIata(from, fromGeo, maxIataDist),
-    pairs[0]?.d.airport.code
-      ? Promise.resolve(pairs[0].d.airport.code)
-      : resolveGlobalIata(to, toGeo, maxIataDist),
+  const [resolvedFromIata, resolvedToIata] = await Promise.all([
+    resolveGlobalIata(from, fromGeo, maxIataDist),
+    resolveGlobalIata(to, toGeo, maxIataDist),
   ]);
+  const fromIata = resolvedFromIata || (!pairs[0]?.o.isNearbyHub ? pairs[0]?.o.airport.code : null) || null;
+  const toIata = resolvedToIata || (!pairs[0]?.d.isNearbyHub ? pairs[0]?.d.airport.code : null) || null;
 
   // Travelpayouts Flight API (gratuita, 200 pedidos/hora — todas as companhias aéreas)
   if (travelpayoutsConfigured() && fromIata && toIata && fromIata !== toIata) {
@@ -1883,14 +1881,12 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
       }
 
       const maxIataDist = isLongDistance ? 220 : 45;
-      const [fromIata, toIata] = await Promise.all([
-        pairs[0]?.o.airport.code
-          ? Promise.resolve(pairs[0].o.airport.code)
-          : resolveGlobalIata(origin, originGeo, maxIataDist),
-        pairs[0]?.d.airport.code
-          ? Promise.resolve(pairs[0].d.airport.code)
-          : resolveGlobalIata(destination, destGeo, maxIataDist),
+      const [resolvedFromIata, resolvedToIata] = await Promise.all([
+        resolveGlobalIata(origin, originGeo, maxIataDist),
+        resolveGlobalIata(destination, destGeo, maxIataDist),
       ]);
+      const fromIata = resolvedFromIata || (!pairs[0]?.o.isNearbyHub ? pairs[0]?.o.airport.code : null) || null;
+      const toIata = resolvedToIata || (!pairs[0]?.d.isNearbyHub ? pairs[0]?.d.airport.code : null) || null;
 
       if (travelpayoutsConfigured() && fromIata && toIata && fromIata !== toIata) {
         tasks.push(
@@ -2630,16 +2626,18 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
     }
   }
 
-  // 3. Travelpayouts Flight API (gratuita, 200 pedidos/hora — todas as companhias aéreas) + Google Voos via SerpApi (cache D1 6h)
+  // 3. Travelpayouts Flight API (gratuita, 200 pedidos/hora — todas as companhias aéreas) + Google Voos LIVE (cache D1 6h)
+  // Resolve sempre primeiro o código IATA principal/metropolitano da cidade (ex.: Genebra -> GVA, Paris -> PAR, Londres -> LON)
+  // para nunca substituir a cidade por um aeroporto Ryanair secundário a 120 km (ex.: Dole DLE em vez de GVA)!
   const maxIataDist = isLongDistance ? 220 : 45;
-  const [globalOriginIata, globalDestIata] = await Promise.all([
-    airportPairs[0]?.o.airport.code
-      ? Promise.resolve(airportPairs[0].o.airport.code)
-      : resolveGlobalIata(query.origin, originGeo, maxIataDist),
-    airportPairs[0]?.d.airport.code
-      ? Promise.resolve(airportPairs[0].d.airport.code)
-      : resolveGlobalIata(query.destination, destGeo, maxIataDist),
+  const [resolvedOrigIata, resolvedDestIata] = await Promise.all([
+    resolveGlobalIata(query.origin, originGeo, maxIataDist),
+    resolveGlobalIata(query.destination, destGeo, maxIataDist),
   ]);
+  const globalOriginIata =
+    resolvedOrigIata || (!airportPairs[0]?.o.isNearbyHub ? airportPairs[0]?.o.airport.code : null) || null;
+  const globalDestIata =
+    resolvedDestIata || (!airportPairs[0]?.d.isNearbyHub ? airportPairs[0]?.d.airport.code : null) || null;
 
   const firstRet = !isFlexible && query.returnDate ? query.returnDate : addDays(depDates[0], nights);
 
