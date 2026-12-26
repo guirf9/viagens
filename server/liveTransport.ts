@@ -2973,6 +2973,8 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
         );
       }
     } else {
+      // Consulta ida+volta E também cada sentido em separado na Travelpayouts (gratuita, em paralelo, 0ms extra)
+      // para garantir cobertura de todas as companhias e rotas intercontinentais mesmo quando não há par RT exato em cache!
       tasks.push(
         fetchTravelpayoutsRoundTripFlights({
           query,
@@ -2981,6 +2983,30 @@ export async function searchLiveTransports(query: TripQuery): Promise<LiveTransp
           departureAt: depDates[0],
           returnAt: firstRet,
           isIntercontinental,
+        }),
+        fetchTravelpayoutsOneWayFlights({
+          query,
+          legIndex: 0,
+          direction: 'ida',
+          originIata: globalOriginIata,
+          destIata: globalDestIata,
+          fromCity: query.origin.trim(),
+          toCity: query.destination.trim(),
+          departureAt: depDates[0],
+          isIntercontinental,
+          maxResults: 6,
+        }),
+        fetchTravelpayoutsOneWayFlights({
+          query,
+          legIndex: 1,
+          direction: 'volta',
+          originIata: globalDestIata,
+          destIata: globalOriginIata,
+          fromCity: query.destination.trim(),
+          toCity: query.origin.trim(),
+          departureAt: firstRet,
+          isIntercontinental,
+          maxResults: 6,
         })
       );
     }
