@@ -98,22 +98,24 @@ function formatDurationMin(mins: number): string {
 async function runApifyActorSync(
   actorId: string,
   input: Record<string, unknown>,
-  timeoutSec = 24
+  httpTimeoutSec = 28
 ): Promise<Record<string, unknown>[]> {
   const token = getEnv('APIFY_TOKEN')?.trim();
   if (!token) return [];
   if (await isApifyInCooldown()) return [];
 
+  // Alguns Actors (ex.: lergassy~google-hotels-scraper) validam o timeout de execução da Apify (>=300s) antes de arrancar.
+  // Mantemos o limite real do pedido HTTP controlado pelo AbortSignal local.
   const url =
     `https://api.apify.com/v2/acts/${actorId}/run-sync-get-dataset-items` +
-    `?token=${encodeURIComponent(token)}&timeout=${timeoutSec}&memory=256`;
+    `?token=${encodeURIComponent(token)}&timeout=300&memory=256`;
 
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
-      signal: AbortSignal.timeout((timeoutSec + 4) * 1000),
+      signal: AbortSignal.timeout(httpTimeoutSec * 1000),
     });
 
     // 402 = saldo mensal gratuito ($5) esgotado; 401/403 = token inválido; 429 = rate limit
@@ -148,7 +150,9 @@ interface RawApifyLeg {
   origin?: string;
   destination?: string;
   from?: string;
+  fromName?: string;
   to?: string;
+  toName?: string;
   departAt?: string;
   arriveAt?: string;
   departureTime?: string;
@@ -232,14 +236,14 @@ function mapApifyFlightRow(args: {
   );
 
   const fromAp = extractAirportLabel(
-    firstLeg?.departureAirport || firstLeg?.origin || firstLeg?.from || (row.origin as string | undefined),
-    firstLeg?.departureAirportName,
+    firstLeg?.departureAirport || firstLeg?.origin || firstLeg?.from || (row.departAirport as string | undefined) || (row.origin as string | undefined),
+    firstLeg?.departureAirportName || firstLeg?.fromName,
     fromCity,
     depCodeFirst
   );
   const toAp = extractAirportLabel(
-    lastLeg?.arrivalAirport || lastLeg?.destination || lastLeg?.to || (row.destination as string | undefined),
-    lastLeg?.arrivalAirportName,
+    lastLeg?.arrivalAirport || lastLeg?.destination || lastLeg?.to || (row.arriveAirport as string | undefined) || (row.destination as string | undefined),
+    lastLeg?.arrivalAirportName || lastLeg?.toName,
     toCity,
     arrCodeFirst
   );
@@ -315,8 +319,8 @@ function mapApifyFlightRow(args: {
       const sDep = parseIsoDateTime(seg.departAt || seg.departureTime, depDT.date, '08:30');
       const sArr = parseIsoDateTime(seg.arriveAt || seg.arrivalTime, sDep.date, '10:30');
       const sAir = seg.airline || seg.operatedBy || primaryAirline;
-      const sFrom = extractAirportLabel(seg.departureAirport || seg.origin || seg.from, seg.departureAirportName, fromCity, fromAp.code);
-      const sTo = extractAirportLabel(seg.arrivalAirport || seg.destination || seg.to, seg.arrivalAirportName, toCity, toAp.code);
+      const sFrom = extractAirportLabel(seg.departureAirport || seg.origin || seg.from, seg.departureAirportName || seg.fromName, fromCity, fromAp.code);
+      const sTo = extractAirportLabel(seg.arrivalAirport || seg.destination || seg.to, seg.arrivalAirportName || seg.toName, toCity, toAp.code);
       const sLink = transportLinks(
         { mode: 'aviao', provider: sAir, from: sFrom.code, to: sTo.code, date: sDep.date },
         query
