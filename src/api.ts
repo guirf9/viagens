@@ -1,6 +1,7 @@
 import type {
   AppLanguage,
   AuthUser,
+  ExploreSearchResult,
   GuideRequest,
   LodgingOption,
   LodgingSearchRequest,
@@ -120,6 +121,9 @@ export const suggestPlaces = async (q: string, lang: AppLanguage = 'pt'): Promis
 };
 
 /* ---- Viagens ---- */
+export const searchExplore = (query: TripQuery) =>
+  request<ExploreSearchResult>('POST', '/api/explore', { query });
+
 export const searchTransport = (query: TripQuery) =>
   request<TransportSearchResult>('POST', '/api/transport/search', { query });
 

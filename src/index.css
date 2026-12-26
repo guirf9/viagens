@@ -3645,3 +3645,258 @@ h1, h2, h3 {
 .step.skipped .step-label {
   text-decoration: line-through;
 }
+
+/* =========================================================
+   EXPLORAR TODOS OS DESTINOS (Autocomplete + Grelha de Cartões)
+   ========================================================= */
+.autocomplete-input-box.is-explore-all {
+  border-color: #0cafd5;
+  background: #f2fbfe;
+}
+
+.autocomplete-input-box.is-explore-all .autocomplete-input {
+  color: #0b5d75;
+  font-weight: 700;
+}
+
+.autocomplete-option.explore-all-opt {
+  background: linear-gradient(90deg, #eef9fc 0%, #f7fcfb 100%);
+  border-bottom: 1px solid #d6eef5;
+}
+
+.autocomplete-option.explore-all-opt:hover,
+.autocomplete-option.explore-all-opt.is-active {
+  background: #dff4fb;
+}
+
+.autocomplete-opt-pin.explore-pin {
+  background: #0cafd5;
+  color: #ffffff;
+}
+
+.chip.chip-explore-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-color: #9cd9ea;
+  background: #eef9fc;
+  color: #0b5d75;
+  font-weight: 700;
+}
+
+.chip.chip-explore-all:hover {
+  border-color: #0cafd5;
+  background: #dff4fb;
+}
+
+.chip.chip-explore-all.chip-active {
+  background: #0f2440;
+  border-color: #0f2440;
+  color: #ffffff;
+}
+
+.explore-toolbar {
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.explore-toolbar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.explore-search-box {
+  position: relative;
+  min-width: 220px;
+  flex: 1;
+  max-width: 300px;
+}
+
+.explore-search-icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+
+.explore-search-input {
+  padding-left: 34px !important;
+  height: 38px;
+  font-size: 0.86rem;
+}
+
+.explore-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.explore-card {
+  appearance: none;
+  border: 1px solid #e7e2d9;
+  border-radius: 16px;
+  background: #ffffff;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 4px 16px rgba(15, 36, 64, 0.06);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.explore-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 14px 30px rgba(15, 36, 64, 0.13);
+  border-color: #0cafd5;
+}
+
+.explore-photo-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: linear-gradient(135deg, #16375c 0%, #0cafd5 100%);
+}
+
+.explore-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.35s ease;
+}
+
+.explore-card:hover .explore-photo {
+  transform: scale(1.05);
+}
+
+.explore-photo-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 800;
+  font-size: 1rem;
+  letter-spacing: 0.06em;
+}
+
+.explore-city-badge {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: rgba(15, 36, 64, 0.78);
+  backdrop-filter: blur(4px);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+}
+
+.explore-card-body {
+  padding: 15px 16px 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 1;
+}
+
+.explore-card-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.explore-card-title {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: #112233;
+  line-height: 1.25;
+}
+
+.explore-card-sub {
+  font-size: 0.8rem;
+  color: #516170;
+  margin-top: 3px;
+}
+
+.explore-card-stops {
+  font-size: 0.76rem;
+  color: #6b7b8c;
+  font-weight: 500;
+}
+
+.explore-card-stops.is-direct {
+  color: #1c7c54;
+  font-weight: 600;
+}
+
+.explore-card-price-col {
+  text-align: right;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  padding-top: 14px;
+}
+
+.explore-card-price {
+  font-size: 1.24rem;
+  font-weight: 800;
+  color: #0f2440;
+  white-space: nowrap;
+  letter-spacing: -0.02em;
+}
+
+.explore-card-price-sub {
+  font-size: 0.7rem;
+  color: #6b7b8c;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+
+@media (max-width: 960px) {
+  .explore-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (max-width: 600px) {
+  .explore-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .explore-toolbar {
+    padding: 12px 14px;
+  }
+  .explore-search-box {
+    max-width: none;
+    width: 100%;
+  }
+}

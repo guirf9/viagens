@@ -16,6 +16,7 @@ import {
   isValidEmail,
 } from '../src/utils/validation.js';
 import { buildGuide, SearchNotFoundError, searchLodging, searchTransport } from './agent.js';
+import { searchExploreDestinations } from './explore.js';
 import { decorateAffiliateUrl, isAllowedPartnerUrl } from './affiliates.js';
 import { setRuntimeCacheStore } from './cache.js';
 import { getEnv } from './env.js';
@@ -60,7 +61,7 @@ function validQuery(q: unknown): q is TripQuery {
     return Boolean(t.flexibleMonth);
   }
 
-  if (!t.destination?.trim()) return false;
+  if (!t.exploreAll && !t.destination?.trim()) return false;
 
   if (t.tripType === 'oneway') {
     if (t.dateMode === 'specific') return isDateStr(t.departureDate);
@@ -453,6 +454,20 @@ export async function handleApiRequest(args: {
     const ok = await store.deleteFavorite(payload.sub, decodeURIComponent(favDeleteMatch[1]));
     if (!ok) return { status: 404, body: { error: 'Viagem favorita não encontrada.' } };
     return { status: 200, body: { ok: true } };
+  }
+
+  /* ---- EXPLORAR TODOS OS DESTINOS (PAÍSES E CIDADES MAIS BARATOS A PARTIR DA ORIGEM) ---- */
+  if (method === 'POST' && pathname === '/api/explore') {
+    const query = (body as { query?: unknown })?.query;
+    if (!validQuery(query)) {
+      return errRes(400, 'Pedido inválido: verifique o local de partida, datas e número de pessoas.');
+    }
+    try {
+      return { status: 200, body: await searchExploreDestinations(query) };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Não foi possível explorar destinos online.';
+      return { status: 404, body: { error: msg } };
+    }
   }
 
   /* ---- PESQUISA DE VIAGENS (TRANSPORTES, ALOJAMENTOS, GUIA) ---- */

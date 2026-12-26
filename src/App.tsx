@@ -30,10 +30,12 @@ import {
   listFavorites,
   logoutUser,
   saveFavoriteTrip,
+  searchExplore,
   searchLodging,
   searchTransport,
 } from './api';
 import { AuthModal } from './components/AuthModal';
+import { ExploreStep } from './components/ExploreStep';
 import { GetYourGuideWidget } from './components/GetYourGuideWidget';
 import { GuideStep } from './components/GuideStep';
 import type { BeforeInstallPromptEvent } from './components/InstallAppModal';
@@ -53,6 +55,8 @@ import type {
   AppCurrency,
   AppLanguage,
   AuthUser,
+  ExploreCityDeal,
+  ExploreSearchResult,
   LodgingOption,
   LodgingSearchResult,
   SavedFavoriteTrip,
@@ -66,8 +70,8 @@ import { addDays, diffDays } from './utils/dates';
 import { localizeCityName, localizeDynamicText } from './utils/localizeDynamic';
 import { parseSharedTripFromUrl } from './utils/shareTrip';
 
-type Loading = null | 'transport' | 'lodging' | 'guide';
-type ViewMode = 'planner' | 'profile' | 'support';
+type Loading = null | 'explore' | 'transport' | 'lodging' | 'guide';
+type ViewMode = 'planner' | 'explore' | 'profile' | 'support';
 
 const LANGUAGES: AppLanguage[] = ['pt', 'en', 'es', 'fr', 'de'];
 const CURRENCIES: AppCurrency[] = ['EUR', 'USD', 'GBP', 'CHF', 'BRL'];
@@ -169,6 +173,7 @@ export function App() {
   );
   const [query, setQuery] = useState<TripQuery>(initialShare.query);
   const [showSharedBanner, setShowSharedBanner] = useState<boolean>(initialShare.isShared);
+  const [explore, setExplore] = useState<ExploreSearchResult | null>(null);
   const [transport, setTransport] = useState<TransportSearchResult | null>(null);
   const [selectedTransports, setSelectedTransports] = useState<Record<number, TransportOption>>({});
   const [lodging, setLodging] = useState<LodgingSearchResult | null>(null);
@@ -215,10 +220,11 @@ export function App() {
 
   const maxReached = guide ? 4 : lodging ? 3 : transport ? 2 : 1;
 
-  const dataRef = useRef({ transport, lodging, guide, user });
-  dataRef.current = { transport, lodging, guide, user };
+  const dataRef = useRef({ explore, transport, lodging, guide, user });
+  dataRef.current = { explore, transport, lodging, guide, user };
 
   const loadingText: Record<Exclude<Loading, null>, { title: string; detail: string }> = {
+    explore: { title: t.loadingExploreTitle, detail: t.loadingExploreDetail },
     transport: { title: t.loadingTransportTitle, detail: t.loadingTransportDetail },
     lodging: { title: t.loadingLodgingTitle, detail: t.loadingLodgingDetail },
     guide: { title: t.loadingGuideTitle, detail: t.loadingGuideDetail },
@@ -299,6 +305,7 @@ export function App() {
       setQuery((prev) => ({
         ...prev,
         tripType: 'roundtrip',
+        exploreAll: false,
         origin: locOrigin,
         destination: locDest,
         departureDate: dep,
@@ -347,6 +354,15 @@ export function App() {
         setView('support');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
+      }
+
+      if (st?.view === 'explore' || hash === '#explorar') {
+        if (dataRef.current.explore) {
+          setError(null);
+          setView('explore');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
       }
 
       if (st?.view === 'profile' || hash === '#perfil') {
@@ -419,12 +435,29 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openExplore = () => {
+    setError(null);
+    setView('explore');
+    if (window.history.state?.view !== 'explore') {
+      window.history.pushState({ view: 'explore', step: 1 }, '', '#explorar');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const goBack = () => {
+    if (view === 'explore') {
+      goTo(1);
+      return;
+    }
     if (view !== 'planner') {
       goTo(step);
       return;
     }
     if (step <= 1) return;
+    if (step === 2 && explore) {
+      openExplore();
+      return;
+    }
     // Se estamos no Passo 4 (Guia) e o passo de alojamento (Passo 3) foi saltado (0 noites), volta direto ao Passo 2
     const targetBack = step === 4 && !lodging ? 2 : step - 1;
     if (window.history.state?.step === step && window.history.state?.prev === targetBack) {
@@ -455,13 +488,14 @@ export function App() {
     return `${query.origin.trim()} → ${query.destination.trim()} → ${query.origin.trim()}`;
   };
 
-  const handleSearchTransport = async () => {
+  const handleSearchTransport = async (overrideQuery?: TripQuery) => {
+    const srcQuery = overrideQuery || query;
     const cleanText = (s: string) => s.replace(/[~!@#$%^&*+=<>?]/g, '').trim();
     const cleanQuery: TripQuery = {
-      ...query,
-      origin: cleanText(query.origin),
-      destination: cleanText(query.destination),
-      stops: query.stops.map((st) => ({ ...st, city: cleanText(st.city) })),
+      ...srcQuery,
+      origin: cleanText(srcQuery.origin),
+      destination: cleanText(srcQuery.destination),
+      stops: srcQuery.stops.map((st) => ({ ...st, city: cleanText(st.city) })),
       lang,
     };
     setQuery(cleanQuery);
@@ -470,6 +504,41 @@ export function App() {
       setError(t.errorOriginRequired);
       return;
     }
+
+    // Modo "Explorar todos os destinos" (mostra países e cidades mais baratos com fotos)
+    if (cleanQuery.exploreAll && cleanQuery.tripType !== 'multicity') {
+      if (
+        cleanQuery.tripType === 'roundtrip' &&
+        cleanQuery.dateMode === 'specific' &&
+        cleanQuery.returnDate <= cleanQuery.departureDate
+      ) {
+        setError(t.errorReturnAfterDep);
+        return;
+      }
+      setError(null);
+      setErrorLinks([]);
+      setShowSharedBanner(false);
+      setLoading('explore');
+      try {
+        const exploreResult = await searchExplore(cleanQuery);
+        setExplore(exploreResult);
+        setTransport(null);
+        setSelectedTransports({});
+        setLodging(null);
+        setLodgingKey('');
+        setSelectedLodgings({});
+        setGuide(null);
+        setGuideKey('');
+        openExplore();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : t.errorUnexpected);
+        setErrorLinks(e instanceof ApiError ? e.links : []);
+      } finally {
+        setLoading(null);
+      }
+      return;
+    }
+
     if (cleanQuery.tripType === 'multicity') {
       if (cleanQuery.stops.length < 2 || cleanQuery.stops.some((s) => !s.city)) {
         setError(t.errorMulticityStops);
@@ -488,6 +557,10 @@ export function App() {
         setError(t.errorReturnAfterDep);
         return;
       }
+    }
+
+    if (!overrideQuery) {
+      setExplore(null);
     }
 
     setError(null);
@@ -510,6 +583,17 @@ export function App() {
     } finally {
       setLoading(null);
     }
+  };
+
+  const handleSelectExploreDestination = (city: string, _deal: ExploreCityDeal) => {
+    const nextQuery: TripQuery = {
+      ...query,
+      destination: city,
+      exploreAll: false,
+      lang,
+    };
+    setView('planner');
+    void handleSearchTransport(nextQuery);
   };
 
   const handleSelectLeg = (legIndex: number, opt: TransportOption) => {
@@ -813,6 +897,7 @@ export function App() {
 
   const restart = () => {
     setQuery(defaultQuery(lang));
+    setExplore(null);
     setTransport(null);
     setSelectedTransports({});
     setLodging(null);
@@ -996,6 +1081,13 @@ export function App() {
             onDeleteFavorite={(id) => void handleDeleteFavorite(id)}
             onBackToPlanner={() => goTo(step)}
             onLogout={handleLogout}
+          />
+        ) : view === 'explore' && explore && !loading ? (
+          <ExploreStep
+            query={query}
+            result={explore}
+            onSelectDestination={handleSelectExploreDestination}
+            onBack={() => goTo(1)}
           />
         ) : (
           <>

@@ -42,6 +42,8 @@ export interface Translations {
   // Loading
   loadingTransportTitle: string;
   loadingTransportDetail: string;
+  loadingExploreTitle: string;
+  loadingExploreDetail: string;
   loadingLodgingTitle: string;
   loadingLodgingDetail: string;
   loadingGuideTitle: string;
@@ -356,6 +358,22 @@ export interface Translations {
   flexShowAllDates: string;
   flexBackToBestDates: string;
   flexShowingWindow: string;
+  exploreAllOption: string;
+  exploreAllOptionSub: string;
+  exploreHeading: string;
+  exploreCountryHeading: string;
+  exploreBackCountries: string;
+  exploreTabCountries: string;
+  exploreTabCities: string;
+  exploreOnlyDirect: string;
+  exploreFilterPlaceholder: string;
+  exploreFlightsFrom: string;
+  exploreDirectLabel: string;
+  exploreStopsLabel: string;
+  exploreCityCountSingular: string;
+  exploreCityCountPlural: string;
+  exploreNoResults: string;
+  exploreBackToExplore: string;
 }
 
 const pt: Translations = {
@@ -385,6 +403,9 @@ const pt: Translations = {
   loadingTransportTitle: 'A pesquisar todas as operadoras online…',
   loadingTransportDetail:
     'A consultar horários e tarifas reais ao vivo em autocarro, comboio e avião, ordenados por preço crescente.',
+  loadingExploreTitle: 'A explorar todos os destinos mais baratos…',
+  loadingExploreDetail:
+    'A comparar tarifas reais em dezenas de países e cidades a partir da sua origem, ordenados por preço crescente.',
   loadingLodgingTitle: 'A pesquisar os 6 alojamentos mais baratos com fotos e mapa…',
   loadingLodgingDetail:
     'A comparar tarifas reais em Booking.com, Google Hotels, Agoda, Expedia e Vio com disponibilidade confirmada.',
@@ -702,6 +723,22 @@ const pt: Translations = {
   flexShowAllDates: 'Ver todas as datas do mês',
   flexBackToBestDates: 'Voltar à data mais barata',
   flexShowingWindow: 'A mostrar as opções mais baratas para {range}',
+  exploreAllOption: 'Explorar todos os destinos',
+  exploreAllOptionSub: 'Ver os países e cidades mais baratos a partir da sua origem',
+  exploreHeading: 'Explorar todos os destinos a partir de {origin}',
+  exploreCountryHeading: '{country} — cidades mais baratas a partir de {origin}',
+  exploreBackCountries: 'Todos os países',
+  exploreTabCountries: 'Países',
+  exploreTabCities: 'Cidades',
+  exploreOnlyDirect: 'Apenas diretos',
+  exploreFilterPlaceholder: 'Filtrar país ou cidade…',
+  exploreFlightsFrom: 'Voos a partir de',
+  exploreDirectLabel: 'Direto',
+  exploreStopsLabel: 'Transferências: uma ou mais',
+  exploreCityCountSingular: '1 cidade',
+  exploreCityCountPlural: '{n} cidades',
+  exploreNoResults: 'Nenhum destino encontrado para este filtro.',
+  exploreBackToExplore: 'Voltar a explorar destinos',
 };
 
 const en: Translations = {
@@ -730,6 +767,9 @@ const en: Translations = {
   loadingTransportTitle: 'Searching all operators live…',
   loadingTransportDetail:
     'Checking live schedules and fares across buses, trains and flights, sorted by ascending price.',
+  loadingExploreTitle: 'Exploring all cheapest destinations…',
+  loadingExploreDetail:
+    'Comparing live fares across dozens of countries and cities from your departure city, sorted by lowest price.',
   loadingLodgingTitle: 'Finding the 6 cheapest stays with photos & map…',
   loadingLodgingDetail:
     'Comparing confirmed live rates on Booking.com, Google Hotels, Agoda, Expedia and Vio.',
@@ -1039,6 +1079,22 @@ const en: Translations = {
   flexShowAllDates: 'View all dates in month',
   flexBackToBestDates: 'Back to cheapest dates',
   flexShowingWindow: 'Showing cheapest options for {range}',
+  exploreAllOption: 'Explore all destinations',
+  exploreAllOptionSub: 'Discover the cheapest countries & cities from your origin',
+  exploreHeading: 'Explore all destinations from {origin}',
+  exploreCountryHeading: '{country} — cheapest cities from {origin}',
+  exploreBackCountries: 'All countries',
+  exploreTabCountries: 'Countries',
+  exploreTabCities: 'Cities',
+  exploreOnlyDirect: 'Direct only',
+  exploreFilterPlaceholder: 'Filter country or city…',
+  exploreFlightsFrom: 'Flights from',
+  exploreDirectLabel: 'Direct',
+  exploreStopsLabel: 'Stops: one or more',
+  exploreCityCountSingular: '1 city',
+  exploreCityCountPlural: '{n} cities',
+  exploreNoResults: 'No destinations match this filter.',
+  exploreBackToExplore: 'Back to explore destinations',
 };
 
 const es: Translations = {
@@ -1063,6 +1119,8 @@ const es: Translations = {
   stepGuide: 'Guía PDF',
   loadingTransportTitle: 'Buscando en todas las operadoras en vivo…',
   loadingTransportDetail: 'Consultando horarios y tarifas reales en autobús, tren y avión ordenados por precio.',
+  loadingExploreTitle: 'Explorando todos los destinos más baratos…',
+  loadingExploreDetail: 'Comparando tarifas reales en decenas de países y ciudades desde tu origen ordenados por precio.',
   loadingLodgingTitle: 'Buscando los 6 alojamientos más baratos con fotos y mapa…',
   loadingLodgingDetail: 'Comparando tarifas reales en Google Hotels, Booking.com, Agoda, Expedia y Vio.',
   loadingGuideTitle: 'Preparando tu guía de viaje detallada…',
@@ -1362,6 +1420,22 @@ const es: Translations = {
   flexShowAllDates: 'Ver todas las fechas del mes',
   flexBackToBestDates: 'Volver a las fechas más baratas',
   flexShowingWindow: 'Mostrando las opciones más baratas para {range}',
+  exploreAllOption: 'Explorar todos los destinos',
+  exploreAllOptionSub: 'Descubre los países y ciudades más baratos desde tu origen',
+  exploreHeading: 'Explorar todos los destinos desde {origin}',
+  exploreCountryHeading: '{country} — ciudades más baratas desde {origin}',
+  exploreBackCountries: 'Todos los países',
+  exploreTabCountries: 'Países',
+  exploreTabCities: 'Ciudades',
+  exploreOnlyDirect: 'Solo directos',
+  exploreFilterPlaceholder: 'Filtrar país o ciudad…',
+  exploreFlightsFrom: 'Vuelos desde',
+  exploreDirectLabel: 'Directo',
+  exploreStopsLabel: 'Escalas: una o más',
+  exploreCityCountSingular: '1 ciudad',
+  exploreCityCountPlural: '{n} ciudades',
+  exploreNoResults: 'Ningún destino coincide con este filtro.',
+  exploreBackToExplore: 'Volver a explorar destinos',
 };
 
 const fr: Translations = {
@@ -1386,6 +1460,8 @@ const fr: Translations = {
   stepGuide: 'Guide PDF',
   loadingTransportTitle: 'Recherche en direct chez tous les opérateurs…',
   loadingTransportDetail: 'Comparaison des horaires et tarifs réels en bus, train et avion par prix croissant.',
+  loadingExploreTitle: 'Exploration de toutes les destinations les moins chères…',
+  loadingExploreDetail: 'Comparaison des tarifs réels vers des dizaines de pays et villes depuis votre départ.',
   loadingLodgingTitle: 'Recherche des 6 hébergements les moins chers avec photos & carte…',
   loadingLodgingDetail: 'Comparaison des tarifs confirmés sur Google Hotels, Booking.com, Agoda, Expedia et Vio.',
   loadingGuideTitle: 'Création de votre guide de voyage détaillé…',
@@ -1685,6 +1761,22 @@ const fr: Translations = {
   flexShowAllDates: 'Voir toutes les dates du mois',
   flexBackToBestDates: 'Retour aux dates les moins chères',
   flexShowingWindow: 'Options les moins chères pour {range}',
+  exploreAllOption: 'Explorer toutes les destinations',
+  exploreAllOptionSub: 'Découvrez les pays et villes les moins chers depuis votre départ',
+  exploreHeading: 'Explorer toutes les destinations depuis {origin}',
+  exploreCountryHeading: '{country} — villes les moins chères depuis {origin}',
+  exploreBackCountries: 'Tous les pays',
+  exploreTabCountries: 'Pays',
+  exploreTabCities: 'Villes',
+  exploreOnlyDirect: 'Directs uniquement',
+  exploreFilterPlaceholder: 'Filtrer un pays ou une ville…',
+  exploreFlightsFrom: 'Vols à partir de',
+  exploreDirectLabel: 'Direct',
+  exploreStopsLabel: 'Correspondances : une ou plus',
+  exploreCityCountSingular: '1 ville',
+  exploreCityCountPlural: '{n} villes',
+  exploreNoResults: 'Aucune destination trouvée pour ce filtre.',
+  exploreBackToExplore: 'Retour à l’exploration',
 };
 
 const de: Translations = {
@@ -1709,6 +1801,8 @@ const de: Translations = {
   stepGuide: 'PDF-Guide',
   loadingTransportTitle: 'Suche live bei allen Anbietern…',
   loadingTransportDetail: 'Prüfe echte Fahrpläne und Preise für Bus, Zug und Flug aufsteigend nach Preis.',
+  loadingExploreTitle: 'Entdecke alle günstigsten Reiseziele…',
+  loadingExploreDetail: 'Vergleiche Live-Preise für Dutzende Länder und Städte ab deinem Startort.',
   loadingLodgingTitle: 'Suche die 6 günstigsten Unterkünfte mit Fotos & Karte…',
   loadingLodgingDetail: 'Vergleiche echte Verfügbarkeit über Google Hotels, Booking.com, Agoda, Expedia und Vio.',
   loadingGuideTitle: 'Erstelle deinen detaillierten Reiseführer…',
@@ -2008,6 +2102,22 @@ const de: Translations = {
   flexShowAllDates: 'Alle Daten im Monat anzeigen',
   flexBackToBestDates: 'Zurück zu den günstigsten Daten',
   flexShowingWindow: 'Günstigste Optionen für {range}',
+  exploreAllOption: 'Alle Reiseziele entdecken',
+  exploreAllOptionSub: 'Finde die günstigsten Länder & Städte ab deinem Startort',
+  exploreHeading: 'Alle Reiseziele ab {origin} entdecken',
+  exploreCountryHeading: '{country} — günstigste Städte ab {origin}',
+  exploreBackCountries: 'Alle Länder',
+  exploreTabCountries: 'Länder',
+  exploreTabCities: 'Städte',
+  exploreOnlyDirect: 'Nur Direktflüge',
+  exploreFilterPlaceholder: 'Land oder Stadt filtern…',
+  exploreFlightsFrom: 'Flüge ab',
+  exploreDirectLabel: 'Direkt',
+  exploreStopsLabel: 'Umstiege: ein oder mehr',
+  exploreCityCountSingular: '1 Stadt',
+  exploreCityCountPlural: '{n} Städte',
+  exploreNoResults: 'Keine Reiseziele für diesen Filter gefunden.',
+  exploreBackToExplore: 'Zurück zu allen Reisezielen',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Translations> = { pt, en, es, fr, de };

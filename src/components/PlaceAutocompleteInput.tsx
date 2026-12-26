@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, MapPin, Plane, X } from 'lucide-react';
+import { Globe, Loader2, MapPin, Plane, X } from 'lucide-react';
 import { suggestPlaces, type PlaceSuggestion } from '../api';
 import { useI18n } from '../i18n';
 import { LANGUAGE_META } from '../i18n/translations';
@@ -141,6 +141,9 @@ interface Props {
   placeholder?: string;
   required?: boolean;
   roleKind?: 'origin' | 'destination';
+  allowExploreAll?: boolean;
+  isExploreAll?: boolean;
+  onSelectExploreAll?: () => void;
 }
 
 export const PlaceAutocompleteInput: React.FC<Props> = ({
@@ -150,6 +153,9 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
   placeholder,
   required,
   roleKind = 'destination',
+  allowExploreAll = false,
+  isExploreAll = false,
+  onSelectExploreAll,
 }) => {
   const { lang, t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -159,7 +165,14 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const qNorm = normalize(value);
+  const displayValue = isExploreAll ? t.exploreAllOption : value;
+  const qNorm = isExploreAll ? '' : normalize(value);
+  const showExploreAllInMenu =
+    allowExploreAll &&
+    Boolean(onSelectExploreAll) &&
+    (!qNorm ||
+      /^(explor|todos|qualquer|mundo|every|anywhere|all|partout|alle|welt)/.test(qNorm) ||
+      normalize(t.exploreAllOption).includes(qNorm));
 
   const localMatches = useMemo(() => {
     if (!qNorm) {
@@ -285,9 +298,15 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
 
   return (
     <div className="autocomplete-wrap" ref={wrapRef}>
-      <div className={`autocomplete-input-box ${open ? 'is-open' : ''}`}>
+      <div className={`autocomplete-input-box ${open ? 'is-open' : ''} ${isExploreAll ? 'is-explore-all' : ''}`}>
         <span className="autocomplete-lead-icon" aria-hidden="true">
-          {roleKind === 'origin' ? <MapPin size={16} /> : <Plane size={15} />}
+          {isExploreAll ? (
+            <Globe size={16} color="#0cafd5" />
+          ) : roleKind === 'origin' ? (
+            <MapPin size={16} />
+          ) : (
+            <Plane size={15} />
+          )}
         </span>
         <input
           ref={inputRef}
@@ -295,8 +314,8 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
           type="text"
           className="input autocomplete-input"
           autoComplete="off"
-          required={required}
-          value={value}
+          required={required && !isExploreAll}
+          value={displayValue}
           placeholder={placeholder}
           role="combobox"
           aria-expanded={open}
@@ -314,7 +333,7 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
             <Loader2 size={14} className="spin" />
           </span>
         ) : (
-          value.length > 0 && (
+          (value.length > 0 || isExploreAll) && (
             <button
               type="button"
               className="autocomplete-clear-btn"
@@ -334,8 +353,29 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
         )}
       </div>
 
-      {open && (items.length > 0 || loadingRemote) && (
+      {open && (showExploreAllInMenu || items.length > 0 || loadingRemote) && (
         <ul className="autocomplete-menu" role="listbox">
+          {showExploreAllInMenu && onSelectExploreAll && (
+            <li
+              role="option"
+              aria-selected={isExploreAll}
+              className={`autocomplete-option explore-all-opt ${isExploreAll ? 'is-active' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onSelectExploreAll();
+                setOpen(false);
+                setActiveIndex(-1);
+              }}
+            >
+              <span className="autocomplete-opt-pin explore-pin" aria-hidden="true">
+                <Globe size={15} />
+              </span>
+              <span className="autocomplete-opt-main">
+                <strong>{t.exploreAllOption}</strong>
+                <small>{t.exploreAllOptionSub}</small>
+              </span>
+            </li>
+          )}
           {!qNorm && (
             <li className="autocomplete-group-label" aria-hidden="true">
               {t.popularPlacesHeading}

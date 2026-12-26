@@ -13,6 +13,8 @@ export interface TripQuery {
   tripType: TripType;
   origin: string;
   destination: string;
+  /** Quando verdadeiro, explora todos os destinos ordenados por preço crescente a partir da origem */
+  exploreAll?: boolean;
   /** Usado quando tripType === 'multicity' (2 ou mais cidades em sequência) */
   stops: TripStop[];
   dateMode: DateMode;
@@ -279,6 +281,49 @@ export interface AffiliateStatsSummary {
   totalClicks: number;
   byPartner: Array<{ partner: string; clicks: number }>;
   byCategory: Array<{ category: string; clicks: number }>;
+}
+
+export interface ExploreCityDeal {
+  city: string;
+  iata: string;
+  countryCode: string;
+  countryName: string;
+  priceTotal: number;
+  pricePerPerson?: number;
+  direct: boolean;
+  transfers: number;
+  airline: string;
+  departureDate: string;
+  returnDate?: string;
+  imageUrl?: string;
+  mode: TransportMode;
+}
+
+export interface ExploreCountryDeal {
+  countryCode: string;
+  countryName: string;
+  minPriceTotal: number;
+  minPricePerPerson?: number;
+  direct: boolean;
+  hasDirect: boolean;
+  cheapestCity: string;
+  cheapestIata: string;
+  cheapestAirline: string;
+  departureDate: string;
+  returnDate?: string;
+  imageUrl?: string;
+  citiesCount: number;
+  cities: ExploreCityDeal[];
+}
+
+export interface ExploreSearchResult extends SearchMeta {
+  origin: string;
+  originIata: string;
+  originAirportLabel: string;
+  isOneWay: boolean;
+  nights: number;
+  countries: ExploreCountryDeal[];
+  cities: ExploreCityDeal[];
 }
 
 export interface PdfNotifyPayload {

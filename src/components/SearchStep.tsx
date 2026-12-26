@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowLeftRight,
   Calendar,
+  Globe,
   MapPin,
   Minus,
   Plus,
@@ -123,7 +124,7 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           ? { ...s, city: value.destination.trim() }
           : s
       );
-      set({ tripType: 'multicity', stops: updatedStops });
+      set({ tripType: 'multicity', stops: updatedStops, exploreAll: false });
     } else if (tripType === 'oneway') {
       const firstStopCity = value.tripType === 'multicity' ? value.stops[0]?.city?.trim() || value.destination : value.destination;
       set({
@@ -161,6 +162,7 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
   };
 
   const swapCities = () => {
+    if (value.exploreAll) return;
     if (!value.origin && !value.destination) return;
     setSwapping(true);
     set({ origin: value.destination, destination: value.origin });
@@ -198,7 +200,7 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
 
   const handleQuickCityClick = (city: string) => {
     if (value.tripType !== 'multicity') {
-      set({ destination: city });
+      set({ destination: city, exploreAll: false });
       return;
     }
     const emptyIdx = value.stops.findIndex((s) => !s.city.trim());
@@ -341,8 +343,11 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
                   id="destination"
                   required
                   roleKind="destination"
+                  allowExploreAll
+                  isExploreAll={Boolean(value.exploreAll)}
+                  onSelectExploreAll={() => set({ exploreAll: true, destination: '' })}
                   value={value.destination}
-                  onChange={(destination) => set({ destination })}
+                  onChange={(destination) => set({ destination, exploreAll: false })}
                   placeholder={t.destinationPlaceholder}
                 />
               </div>
@@ -431,12 +436,27 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
           )}
 
           <div className="chip-row" style={{ marginTop: '10px' }}>
+            {value.tripType !== 'multicity' && (
+              <button
+                type="button"
+                className={`chip chip-explore-all ${value.exploreAll ? 'chip-active' : ''}`}
+                onClick={() =>
+                  set({
+                    exploreAll: !value.exploreAll,
+                    destination: !value.exploreAll ? '' : value.destination,
+                  })
+                }
+              >
+                <Globe size={13} /> {t.exploreAllOption}
+              </button>
+            )}
             {QUICK_DESTINATIONS.map((rawCity) => {
               const city = localizeCityName(rawCity, lang);
               const active =
                 value.tripType !== 'multicity'
-                  ? value.destination.trim().toLowerCase() === city.toLowerCase() ||
-                    value.destination.trim().toLowerCase() === rawCity.toLowerCase()
+                  ? !value.exploreAll &&
+                    (value.destination.trim().toLowerCase() === city.toLowerCase() ||
+                      value.destination.trim().toLowerCase() === rawCity.toLowerCase())
                   : value.stops.some(
                       (s) =>
                         s.city.trim().toLowerCase() === city.toLowerCase() ||
@@ -738,10 +758,18 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
       <div className="submit-bar">
         <span className="hint-text">{t.step1Footer}</span>
         <button type="submit" className="btn btn-primary" disabled={loading}>
-          <Search size={18} />{' '}
-          {value.tripType === 'multicity'
-            ? fmtTemplate(t.searchLegsBtn, { n: value.stops.length + 1 })
-            : t.searchTransportsBtn}
+          {value.exploreAll && value.tripType !== 'multicity' ? (
+            <>
+              <Globe size={18} /> {t.exploreAllOption}
+            </>
+          ) : (
+            <>
+              <Search size={18} />{' '}
+              {value.tripType === 'multicity'
+                ? fmtTemplate(t.searchLegsBtn, { n: value.stops.length + 1 })
+                : t.searchTransportsBtn}
+            </>
+          )}
         </button>
       </div>
     </form>
