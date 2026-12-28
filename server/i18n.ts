@@ -1,4 +1,4 @@
-import type { AppLanguage } from '../src/types/trip.js';
+import type { AppLanguage, LodgingTier } from '../src/types/trip.js';
 
 export function safeLang(raw?: string | null): AppLanguage {
   const l = (raw || 'pt').toLowerCase().slice(0, 2);
@@ -23,7 +23,7 @@ export interface ServerI18n {
   transportMissingLegs: (legs: string) => string;
   transportPtNote: string;
   noTransportError: (route: string) => string;
-  lodgingBanner: (citiesCount: number, firstCity: string, guests: number, rooms: number) => string;
+  lodgingBanner: (citiesCount: number, firstCity: string, guests: number, rooms: number, tier?: LodgingTier) => string;
   noLodgingError: (cities: string) => string;
   selectTransportFirst: string;
   guestWord: (n: number) => string;
@@ -81,8 +81,15 @@ const DICTS: Record<AppLanguage, ServerI18n> = {
     transportPtNote: ' Também pode consultar Rede Expressos ou CP nos links abaixo.',
     noTransportError: (r) =>
       `Não foram encontrados transportes automáticos disponíveis para ${r} nas datas escolhidas. Consulte os links diretos abaixo ou experimente datas flexíveis.`,
-    lodgingBanner: (cnt, first, g, r) =>
-      `Top 6 alojamentos mais baratos com disponibilidade confirmada${cnt > 1 ? ` em cada uma das ${cnt} cidades` : ` em ${first}`} (${g} ${g === 1 ? 'hóspede' : 'hóspedes'} · ${r} ${r === 1 ? 'quarto' : 'quartos'}), com fotografias, mapa interativo e comparação entre Google Hotels, Booking.com, Agoda, Expedia e Vio.`,
+    lodgingBanner: (cnt, first, g, r, tier = 'budget') => {
+      const tierLabel =
+        tier === 'luxury'
+          ? 'de alta gama (Premium · 4–5★)'
+          : tier === 'midrange'
+            ? 'de gama média (Conforto · 3–4★)'
+            : 'mais baratos (Económico)';
+      return `Top 6 alojamentos ${tierLabel} com disponibilidade confirmada${cnt > 1 ? ` em cada uma das ${cnt} cidades` : ` em ${first}`} (${g} ${g === 1 ? 'hóspede' : 'hóspedes'} · ${r} ${r === 1 ? 'quarto' : 'quartos'}), com fotografias, mapa interativo e comparação entre Google Hotels, Booking.com, Agoda, Expedia e Vio.`;
+    },
     noLodgingError: (c) =>
       `Não foram encontrados alojamentos com disponibilidade confirmada online em ${c} para as datas escolhidas. Experimente outras datas ou consulte o Google Hotels.`,
     selectTransportFirst: 'Selecione um transporte para cada etapa antes de pesquisar alojamento.',
@@ -141,8 +148,15 @@ const DICTS: Record<AppLanguage, ServerI18n> = {
     transportPtNote: ' You can also check Rede Expressos or CP in the links below.',
     noTransportError: (r) =>
       `No automated transport options were found for ${r} on the selected dates. Check the direct links below or try flexible dates.`,
-    lodgingBanner: (cnt, first, g, r) =>
-      `Top 6 cheapest stays with confirmed availability${cnt > 1 ? ` in each of the ${cnt} cities` : ` in ${first}`} (${g} ${g === 1 ? 'guest' : 'guests'} · ${r} ${r === 1 ? 'room' : 'rooms'}), with photos, interactive map and Google Hotels, Booking.com, Agoda, Expedia & Vio comparison.`,
+    lodgingBanner: (cnt, first, g, r, tier = 'budget') => {
+      const tierLabel =
+        tier === 'luxury'
+          ? 'upscale stays (Premium · 4–5★)'
+          : tier === 'midrange'
+            ? 'mid-range stays (Comfort · 3–4★)'
+            : 'cheapest stays (Budget)';
+      return `Top 6 ${tierLabel} with confirmed availability${cnt > 1 ? ` in each of the ${cnt} cities` : ` in ${first}`} (${g} ${g === 1 ? 'guest' : 'guests'} · ${r} ${r === 1 ? 'room' : 'rooms'}), with photos, interactive map and Google Hotels, Booking.com, Agoda, Expedia & Vio comparison.`;
+    },
     noLodgingError: (c) =>
       `No stays with confirmed online availability were found in ${c} for the selected dates. Try different dates or check Google Hotels.`,
     selectTransportFirst: 'Select a transport option for every leg before searching for stays.',
@@ -201,8 +215,15 @@ const DICTS: Record<AppLanguage, ServerI18n> = {
     transportPtNote: ' También puedes consultar Rede Expressos o CP en los enlaces de abajo.',
     noTransportError: (r) =>
       `No se encontraron transportes automáticos disponibles para ${r} en las fechas elegidas. Consulta los enlaces directos o prueba fechas flexibles.`,
-    lodgingBanner: (cnt, first, g, r) =>
-      `Top 6 alojamientos más baratos con disponibilidad confirmada${cnt > 1 ? ` en cada una de las ${cnt} ciudades` : ` en ${first}`} (${g} ${g === 1 ? 'huésped' : 'huéspedes'} · ${r} ${r === 1 ? 'habitación' : 'habitaciones'}), con fotos, mapa interactivo y comparación entre Google Hotels, Booking.com, Agoda, Expedia y Vio.`,
+    lodgingBanner: (cnt, first, g, r, tier = 'budget') => {
+      const tierLabel =
+        tier === 'luxury'
+          ? 'de alta gama (Premium · 4–5★)'
+          : tier === 'midrange'
+            ? 'de gama media (Confort · 3–4★)'
+            : 'más baratos (Económico)';
+      return `Top 6 alojamientos ${tierLabel} con disponibilidad confirmada${cnt > 1 ? ` en cada una de las ${cnt} ciudades` : ` en ${first}`} (${g} ${g === 1 ? 'huésped' : 'huéspedes'} · ${r} ${r === 1 ? 'habitación' : 'habitaciones'}), con fotos, mapa interactivo y comparación entre Google Hotels, Booking.com, Agoda, Expedia y Vio.`;
+    },
     noLodgingError: (c) =>
       `No se encontraron alojamientos con disponibilidad confirmada online en ${c} para esas fechas. Prueba otras fechas o consulta Google Hotels.`,
     selectTransportFirst: 'Selecciona un transporte para cada etapa antes de buscar alojamiento.',
@@ -261,8 +282,15 @@ const DICTS: Record<AppLanguage, ServerI18n> = {
     transportPtNote: ' Vous pouvez aussi consulter Rede Expressos ou CP ci-dessous.',
     noTransportError: (r) =>
       `Aucun transport automatique trouvé pour ${r} aux dates choisies. Consultez les liens directs ou essayez des dates flexibles.`,
-    lodgingBanner: (cnt, first, g, r) =>
-      `Top 6 des hébergements les moins chers avec disponibilité confirmée${cnt > 1 ? ` dans chacune des ${cnt} villes` : ` à ${first}`} (${g} ${g === 1 ? 'voyageur' : 'voyageurs'} · ${r} ${r === 1 ? 'chambre' : 'chambres'}), avec photos, carte interactive et comparaison Google Hotels, Booking.com, Agoda, Expedia et Vio.`,
+    lodgingBanner: (cnt, first, g, r, tier = 'budget') => {
+      const tierLabel =
+        tier === 'luxury'
+          ? 'haut de gamme (Premium · 4–5★)'
+          : tier === 'midrange'
+            ? 'milieu de gamme (Confort · 3–4★)'
+            : 'les moins chers (Économique)';
+      return `Top 6 des hébergements ${tierLabel} avec disponibilité confirmée${cnt > 1 ? ` dans chacune des ${cnt} villes` : ` à ${first}`} (${g} ${g === 1 ? 'voyageur' : 'voyageurs'} · ${r} ${r === 1 ? 'chambre' : 'chambres'}), avec photos, carte interactive et comparaison Google Hotels, Booking.com, Agoda, Expedia et Vio.`;
+    },
     noLodgingError: (c) =>
       `Aucun hébergement disponible confirmé en ligne à ${c} pour ces dates. Essayez d'autres dates ou consultez Google Hotels.`,
     selectTransportFirst: "Sélectionnez un transport pour chaque étape avant de chercher l'hébergement.",
@@ -321,8 +349,15 @@ const DICTS: Record<AppLanguage, ServerI18n> = {
     transportPtNote: ' Du kannst auch Rede Expressos oder CP über die Links unten prüfen.',
     noTransportError: (r) =>
       `Für ${r} wurden an diesen Daten keine automatischen Verbindungen gefunden. Nutze die Direktlinks oder probiere flexible Daten.`,
-    lodgingBanner: (cnt, first, g, r) =>
-      `Top 6 günstigste Unterkünfte mit bestätigter Verfügbarkeit${cnt > 1 ? ` in jeder der ${cnt} Städte` : ` in ${first}`} (${g} ${g === 1 ? 'Gast' : 'Gäste'} · ${r} ${r === 1 ? 'Zimmer' : 'Zimmer'}), mit Fotos, interaktiver Karte und Vergleich über Google Hotels, Booking.com, Agoda, Expedia & Vio.`,
+    lodgingBanner: (cnt, first, g, r, tier = 'budget') => {
+      const tierLabel =
+        tier === 'luxury'
+          ? 'gehobene Unterkünfte (Premium · 4–5★)'
+          : tier === 'midrange'
+            ? 'Mittelklasse-Unterkünfte (Komfort · 3–4★)'
+            : 'günstigste Unterkünfte (Günstig)';
+      return `Top 6 ${tierLabel} mit bestätigter Verfügbarkeit${cnt > 1 ? ` in jeder der ${cnt} Städte` : ` in ${first}`} (${g} ${g === 1 ? 'Gast' : 'Gäste'} · ${r} ${r === 1 ? 'Zimmer' : 'Zimmer'}), mit Fotos, interaktiver Karte und Vergleich über Google Hotels, Booking.com, Agoda, Expedia & Vio.`;
+    },
     noLodgingError: (c) =>
       `Keine online bestätigten Unterkünfte in ${c} für die gewählten Daten gefunden. Probiere andere Daten oder prüfe Google Hotels.`,
     selectTransportFirst: 'Wähle zuerst einen Transport für jede Etappe aus.',

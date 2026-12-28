@@ -35,6 +35,9 @@ interface Props {
   savingFavorite: boolean;
   isLoggedIn: boolean;
   skippedLodging?: boolean;
+  skippedTransport?: boolean;
+  hasLodgingStep?: boolean;
+  hasTransportStep?: boolean;
   onSaveFavorite: () => void;
   onOpenProfile: () => void;
   onBack: () => void;
@@ -50,6 +53,9 @@ export const GuideStep: React.FC<Props> = ({
   savingFavorite,
   isLoggedIn,
   skippedLodging = false,
+  skippedTransport = false,
+  hasLodgingStep = true,
+  hasTransportStep = true,
   onSaveFavorite,
   onOpenProfile,
   onBack,
@@ -177,22 +183,26 @@ export const GuideStep: React.FC<Props> = ({
 
       <div className="card summary-card">
         <h3>{t.tripSummaryReserves}</h3>
-        <div className="guide-cost-strip">
-          <div className="guide-cost-pill">
-            <span>{t.stepTransport}</span>
-            <strong>{formatMoney(guide.costs.transport ?? 0)}</strong>
-          </div>
-          {guide.costs.lodging != null && (
-            <div className="guide-cost-pill">
-              <span>{t.lodgingLabel}</span>
-              <strong>{formatMoney(guide.costs.lodging)}</strong>
+        {(guide.costs.transport != null || guide.costs.lodging != null) && (
+          <div className="guide-cost-strip">
+            {guide.costs.transport != null && (
+              <div className="guide-cost-pill">
+                <span>{t.stepTransport}</span>
+                <strong>{formatMoney(guide.costs.transport)}</strong>
+              </div>
+            )}
+            {guide.costs.lodging != null && (
+              <div className="guide-cost-pill">
+                <span>{t.lodgingLabel}</span>
+                <strong>{formatMoney(guide.costs.lodging)}</strong>
+              </div>
+            )}
+            <div className="guide-cost-pill total">
+              <span>{t.tripTotalLabel}</span>
+              <strong>{formatMoney(totalTripPrice)}</strong>
             </div>
-          )}
-          <div className="guide-cost-pill total">
-            <span>{t.tripTotalLabel}</span>
-            <strong>{formatMoney(totalTripPrice)}</strong>
           </div>
-        </div>
+        )}
         <ul>
           {guide.summaryLines.map((l) => (
             <li key={l}>{localizePrices(localizeDynamicText(l, lang))}</li>
@@ -460,7 +470,14 @@ export const GuideStep: React.FC<Props> = ({
 
       <div className="action-bar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>
-          <ArrowLeft size={16} /> {skippedLodging ? t.changeTransports : t.changeLodging}
+          <ArrowLeft size={16} />{' '}
+          {hasLodgingStep
+            ? t.changeLodging
+            : !skippedTransport && hasTransportStep
+              ? t.changeTransports
+              : skippedLodging && hasTransportStep
+                ? t.changeTransports
+                : t.changeTrip}
         </button>
         <button type="button" className="btn btn-secondary" onClick={onRestart}>
           <RotateCcw size={16} /> {t.newTrip}

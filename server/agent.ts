@@ -20,7 +20,10 @@ import {
   formatDateLocale,
   formatDayHeadingLocale,
   fromMinutes,
+  isDateStr,
+  resolveFlexibleMonthBounds,
   toMinutes,
+  todayStr,
 } from '../src/utils/dates.js';
 import { localizeDynamicText } from '../src/utils/localizeDynamic.js';
 import { classifyQueryTravelers } from '../src/utils/travelers.js';
@@ -502,11 +505,79 @@ export async function searchTransport(query: TripQuery): Promise<TransportSearch
 /* ALOJAMENTO (TOP 6 MAIS BARATOS POR CIDADE COM FOTOS E MAPA)         */
 /* ------------------------------------------------------------------ */
 
+function resolveNoTransportDates(
+  query: TripQuery,
+  dateOverride?: { departureDate: string; returnDate?: string }
+): { startDate: string; returnDate?: string } {
+  if (dateOverride && isDateStr(dateOverride.departureDate)) {
+    return {
+      startDate: dateOverride.departureDate,
+      returnDate: dateOverride.returnDate && isDateStr(dateOverride.returnDate) ? dateOverride.returnDate : undefined,
+    };
+  }
+  if (query.dateMode === 'specific' && isDateStr(query.departureDate)) {
+    return {
+      startDate: query.departureDate,
+      returnDate: isDateStr(query.returnDate) ? query.returnDate : undefined,
+    };
+  }
+  const bounds = resolveFlexibleMonthBounds(query.flexibleMonth || '');
+  const nights = tripNights(query);
+  // Se houver mês de volta distinto em datas flexíveis, escolhe uma partida que aterre dentro do mês de volta!
+  if (
+    query.tripType === 'roundtrip' &&
+    query.flexibleReturnMonth &&
+    query.flexibleReturnMonth !== query.flexibleMonth
+  ) {
+    const retBounds = resolveFlexibleMonthBounds(query.flexibleReturnMonth);
+    for (const dep of bounds.allDates) {
+      const ret = addDays(dep, nights);
+      if (ret >= retBounds.startDate && ret <= retBounds.endDate) {
+        return { startDate: dep, returnDate: ret };
+      }
+    }
+    const fallbackDep = bounds.endDate;
+    return { startDate: fallbackDep, returnDate: addDays(fallbackDep, Math.max(1, nights)) };
+  }
+  const startDate = bounds.allDates[Math.min(5, Math.floor(bounds.allDates.length / 3))] || bounds.startDate || addDays(todayStr(), 14);
+  return {
+    startDate,
+    returnDate: query.tripType === 'roundtrip' ? addDays(startDate, nights) : undefined,
+  };
+}
+
 export function extractCityStays(
   query: TripQuery,
-  selectedTransports: TransportOption[]
+  selectedTransports: TransportOption[],
+  dateOverride?: { departureDate: string; returnDate?: string }
 ): Array<{ city: string; checkIn: string; checkOut: string; nights: number }> {
   const ordered = [...selectedTransports].sort((a, b) => a.legIndex - b.legIndex);
+
+  // Quando o utilizador escolhe "Continuar sem transporte" (selectedTransports = []), calcula estadias pelas datas da pesquisa
+  if (ordered.length === 0) {
+    const { startDate, returnDate } = resolveNoTransportDates(query, dateOverride);
+    if (query.tripType === 'multicity' && query.stops.length >= 2) {
+      let cursor = startDate;
+      return query.stops
+        .filter((s) => s.city.trim())
+        .map((s) => {
+          const n = Math.max(1, s.nights || 2);
+          const checkIn = cursor;
+          const checkOut = addDays(cursor, n);
+          cursor = checkOut;
+          return { city: s.city.trim(), checkIn, checkOut, nights: n };
+        });
+    }
+    const dest = query.destination.trim();
+    if (!dest) return [];
+    if (query.tripType === 'oneway') {
+      const n = tripNights(query);
+      return [{ city: dest, checkIn: startDate, checkOut: addDays(startDate, n), nights: n }];
+    }
+    const checkOut = returnDate && returnDate >= startDate ? returnDate : addDays(startDate, tripNights(query));
+    const n = Math.max(0, diffDays(startDate, checkOut));
+    return [{ city: dest, checkIn: startDate, checkOut, nights: n }];
+  }
 
   if (query.tripType === 'oneway') {
     const arrLeg = ordered[0];
@@ -545,7 +616,8 @@ export function extractCityStays(
 export async function searchLodging(req: LodgingSearchRequest): Promise<LodgingSearchResult> {
   const lang = safeLang(req.query.lang);
   const st = serverT(lang);
-  const stays = extractCityStays(req.query, req.selectedTransports);
+  const tier = req.tier || 'budget';
+  const stays = extractCityStays(req.query, req.selectedTransports, req.dateOverride);
   if (stays.length === 0) {
     throw new Error(st.selectTransportFirst);
   }
@@ -557,7 +629,8 @@ export async function searchLodging(req: LodgingSearchRequest): Promise<LodgingS
         city: stCity.city,
         checkIn: stCity.checkIn,
         checkOut: stCity.checkOut,
-        nights: stCity.nights,
+        nights: Math.max(1, stCity.nights),
+        tier,
       })
     )
   );
@@ -578,9 +651,10 @@ export async function searchLodging(req: LodgingSearchRequest): Promise<LodgingS
 
   return {
     source: 'online',
-    note: st.lodgingBanner(cities.length, cities[0].city, tb.totalGuests, roomsCount),
+    note: st.lodgingBanner(cities.length, cities[0].city, tb.totalGuests, roomsCount, tier),
     sources: Array.from(sourceMap.values()),
     roomsCount,
+    tier,
     cities,
   };
 }
@@ -622,7 +696,7 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
   const fmtD = (d: string) => formatDateLocale(d, lang);
 
   const transports = [...req.selectedTransports].sort((a, b) => a.legIndex - b.legIndex);
-  const stays = extractCityStays(req.query, transports);
+  const stays = extractCityStays(req.query, transports, req.dateOverride);
   const lodgings = req.selectedLodgings;
 
   // Recolhe informação turística real e país/coordenadas de CADA cidade visitada em paralelo (no idioma escolhido)
@@ -632,15 +706,18 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
   ]);
 
   const isOneWay = req.query.tripType === 'oneway';
+  const hasTransports = transports.length > 0;
   const hasLodgings = lodgings.length > 0;
-  const firstDate = transports[0].date;
-  const lastLeg = transports[transports.length - 1];
   const lastStay = stays[stays.length - 1];
-  const lastDate = isOneWay
-    ? lastStay?.checkOut || transports[0].arriveDate || firstDate
-    : lastLeg.arriveDate > lastLeg.date
-      ? lastLeg.arriveDate
-      : lastLeg.date;
+  const firstDate = hasTransports ? transports[0].date : stays[0]?.checkIn || todayStr();
+  const lastLeg = hasTransports ? transports[transports.length - 1] : null;
+  const lastDate = !hasTransports
+    ? lastStay?.checkOut || firstDate
+    : isOneWay
+      ? lastStay?.checkOut || transports[0].arriveDate || firstDate
+      : lastLeg && lastLeg.arriveDate > lastLeg.date
+        ? lastLeg.arriveDate
+        : lastLeg?.date || firstDate;
 
   const byDate = new Map<string, GuideItem[]>();
   const dayCity = new Map<string, string>();
@@ -833,8 +910,32 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
     }
   }
 
-  // Em viagem apenas de ida, adiciona o check-out no último dia da estadia
-  if (isOneWay && lastStay && lodgings[0]) {
+  // Quando o utilizador avançou sem transporte mas escolheu alojamento(s), insere check-in e check-out no roteiro
+  if (!hasTransports && hasLodgings) {
+    for (let i = 0; i < stays.length; i++) {
+      const st = stays[i];
+      const lodg = lodgings[i] || lodgings[0];
+      const cityLabel = intels[i]?.cityName || st.city;
+      if (!lodg) continue;
+      push(st.checkIn, {
+        time: lodg.checkInTime,
+        kind: 'alojamento',
+        title: `Check-in: ${lodg.name} (${cityLabel})`,
+        details: gs.checkInFrom(lodg.area, lodg.checkInTime),
+      });
+      if (st.checkOut > st.checkIn) {
+        push(st.checkOut, {
+          time: lodg.checkOutTime,
+          kind: 'alojamento',
+          title: `Check-out: ${lodg.name} (${cityLabel})`,
+          details: gs.checkOutNormal(lodg.checkOutTime),
+        });
+      }
+    }
+  }
+
+  // Em viagem apenas de ida com transporte, adiciona o check-out no último dia da estadia
+  if (hasTransports && isOneWay && lastStay && lodgings[0]) {
     const coLodging = lodgings[0];
     push(lastStay.checkOut, {
       time: coLodging.checkOutTime,
@@ -922,12 +1023,14 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
     n++;
   }
 
-  const transportCost = Math.round(transports.reduce((s, t) => s + t.priceTotal, 0) * 100) / 100;
+  const transportCost = hasTransports
+    ? Math.round(transports.reduce((s, t) => s + t.priceTotal, 0) * 100) / 100
+    : null;
   const knownLodging =
     hasLodgings && lodgings.every((l) => l.priceTotal != null)
       ? Math.round(lodgings.reduce((s, l) => s + (l.priceTotal ?? 0), 0) * 100) / 100
       : null;
-  const totalKnown = Math.round((transportCost + (knownLodging ?? 0)) * 100) / 100;
+  const totalKnown = Math.round(((transportCost ?? 0) + (knownLodging ?? 0)) * 100) / 100;
   const totalNights = stays.reduce((s, st) => s + st.nights, 0);
   const routeCities = intels.map((x) => x.cityName);
   const routeLabel = isOneWay
@@ -936,35 +1039,53 @@ export async function buildGuide(req: GuideRequest): Promise<TripGuide> {
 
   const groupDesc = describeGroup(req.query, lang);
   const nightWord = totalNights === 1 ? gs.night[0] : gs.night[1];
-  const noLodgingSummaryMap: Record<AppLanguage, string> = {
-    pt: 'Sem alojamento (0 noites / bate-volta)',
-    en: 'No accommodation (0 nights / day trip)',
-    es: 'Sin alojamiento (0 noches / ida y vuelta en el día)',
-    fr: 'Sans hébergement (0 nuit / aller-retour journée)',
-    de: 'Ohne Unterkunft (0 Nächte / Tagesausflug)',
+  const noTransportSummaryMap: Record<AppLanguage, string> = {
+    pt: 'Sem transporte selecionado (deslocação própria / já reservado)',
+    en: 'No transport selected (own transport / already booked)',
+    es: 'Sin transporte seleccionado (desplazamiento propio / ya reservado)',
+    fr: 'Sans transport sélectionné (trajet propre / déjà réservé)',
+    de: 'Ohne ausgewählten Transport (eigene Anreise / bereits gebucht)',
   };
+  const noLodgingSummaryMap: Record<AppLanguage, string> =
+    totalNights === 0
+      ? {
+          pt: 'Sem alojamento (0 noites / bate-volta)',
+          en: 'No accommodation (0 nights / day trip)',
+          es: 'Sin alojamiento (0 noches / ida y vuelta en el día)',
+          fr: 'Sans hébergement (0 nuit / aller-retour journée)',
+          de: 'Ohne Unterkunft (0 Nächte / Tagesausflug)',
+        }
+      : {
+          pt: 'Sem alojamento selecionado (alojamento próprio / já reservado)',
+          en: 'No accommodation selected (own stay / already booked)',
+          es: 'Sin alojamiento seleccionado (alojamiento propio / ya reservado)',
+          fr: 'Sans hébergement sélectionné (logement propre / déjà réservé)',
+          de: 'Ohne ausgewählte Unterkunft (eigene Unterkunft / bereits gebucht)',
+        };
 
   const summaryLines = [
     `${gs.routePrefix}: ${routeLabel}`,
     gs.datesRange(fmtD(firstDate), fmtD(lastDate), totalNights, nightWord),
     `${gs.travelersPrefix}: ${groupDesc}`,
-    ...transports.flatMap((t, idx) =>
-      t.segments && t.segments.length >= 2
-        ? t.segments.map(
-            (s, sIdx) =>
-              `${gs.transportWord} ${idx + 1}.${sIdx + 1}: ${localizeDynamicText(s.provider, lang)}${s.flightNumber ? ` ${s.flightNumber}` : ''} (${s.from} → ${s.to}) · ${fmtD(s.date)} ${s.departTime}→${s.arriveTime}${s.priceTotal > 0 ? ` · ${s.priceTotal} EUR` : ''}`
-          )
-        : [
-            `${gs.transportWord} ${idx + 1}: ${localizeDynamicText(t.provider, lang)} (${t.from} → ${t.to}) · ${fmtD(t.date)} ${t.departTime}→${t.arriveTime} · ${t.priceTotal} EUR`,
-          ]
-    ),
+    ...(hasTransports
+      ? transports.flatMap((t, idx) =>
+          t.segments && t.segments.length >= 2
+            ? t.segments.map(
+                (s, sIdx) =>
+                  `${gs.transportWord} ${idx + 1}.${sIdx + 1}: ${localizeDynamicText(s.provider, lang)}${s.flightNumber ? ` ${s.flightNumber}` : ''} (${s.from} → ${s.to}) · ${fmtD(s.date)} ${s.departTime}→${s.arriveTime}${s.priceTotal > 0 ? ` · ${s.priceTotal} EUR` : ''}`
+              )
+            : [
+                `${gs.transportWord} ${idx + 1}: ${localizeDynamicText(t.provider, lang)} (${t.from} → ${t.to}) · ${fmtD(t.date)} ${t.departTime}→${t.arriveTime} · ${t.priceTotal} EUR`,
+              ]
+        )
+      : [`${gs.transportWord}: ${noTransportSummaryMap[lang]}`]),
     ...(hasLodgings
       ? lodgings.map(
           (l) =>
             `${gs.lodgingWord} (${l.city}): ${l.name} · Check-in ${l.checkInTime} / Check-out ${l.checkOutTime}${l.priceTotal != null ? ` · ${l.priceTotal} EUR` : ''}`
         )
       : [`${gs.lodgingWord}: ${noLodgingSummaryMap[lang]}`]),
-    gs.estimatedTotal(totalKnown),
+    ...(hasTransports || hasLodgings ? [gs.estimatedTotal(totalKnown)] : []),
   ];
 
   const bookingLinks: SourceLink[] = [

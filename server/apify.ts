@@ -1,6 +1,7 @@
 import type {
   AppLanguage,
   LodgingOption,
+  LodgingTier,
   SourceLink,
   TransportOption,
   TransportSegment,
@@ -67,7 +68,24 @@ function apifyAirportCode(code: string | null): string | null {
 function parsePriceNum(v: unknown): number | null {
   if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;
   if (typeof v === 'string') {
-    const clean = v.replace(/[^0-9.,]/g, '').replace(',', '.');
+    let clean = v.replace(/[^0-9.,]/g, '');
+    if (!clean) return null;
+    const hasComma = clean.includes(',');
+    const hasDot = clean.includes('.');
+    if (hasComma && hasDot) {
+      // O separador que aparece por último é decimal; o outro é separador de milhares
+      if (clean.lastIndexOf(',') > clean.lastIndexOf('.')) {
+        clean = clean.replace(/\./g, '').replace(',', '.');
+      } else {
+        clean = clean.replace(/,/g, '');
+      }
+    } else if (hasComma) {
+      // Ex.: "1,905" ou "2,200" (3 dígitos finais) = milhares; "108,50" = decimal
+      clean = /,\d{3}(?:,\d{3})*$/.test(clean) ? clean.replace(/,/g, '') : clean.replace(',', '.');
+    } else if (hasDot) {
+      // Ex.: "1.905" em formato europeu = milhares; "108.50" = decimal
+      clean = /\.\d{3}(?:\.\d{3})*$/.test(clean) ? clean.replace(/\./g, '') : clean;
+    }
     const n = Number(clean);
     if (Number.isFinite(n) && n > 0) return n;
   }
@@ -582,16 +600,18 @@ export async function fetchApifyGoogleHotels(args: {
   checkIn: string;
   checkOut: string;
   nights: number;
+  tier?: LodgingTier;
 }): Promise<{ options: LodgingOption[]; sources: SourceLink[] }> {
   if (!apifyConfigured()) return { options: [], sources: [] };
 
+  const tier: LodgingTier = args.tier || 'budget';
   const lang: AppLanguage = safeLang(args.query.lang);
   const st = serverT(lang);
   const city = args.city.trim();
   const tb = classifyQueryTravelers(args.query);
   const hotelAges = tb.hotelChildrenAges;
   const childrenCount = tb.childAges.length;
-  const cacheKey = `apify:gh:v1|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
+  const cacheKey = `apify:gh:v3|${tier}|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
 
   const cached =
     apifyHotelMemCache.get(cacheKey) ||
@@ -609,8 +629,8 @@ export async function fetchApifyGoogleHotels(args: {
     adults: tb.rawAdults,
     children: hotelAges.length,
     currency: 'EUR',
-    sortBy: 'lowest_price',
-    maxHotelsPerLocation: 8,
+    sortBy: tier === 'budget' ? 'lowest_price' : tier === 'luxury' ? 'highest_rating' : 'relevance',
+    maxHotelsPerLocation: tier === 'budget' ? 8 : 14,
     includeOffers: false,
     includeReviews: false,
     language: lang,
@@ -643,8 +663,12 @@ export async function fetchApifyGoogleHotels(args: {
     let total: number;
     let perNight: number;
     if (rawTotal && rawTotal > 0) {
-      total = Math.round(rawTotal);
-      perNight = Math.round(rawNight && rawNight > 0 ? rawNight : rawTotal / Math.max(1, args.nights));
+      const normalizedTotal =
+        args.nights >= 2 && rawNight && rawNight > 0 && rawTotal < rawNight * args.nights * 0.75
+          ? rawNight * args.nights
+          : rawTotal;
+      total = Math.round(normalizedTotal);
+      perNight = Math.round(rawNight && rawNight > 0 ? rawNight : normalizedTotal / Math.max(1, args.nights));
     } else if (rawNight && rawNight > 0) {
       perNight = Math.round(rawNight);
       total = Math.round(rawNight * Math.max(1, args.nights));
@@ -761,7 +785,7 @@ export async function fetchApifyGoogleHotels(args: {
         ]
       : [];
 
-  const result = { options: options.slice(0, 10), sources };
+  const result = { options: options.slice(0, 14), sources };
   if (result.options.length > 0) {
     apifyHotelMemCache.set(cacheKey, result);
     setCachedJson(cacheKey, result, APIFY_HOTEL_TTL);

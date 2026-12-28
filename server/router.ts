@@ -102,6 +102,15 @@ function validLodgingReq(body: unknown): body is LodgingSearchRequest {
   if (!validQuery(b.query) || !Array.isArray(b.selectedTransports)) {
     return false;
   }
+  if (b.tier != null && b.tier !== 'budget' && b.tier !== 'midrange' && b.tier !== 'luxury') {
+    return false;
+  }
+  if (b.dateOverride != null) {
+    if (typeof b.dateOverride !== 'object' || !isDateStr(b.dateOverride.departureDate)) return false;
+    if (b.dateOverride.returnDate != null && !isDateStr(b.dateOverride.returnDate)) return false;
+  }
+  // Permite selectedTransports vazio (quando o utilizador escolhe "Continuar sem transporte")
+  if (b.selectedTransports.length === 0) return true;
   const minLegs = b.query.tripType === 'oneway' ? 1 : 2;
   if (b.selectedTransports.length < minLegs) return false;
   return b.selectedTransports.every(validTransport);

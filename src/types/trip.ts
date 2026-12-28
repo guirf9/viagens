@@ -1,5 +1,6 @@
 export type DateMode = 'specific' | 'flexible';
 export type TripType = 'roundtrip' | 'oneway' | 'multicity';
+export type LodgingTier = 'budget' | 'midrange' | 'luxury';
 export type AppLanguage = 'pt' | 'en' | 'es' | 'fr' | 'de';
 export type AppCurrency = 'EUR' | 'USD' | 'GBP' | 'CHF' | 'BRL';
 
@@ -157,10 +158,14 @@ export interface LodgingCityGroup {
 export interface LodgingSearchRequest {
   query: TripQuery;
   selectedTransports: TransportOption[];
+  tier?: LodgingTier;
+  /** Datas resolvidas caso o utilizador avance sem escolher transporte (ex.: janela flexível) */
+  dateOverride?: { departureDate: string; returnDate?: string };
 }
 
 export interface LodgingSearchResult extends SearchMeta {
   roomsCount: number;
+  tier?: LodgingTier;
   cities: LodgingCityGroup[];
 }
 
@@ -168,6 +173,7 @@ export interface GuideRequest {
   query: TripQuery;
   selectedTransports: TransportOption[];
   selectedLodgings: LodgingOption[];
+  dateOverride?: { departureDate: string; returnDate?: string };
 }
 
 export type GuideItemKind = 'transporte' | 'alojamento' | 'atividade' | 'refeicao' | 'aviso';
@@ -229,7 +235,7 @@ export interface TripGuide {
   bookingLinks: SourceLink[];
   source: DataSource;
   sourceNote: string;
-  costs: { transport: number; lodging: number | null };
+  costs: { transport: number | null; lodging: number | null };
 }
 
 export interface AuthUser {

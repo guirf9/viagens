@@ -1,5 +1,6 @@
 import type {
   LodgingOption,
+  LodgingTier,
   SourceLink,
   TransportMode,
   TransportOption,
@@ -949,18 +950,20 @@ export async function fetchSerpApiHotels(args: {
   checkIn: string;
   checkOut: string;
   nights: number;
+  tier?: LodgingTier;
 }): Promise<{ options: LodgingOption[]; sources: SourceLink[] }> {
   const apiKey = getEnv('SERPAPI_KEY');
   if (!apiKey) return { options: [], sources: [] };
   if (await isProviderInCooldown('serpapi')) return { options: [], sources: [] };
 
+  const tier: LodgingTier = args.tier || 'budget';
   const lang = safeLang(args.query.lang);
   const st = serverT(lang);
   const city = args.city.trim();
   const tb = classifyQueryTravelers(args.query);
   const hotelAges = tb.hotelChildrenAges;
   const childrenCount = tb.childAges.length;
-  const cacheKey = `serp:hotel:v4|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
+  const cacheKey = `serp:hotel:v5|${tier}|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
   const cachedHotels =
     serpHotelCache.get(cacheKey) ||
     (await getCachedJson<{ options: LodgingOption[]; sources: SourceLink[] }>(cacheKey));
@@ -977,12 +980,19 @@ export async function fetchSerpApiHotels(args: {
       check_in_date: args.checkIn,
       check_out_date: args.checkOut,
       adults: String(tb.rawAdults),
-      sort_by: '3',
       currency: 'EUR',
       hl: lang,
       gl: lang === 'en' ? 'gb' : lang,
       api_key: apiKey,
     });
+    if (tier === 'budget') {
+      params.set('sort_by', '3');
+    } else if (tier === 'midrange') {
+      params.set('hotel_class', '3,4');
+    } else if (tier === 'luxury') {
+      params.set('hotel_class', '4,5');
+      params.set('sort_by', '8');
+    }
     if (hotelAges.length > 0) {
       params.set('children', String(hotelAges.length));
       params.set('children_ages', hotelAges.join(','));

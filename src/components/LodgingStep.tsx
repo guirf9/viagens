@@ -1,16 +1,21 @@
 import React, { Suspense, lazy, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Building2,
   Check,
+  Crown,
   ExternalLink,
   FileText,
   MapPin,
+  SkipForward,
+  Sparkles,
   Star,
+  Tag,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { fmtTemplate } from '../i18n/translations';
-import type { LodgingOption, LodgingSearchResult, TripQuery } from '../types/trip';
+import type { LodgingOption, LodgingSearchResult, LodgingTier, TripQuery } from '../types/trip';
 import { trackPartnerClick } from '../utils/affiliateLink';
 import { localizeDynamicText } from '../utils/localizeDynamic';
 import { ShareTripBar } from './ShareTripBar';
@@ -21,11 +26,17 @@ const LodgingMap = lazy(() => import('./LodgingMap').then((m) => ({ default: m.L
 interface Props {
   query: TripQuery;
   result: LodgingSearchResult;
+  tier: LodgingTier;
+  loadingTier: boolean;
   transportTotal: number;
+  skippedTransport?: boolean;
+  hasTransportStep?: boolean;
   selectedByCity: Record<string, LodgingOption>;
   onSelectCityLodging: (city: string, l: LodgingOption) => void;
+  onChangeTier: (tier: LodgingTier) => void;
   onBack: () => void;
   onContinue: () => void;
+  onSkipLodging: () => void;
 }
 
 const HotelPhoto: React.FC<{ imageUrl?: string; name: string; city: string }> = ({
@@ -60,15 +71,33 @@ const HotelPhoto: React.FC<{ imageUrl?: string; name: string; city: string }> = 
 export const LodgingStep: React.FC<Props> = ({
   query,
   result,
+  tier,
+  loadingTier,
   transportTotal,
+  skippedTransport = false,
+  hasTransportStep = true,
   selectedByCity,
   onSelectCityLodging,
+  onChangeTier,
   onBack,
   onContinue,
+  onSkipLodging,
 }) => {
   const { t, lang, formatMoney, formatDate } = useI18n();
   const [activeCityIdx, setActiveCityIdx] = useState(0);
   const [focusedHotelId, setFocusedHotelId] = useState<string | null>(null);
+
+  const tierOptions: Array<{
+    id: LodgingTier;
+    label: string;
+    desc: string;
+    icon: React.ReactNode;
+  }> = [
+    { id: 'budget', label: t.lodgingTierBudget, desc: t.lodgingTierBudgetDesc, icon: <Tag size={15} /> },
+    { id: 'midrange', label: t.lodgingTierMidrange, desc: t.lodgingTierMidrangeDesc, icon: <Sparkles size={15} /> },
+    { id: 'luxury', label: t.lodgingTierLuxury, desc: t.lodgingTierLuxuryDesc, icon: <Crown size={15} /> },
+  ];
+  const activeTierLabel = tierOptions.find((x) => x.id === tier)?.label || t.lodgingTierBudget;
 
   const isMultiCity = result.cities.length > 1;
   const activeGroup = result.cities[Math.min(activeCityIdx, result.cities.length - 1)];
@@ -132,6 +161,48 @@ export const LodgingStep: React.FC<Props> = ({
       </div>
 
       <SourceBanner meta={result} />
+
+      <div className="lodging-controls-row">
+        <div className="tier-filter-card" role="group" aria-label={t.lodgingTierLabel}>
+          <span className="tier-filter-heading">{t.lodgingTierLabel}</span>
+          <div className="tier-pills">
+            {tierOptions.map((opt) => {
+              const isActive = tier === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={loadingTier}
+                  className={`tier-pill tier-${opt.id} ${isActive ? 'active' : ''}`}
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    if (opt.id !== tier) {
+                      setFocusedHotelId(null);
+                      onChangeTier(opt.id);
+                    }
+                  }}
+                >
+                  <span className="tier-pill-icon">{opt.icon}</span>
+                  <span className="tier-pill-copy">
+                    <strong>{opt.label}</strong>
+                    <small>{opt.desc}</small>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="skip-step-banner skip-lodging-inline">
+          <div className="skip-step-copy">
+            <SkipForward size={16} color="#0cafd5" />
+            <span>{t.continueWithoutLodgingHint}</span>
+          </div>
+          <button type="button" className="btn btn-secondary skip-step-btn" onClick={onSkipLodging}>
+            {t.continueWithoutLodging} <ArrowRight size={14} />
+          </button>
+        </div>
+      </div>
 
       {isMultiCity && (
         <div className="card" style={{ padding: '14px 18px', boxShadow: 'var(--shadow-sm)' }}>
@@ -217,8 +288,21 @@ export const LodgingStep: React.FC<Props> = ({
         </div>
       )}
 
-      {activeGroup.options.length === 0 ? (
-        <div className="empty">{fmtTemplate(t.noAutoLodging, { city: activeGroup.city })}</div>
+      {loadingTier ? (
+        <div className="card loading-panel" role="status" aria-live="polite">
+          <div className="spinner" />
+          <div>
+            <strong>{fmtTemplate(t.lodgingTierLoading, { tier: activeTierLabel })}</strong>
+            <p>{t.loadingLodgingDetail}</p>
+          </div>
+        </div>
+      ) : activeGroup.options.length === 0 ? (
+        <div className="empty">
+          <p style={{ margin: '0 0 12px' }}>{fmtTemplate(t.noAutoLodging, { city: activeGroup.city })}</p>
+          <button type="button" className="btn btn-primary" onClick={onSkipLodging}>
+            <SkipForward size={15} /> {t.continueWithoutLodging}
+          </button>
+        </div>
       ) : (
         <div className="option-list" role="radiogroup" aria-label={activeGroup.city}>
           {activeGroup.options.map((o) => {
@@ -367,35 +451,42 @@ export const LodgingStep: React.FC<Props> = ({
         </div>
       )}
 
-      <Suspense
-        fallback={
-          <section className="card lodging-map-card">
-            <div className="empty" style={{ margin: 0 }}>
-              {activeGroup.city}…
-            </div>
-          </section>
-        }
-      >
-        <LodgingMap
-          city={activeGroup.city}
-          options={activeGroup.options}
-          centerLat={activeGroup.centerLat}
-          centerLon={activeGroup.centerLon}
-          selectedId={selectedByCity[activeGroup.city]?.id ?? null}
-          focusedId={focusedHotelId}
-          cheapestPrice={cheapest}
-        />
-      </Suspense>
+      {!loadingTier && (
+        <Suspense
+          fallback={
+            <section className="card lodging-map-card">
+              <div className="empty" style={{ margin: 0 }}>
+                {activeGroup.city}…
+              </div>
+            </section>
+          }
+        >
+          <LodgingMap
+            city={activeGroup.city}
+            options={activeGroup.options}
+            centerLat={activeGroup.centerLat}
+            centerLon={activeGroup.centerLon}
+            selectedId={selectedByCity[activeGroup.city]?.id ?? null}
+            focusedId={focusedHotelId}
+            cheapestPrice={cheapest}
+            onSelectHotel={(hotel) => onSelectCityLodging(activeGroup.city, hotel)}
+          />
+        </Suspense>
+      )}
 
       <div className="action-bar sticky-bar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>
-          <ArrowLeft size={16} /> {t.changeTransports}
+          <ArrowLeft size={16} /> {hasTransportStep ? t.changeTransports : t.changeTrip}
         </button>
         <div className="action-summary">
           {allCitiesSelected ? (
             <span>
-              {t.lodgingLabel}: <strong>{formatMoney(lodgingTotal)}</strong> · {t.tripTotalLabel}:{' '}
-              <strong>{formatMoney(transportTotal + lodgingTotal)}</strong>
+              {t.lodgingLabel}: <strong>{formatMoney(lodgingTotal)}</strong>
+              {!skippedTransport && transportTotal > 0 ? (
+                <>
+                  {' '}· {t.tripTotalLabel}: <strong>{formatMoney(transportTotal + lodgingTotal)}</strong>
+                </>
+              ) : null}
             </span>
           ) : (
             <span>
@@ -405,9 +496,18 @@ export const LodgingStep: React.FC<Props> = ({
             </span>
           )}
         </div>
-        <button type="button" className="btn btn-primary" disabled={!allCitiesSelected} onClick={onContinue}>
-          <FileText size={16} /> {t.generateGuideBtn}
-        </button>
+        <div className="action-bar-buttons">
+          <button
+            type="button"
+            className="btn btn-secondary skip-action-btn"
+            onClick={onSkipLodging}
+          >
+            <SkipForward size={15} /> {t.continueWithoutLodging}
+          </button>
+          <button type="button" className="btn btn-primary" disabled={!allCitiesSelected || loadingTier} onClick={onContinue}>
+            <FileText size={16} /> {t.generateGuideBtn}
+          </button>
+        </div>
       </div>
     </div>
   );

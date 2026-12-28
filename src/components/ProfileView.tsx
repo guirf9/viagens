@@ -118,27 +118,54 @@ export const ProfileView: React.FC<Props> = ({
                     <Plane size={14} color="#1c5d99" /> {t.transportsWord} ({fav.selectedTransports.length})
                   </div>
                   <ul>
-                    {fav.selectedTransports.map((tr) =>
-                      tr.segments && tr.segments.length >= 2 ? (
-                        tr.segments.map((seg, sIdx) => (
-                          <li key={`${tr.id}-s${sIdx}`}>
+                    {fav.selectedTransports.length === 0 ? (
+                      <li style={{ color: 'var(--ink-soft)' }}>{t.noTransportIncluded}</li>
+                    ) : (
+                      fav.selectedTransports.map((tr) =>
+                        tr.segments && tr.segments.length >= 2 ? (
+                          tr.segments.map((seg, sIdx) => (
+                            <li key={`${tr.id}-s${sIdx}`}>
+                              <span>
+                                <strong>
+                                  {localizeDynamicText(seg.provider, lang)} ({sIdx + 1}/2)
+                                </strong>{' '}
+                                · {seg.from} → {seg.to} ({formatDate(seg.date)} {seg.departTime}→{seg.arriveTime}) ·{' '}
+                                <strong>{formatMoney(seg.priceTotal)}</strong>
+                              </span>
+                              <a
+                                href={seg.bookingUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() =>
+                                  trackPartnerClick({
+                                    url: seg.bookingUrl,
+                                    partner: seg.provider,
+                                    category: 'transport',
+                                    city: seg.to,
+                                    lang,
+                                  })
+                                }
+                              >
+                                {t.bookLink} <ExternalLink size={11} />
+                              </a>
+                            </li>
+                          ))
+                        ) : (
+                          <li key={tr.id}>
                             <span>
-                              <strong>
-                                {localizeDynamicText(seg.provider, lang)} ({sIdx + 1}/2)
-                              </strong>{' '}
-                              · {seg.from} → {seg.to} ({formatDate(seg.date)} {seg.departTime}→{seg.arriveTime}) ·{' '}
-                              <strong>{formatMoney(seg.priceTotal)}</strong>
+                              <strong>{localizeDynamicText(tr.provider, lang)}</strong> · {tr.from} → {tr.to} ({formatDate(tr.date)} {tr.departTime}→
+                              {tr.arriveTime}) · <strong>{formatMoney(tr.priceTotal)}</strong>
                             </span>
                             <a
-                              href={seg.bookingUrl}
+                              href={tr.bookingUrl}
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={() =>
                                 trackPartnerClick({
-                                  url: seg.bookingUrl,
-                                  partner: seg.provider,
+                                  url: tr.bookingUrl,
+                                  partner: tr.provider,
                                   category: 'transport',
-                                  city: seg.to,
+                                  city: tr.to,
                                   lang,
                                 })
                               }
@@ -146,30 +173,7 @@ export const ProfileView: React.FC<Props> = ({
                               {t.bookLink} <ExternalLink size={11} />
                             </a>
                           </li>
-                        ))
-                      ) : (
-                        <li key={tr.id}>
-                          <span>
-                            <strong>{localizeDynamicText(tr.provider, lang)}</strong> · {tr.from} → {tr.to} ({formatDate(tr.date)} {tr.departTime}→
-                            {tr.arriveTime}) · <strong>{formatMoney(tr.priceTotal)}</strong>
-                          </span>
-                          <a
-                            href={tr.bookingUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() =>
-                              trackPartnerClick({
-                                url: tr.bookingUrl,
-                                partner: tr.provider,
-                                category: 'transport',
-                                city: tr.to,
-                                lang,
-                              })
-                            }
-                          >
-                            {t.bookLink} <ExternalLink size={11} />
-                          </a>
-                        </li>
+                        )
                       )
                     )}
                   </ul>
@@ -180,35 +184,39 @@ export const ProfileView: React.FC<Props> = ({
                     <Building2 size={14} color="#1c7c54" /> {t.lodgingsWord} ({fav.selectedLodgings.length})
                   </div>
                   <ul>
-                    {fav.selectedLodgings.map((l) => (
-                      <li key={l.id}>
-                        <span>
-                          <strong>{l.name}</strong> ({l.city}) · Check-in {l.checkInTime} / Check-out {l.checkOutTime}
-                          {l.priceTotal != null ? (
-                            <>
-                              {' '}
-                              · <strong>{formatMoney(l.priceTotal)}</strong>
-                            </>
-                          ) : null}
-                        </span>
-                        <a
-                          href={l.bookingUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() =>
-                            trackPartnerClick({
-                              url: l.bookingUrl,
-                              partner: l.providerName || 'Booking.com',
-                              category: 'lodging',
-                              city: l.city,
-                              lang,
-                            })
-                          }
-                        >
-                          {t.lodgingLink} <ExternalLink size={11} />
-                        </a>
-                      </li>
-                    ))}
+                    {fav.selectedLodgings.length === 0 ? (
+                      <li style={{ color: 'var(--ink-soft)' }}>{t.noLodgingIncluded}</li>
+                    ) : (
+                      fav.selectedLodgings.map((l) => (
+                        <li key={l.id}>
+                          <span>
+                            <strong>{l.name}</strong> ({l.city}) · Check-in {l.checkInTime} / Check-out {l.checkOutTime}
+                            {l.priceTotal != null ? (
+                              <>
+                                {' '}
+                                · <strong>{formatMoney(l.priceTotal)}</strong>
+                              </>
+                            ) : null}
+                          </span>
+                          <a
+                            href={l.bookingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() =>
+                              trackPartnerClick({
+                                url: l.bookingUrl,
+                                partner: l.providerName || 'Booking.com',
+                                category: 'lodging',
+                                city: l.city,
+                                lang,
+                              })
+                            }
+                          >
+                            {t.lodgingLink} <ExternalLink size={11} />
+                          </a>
+                        </li>
+                      ))
+                    )}
                   </ul>
                 </div>
               </div>

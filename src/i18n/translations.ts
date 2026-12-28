@@ -396,6 +396,28 @@ export interface Translations {
   howStep3Desc: string;
   howStep4Title: string;
   howStep4Desc: string;
+  continueWithoutTransport: string;
+  continueWithoutTransportHint: string;
+  continueWithoutLodging: string;
+  continueWithoutLodgingHint: string;
+  lodgingTierLabel: string;
+  lodgingTierBudget: string;
+  lodgingTierBudgetDesc: string;
+  lodgingTierMidrange: string;
+  lodgingTierMidrangeDesc: string;
+  lodgingTierLuxury: string;
+  lodgingTierLuxuryDesc: string;
+  lodgingTierLoading: string;
+  mapStyleMap: string;
+  mapStyleSatellite: string;
+  mapResetView: string;
+  mapStaysCount: string;
+  mapAvailable: string;
+  mapOpenStayBtn: string;
+  mapSelectStayBtn: string;
+  mapSelectedStayBtn: string;
+  noTransportIncluded: string;
+  noLodgingIncluded: string;
 }
 
 const pt: Translations = {
@@ -783,6 +805,28 @@ const pt: Translations = {
   howStep3Desc: 'Encontra os 6 alojamentos mais baratos disponíveis com fotos reais e pins de preço no mapa.',
   howStep4Title: '4. Guia completo PDF',
   howStep4Desc: 'Descarrega um roteiro dia a dia com monumentos reais e os teus horários de check-in sincronizados.',
+  continueWithoutTransport: 'Continuar sem transporte',
+  continueWithoutTransportHint: 'Já tem bilhete ou viaja de carro? Avance diretamente sem escolher transporte.',
+  continueWithoutLodging: 'Continuar sem alojamento',
+  continueWithoutLodgingHint: 'Já tem estadia ou fica em casa de família/amigos? Gere o guia PDF diretamente.',
+  lodgingTierLabel: 'Gama de alojamento',
+  lodgingTierBudget: 'Económico',
+  lodgingTierBudgetDesc: 'Melhor preço',
+  lodgingTierMidrange: 'Conforto',
+  lodgingTierMidrangeDesc: 'Gama média · 3–4★',
+  lodgingTierLuxury: 'Premium',
+  lodgingTierLuxuryDesc: 'Alta gama · 4–5★',
+  lodgingTierLoading: 'A pesquisar alojamentos na gama {tier}…',
+  mapStyleMap: 'Mapa',
+  mapStyleSatellite: 'Satélite',
+  mapResetView: 'Centrar',
+  mapStaysCount: '{n} no mapa',
+  mapAvailable: 'Disponível',
+  mapOpenStayBtn: 'Abrir alojamento',
+  mapSelectStayBtn: 'Selecionar',
+  mapSelectedStayBtn: 'Selecionado',
+  noTransportIncluded: 'Sem transporte incluído (deslocação própria)',
+  noLodgingIncluded: 'Sem alojamento incluído',
 };
 
 const en: Translations = {
@@ -1161,6 +1205,28 @@ const en: Translations = {
   howStep3Desc: 'See the 6 cheapest available stays with real photos and clickable price pins on an interactive map.',
   howStep4Title: '4. Free PDF travel guide',
   howStep4Desc: 'Download a day-by-day itinerary with real landmarks synced with your transport and check-in times.',
+  continueWithoutTransport: 'Continue without transport',
+  continueWithoutTransportHint: 'Already booked tickets or driving yourself? Skip transport and continue directly.',
+  continueWithoutLodging: 'Continue without lodging',
+  continueWithoutLodgingHint: 'Already have a place to stay? Skip hotels and generate your PDF guide.',
+  lodgingTierLabel: 'Accommodation tier',
+  lodgingTierBudget: 'Budget',
+  lodgingTierBudgetDesc: 'Lowest prices',
+  lodgingTierMidrange: 'Comfort',
+  lodgingTierMidrangeDesc: 'Mid-range · 3–4★',
+  lodgingTierLuxury: 'Premium',
+  lodgingTierLuxuryDesc: 'Upscale · 4–5★',
+  lodgingTierLoading: 'Searching {tier} stays live…',
+  mapStyleMap: 'Map',
+  mapStyleSatellite: 'Satellite',
+  mapResetView: 'Center',
+  mapStaysCount: '{n} on map',
+  mapAvailable: 'Available',
+  mapOpenStayBtn: 'View stay',
+  mapSelectStayBtn: 'Select',
+  mapSelectedStayBtn: 'Selected',
+  noTransportIncluded: 'No transport included (own travel)',
+  noLodgingIncluded: 'No accommodation included',
 };
 
 const es: Translations = {
@@ -1524,6 +1590,28 @@ const es: Translations = {
   howStep3Desc: 'Descubre los 6 alojamientos más baratos disponibles con fotos reales y mapa interactivo de precios.',
   howStep4Title: '4. Guía completa PDF',
   howStep4Desc: 'Descarga un itinerario día a día con monumentos reales y horarios de check-in sincronizados.',
+  continueWithoutTransport: 'Continuar sin transporte',
+  continueWithoutTransportHint: '¿Ya tienes billete o viajas en coche? Avanza directamente sin elegir transporte.',
+  continueWithoutLodging: 'Continuar sin alojamiento',
+  continueWithoutLodgingHint: '¿Ya tienes dónde dormir? Genera tu guía PDF directamente sin alojamiento.',
+  lodgingTierLabel: 'Gama de alojamiento',
+  lodgingTierBudget: 'Económico',
+  lodgingTierBudgetDesc: 'Mejor precio',
+  lodgingTierMidrange: 'Confort',
+  lodgingTierMidrangeDesc: 'Gama media · 3–4★',
+  lodgingTierLuxury: 'Premium',
+  lodgingTierLuxuryDesc: 'Alta gama · 4–5★',
+  lodgingTierLoading: 'Buscando alojamientos de gama {tier}…',
+  mapStyleMap: 'Mapa',
+  mapStyleSatellite: 'Satélite',
+  mapResetView: 'Centrar',
+  mapStaysCount: '{n} en el mapa',
+  mapAvailable: 'Disponible',
+  mapOpenStayBtn: 'Ver alojamiento',
+  mapSelectStayBtn: 'Elegir',
+  mapSelectedStayBtn: 'Elegido',
+  noTransportIncluded: 'Sin transporte incluido (desplazamiento propio)',
+  noLodgingIncluded: 'Sin alojamiento incluido',
 };
 
 const fr: Translations = {
@@ -1887,6 +1975,28 @@ const fr: Translations = {
   howStep3Desc: 'Découvrez les 6 hébergements les moins chers disponibles avec photos réelles et carte des prix.',
   howStep4Title: '4. Guide complet PDF',
   howStep4Desc: 'Téléchargez un itinéraire jour par jour avec vrais monuments et horaires synchronisés.',
+  continueWithoutTransport: 'Continuer sans transport',
+  continueWithoutTransportHint: 'Vous avez déjà vos billets ou voyagez en voiture ? Passez cette étape.',
+  continueWithoutLodging: 'Continuer sans hébergement',
+  continueWithoutLodgingHint: 'Vous avez déjà un logement ? Générez directement votre guide PDF.',
+  lodgingTierLabel: 'Gamme d’hébergement',
+  lodgingTierBudget: 'Économique',
+  lodgingTierBudgetDesc: 'Meilleur prix',
+  lodgingTierMidrange: 'Confort',
+  lodgingTierMidrangeDesc: 'Milieu de gamme · 3–4★',
+  lodgingTierLuxury: 'Premium',
+  lodgingTierLuxuryDesc: 'Haut de gamme · 4–5★',
+  lodgingTierLoading: 'Recherche des hébergements {tier}…',
+  mapStyleMap: 'Plan',
+  mapStyleSatellite: 'Satellite',
+  mapResetView: 'Recentrer',
+  mapStaysCount: '{n} sur la carte',
+  mapAvailable: 'Disponible',
+  mapOpenStayBtn: 'Voir l’hébergement',
+  mapSelectStayBtn: 'Choisir',
+  mapSelectedStayBtn: 'Sélectionné',
+  noTransportIncluded: 'Sans transport inclus (trajet propre)',
+  noLodgingIncluded: 'Sans hébergement inclus',
 };
 
 const de: Translations = {
@@ -2250,6 +2360,28 @@ const de: Translations = {
   howStep3Desc: 'Finde die 6 günstigsten verfügbaren Unterkünfte mit echten Fotos und interaktiver Preiskarte.',
   howStep4Title: '4. Gratis PDF-Reiseführer',
   howStep4Desc: 'Lade deinen Tagesplan mit echten Sehenswürdigkeiten und abgestimmten Check-in-Zeiten herunter.',
+  continueWithoutTransport: 'Ohne Transport weiter',
+  continueWithoutTransportHint: 'Du hast bereits Tickets oder fährst mit dem Auto? Überspringe diesen Schritt.',
+  continueWithoutLodging: 'Ohne Unterkunft weiter',
+  continueWithoutLodgingHint: 'Schon eine Unterkunft gebucht? Erstelle deinen PDF-Reiseführer direkt.',
+  lodgingTierLabel: 'Preisklasse der Unterkunft',
+  lodgingTierBudget: 'Günstig',
+  lodgingTierBudgetDesc: 'Bester Preis',
+  lodgingTierMidrange: 'Komfort',
+  lodgingTierMidrangeDesc: 'Mittelklasse · 3–4★',
+  lodgingTierLuxury: 'Premium',
+  lodgingTierLuxuryDesc: 'Gehoben · 4–5★',
+  lodgingTierLoading: 'Suche Unterkünfte der Klasse {tier}…',
+  mapStyleMap: 'Karte',
+  mapStyleSatellite: 'Satellit',
+  mapResetView: 'Zentrieren',
+  mapStaysCount: '{n} auf Karte',
+  mapAvailable: 'Verfügbar',
+  mapOpenStayBtn: 'Unterkunft öffnen',
+  mapSelectStayBtn: 'Auswählen',
+  mapSelectedStayBtn: 'Ausgewählt',
+  noTransportIncluded: 'Kein Transport enthalten (eigene Anreise)',
+  noLodgingIncluded: 'Keine Unterkunft enthalten',
 };
 
 export const TRANSLATIONS: Record<AppLanguage, Translations> = { pt, en, es, fr, de };

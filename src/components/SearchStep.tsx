@@ -8,6 +8,7 @@ import {
   Plus,
   Route,
   Search,
+  SkipForward,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -65,6 +66,7 @@ interface Props {
   value: TripQuery;
   onChange: (q: TripQuery) => void;
   onSubmit: (submittedQuery?: TripQuery) => void;
+  onSkipTransport?: (submittedQuery?: TripQuery) => void;
   loading: boolean;
 }
 
@@ -93,7 +95,7 @@ const Counter: React.FC<{
   </div>
 );
 
-export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading }) => {
+export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, onSkipTransport, loading }) => {
   const { t, lang, formatDate } = useI18n();
   const [swapping, setSwapping] = useState(false);
   const tomorrow = addDays(todayStr(), 1);
@@ -900,20 +902,45 @@ export const SearchStep: React.FC<Props> = ({ value, onChange, onSubmit, loading
 
       <div className="submit-bar">
         <span className="hint-text">{t.step1Footer}</span>
-        <button type="submit" className="btn btn-primary" disabled={loading}>
-          {value.exploreAll && value.tripType !== 'multicity' ? (
-            <>
-              <Globe size={18} /> {t.exploreAllOption}
-            </>
-          ) : (
-            <>
-              <Search size={18} />{' '}
-              {value.tripType === 'multicity'
-                ? fmtTemplate(t.searchLegsBtn, { n: value.stops.length + 1 })
-                : t.searchTransportsBtn}
-            </>
+        <div className="submit-bar-actions">
+          {onSkipTransport && !(value.exploreAll && value.tripType !== 'multicity') && (
+            <button
+              type="button"
+              className="btn btn-secondary skip-action-btn"
+              disabled={loading}
+              onClick={() => {
+                const nextQuery: TripQuery = {
+                  ...value,
+                  flexibleMonth: effectiveFlexibleMonth,
+                  flexibleReturnMonth: value.tripType === 'roundtrip' ? effectiveReturnMonth : effectiveFlexibleMonth,
+                };
+                if (
+                  nextQuery.flexibleMonth !== value.flexibleMonth ||
+                  nextQuery.flexibleReturnMonth !== value.flexibleReturnMonth
+                ) {
+                  onChange(nextQuery);
+                }
+                onSkipTransport(nextQuery);
+              }}
+            >
+              <SkipForward size={16} /> {t.continueWithoutTransport}
+            </button>
           )}
-        </button>
+          <button type="submit" className="btn btn-primary" disabled={loading}>
+            {value.exploreAll && value.tripType !== 'multicity' ? (
+              <>
+                <Globe size={18} /> {t.exploreAllOption}
+              </>
+            ) : (
+              <>
+                <Search size={18} />{' '}
+                {value.tripType === 'multicity'
+                  ? fmtTemplate(t.searchLegsBtn, { n: value.stops.length + 1 })
+                  : t.searchTransportsBtn}
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </form>
   );

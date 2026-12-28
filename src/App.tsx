@@ -17,6 +17,7 @@ import {
   Search,
   Share2,
   ShieldCheck,
+  SkipForward,
   Smartphone,
   Sparkles,
   Train,
@@ -61,6 +62,7 @@ import type {
   ExploreSearchResult,
   LodgingOption,
   LodgingSearchResult,
+  LodgingTier,
   SavedFavoriteTrip,
   SourceLink,
   TransportOption,
@@ -185,9 +187,14 @@ export function App() {
   const [explore, setExplore] = useState<ExploreSearchResult | null>(null);
   const [transport, setTransport] = useState<TransportSearchResult | null>(null);
   const [selectedTransports, setSelectedTransports] = useState<Record<number, TransportOption>>({});
+  const [skippedTransport, setSkippedTransport] = useState(false);
   const [lodging, setLodging] = useState<LodgingSearchResult | null>(null);
   const [lodgingKey, setLodgingKey] = useState('');
+  const [lodgingTier, setLodgingTier] = useState<LodgingTier>('budget');
+  const [lodgingByTier, setLodgingByTier] = useState<Partial<Record<LodgingTier, LodgingSearchResult>>>({});
+  const [loadingLodgingTier, setLoadingLodgingTier] = useState(false);
   const [selectedLodgings, setSelectedLodgings] = useState<Record<string, LodgingOption>>({});
+  const [skippedLodging, setSkippedLodging] = useState(false);
   const [guide, setGuide] = useState<TripGuide | null>(null);
   const [guideKey, setGuideKey] = useState('');
   const [savedGuideKeys, setSavedGuideKeys] = useState<Set<string>>(new Set());
@@ -467,8 +474,19 @@ export function App() {
       openExplore();
       return;
     }
-    // Se estamos no Passo 4 (Guia) e o passo de alojamento (Passo 3) foi saltado (0 noites), volta direto ao Passo 2
-    const targetBack = step === 4 && !lodging ? 2 : step - 1;
+    // Se estamos no Passo 4 (Guia) e não há alojamento carregado, volta ao Passo 2 (ou Passo 1 se também saltou transporte)
+    let targetBack = step - 1;
+    if (step === 4 && !lodging) {
+      targetBack = transport ? 2 : 1;
+    } else if (step === 3 && skippedTransport && !transport) {
+      targetBack = 1;
+    }
+    if (targetBack === 2) {
+      setSkippedTransport(false);
+    }
+    if (targetBack === 3) {
+      setSkippedLodging(false);
+    }
     if (window.history.state?.step === step && window.history.state?.prev === targetBack) {
       window.history.back();
     } else {
@@ -533,9 +551,13 @@ export function App() {
         setExplore(exploreResult);
         setTransport(null);
         setSelectedTransports({});
+        setSkippedTransport(false);
         setLodging(null);
         setLodgingKey('');
+        setLodgingTier('budget');
+        setLodgingByTier({});
         setSelectedLodgings({});
+        setSkippedLodging(false);
         setGuide(null);
         setGuideKey('');
         openExplore();
@@ -580,9 +602,13 @@ export function App() {
       const result = await searchTransport(cleanQuery);
       setTransport(result);
       setSelectedTransports({});
+      setSkippedTransport(false);
       setLodging(null);
       setLodgingKey('');
+      setLodgingTier('budget');
+      setLodgingByTier({});
       setSelectedLodgings({});
+      setSkippedLodging(false);
       setGuide(null);
       setGuideKey('');
       goTo(2);
@@ -694,15 +720,20 @@ export function App() {
     }
 
     setSelectedTransports(nextSel);
+    setSkippedTransport(false);
     setError(null);
     setErrorLinks([]);
     setShowManualFlight(false);
     setLoading('lodging');
     try {
-      const result = await searchLodging({ query: { ...query, lang }, selectedTransports: chosen });
+      const result = await searchLodging({ query: { ...query, lang }, selectedTransports: chosen, tier: 'budget' });
+      const nextKey = `${chosen.map((c) => c.id).join('|')}||${lang}`;
       setLodging(result);
-      setLodgingKey(`${chosen.map((c) => c.id).join('|')}||${lang}`);
+      setLodgingKey(nextKey);
+      setLodgingTier('budget');
+      setLodgingByTier({ budget: result });
       setSelectedLodgings({});
+      setSkippedLodging(false);
       setGuide(null);
       setGuideKey('');
       goTo(3);
@@ -713,12 +744,23 @@ export function App() {
     }
   };
 
+  const resolveActiveDateOverride = (): { departureDate: string; returnDate?: string } | undefined => {
+    if (query.dateMode === 'flexible' && transport?.flexibleWindows?.[0]) {
+      const win = transport.flexibleWindows[0];
+      return { departureDate: win.departureDate, returnDate: win.returnDate };
+    }
+    return undefined;
+  };
+
   const isZeroNightSkipLodging = (chosenTransports: TransportOption[]): boolean => {
     if (query.tripType === 'multicity') return false;
     if (query.tripType === 'oneway') {
       return (query.stayNights ?? 3) === 0;
     }
     if (query.dateMode === 'flexible' && query.flexibleNights === 0) {
+      return true;
+    }
+    if (query.dateMode === 'specific' && query.departureDate && query.returnDate && diffDays(query.departureDate, query.returnDate) === 0) {
       return true;
     }
     if (transport && transport.nights === 0) {
@@ -730,29 +772,101 @@ export function App() {
     return false;
   };
 
-  const handleSearchLodging = async () => {
-    const chosen = orderedSelectedTransports();
-    const minLegs = query.tripType === 'oneway' ? 1 : 2;
-    if (chosen.length < minLegs) return;
+  const handleSearchLodging = async (opts?: { skipTransport?: boolean; overrideQuery?: TripQuery }) => {
+    const isSkippingTransport = Boolean(opts?.skipTransport);
+    const cleanText = (s: string) => s.replace(/[~!@#$%^&*+=<>?]/g, '').trim();
+    const activeQuery: TripQuery = opts?.overrideQuery
+      ? {
+          ...opts.overrideQuery,
+          origin: cleanText(opts.overrideQuery.origin),
+          destination: cleanText(opts.overrideQuery.destination),
+          stops: opts.overrideQuery.stops.map((st) => ({ ...st, city: cleanText(st.city) })),
+          lang,
+        }
+      : { ...query, lang };
+
+    if (opts?.overrideQuery) {
+      setQuery(activeQuery);
+      if (!activeQuery.origin) {
+        setError(t.errorOriginRequired);
+        return;
+      }
+      if (activeQuery.tripType === 'multicity') {
+        if (activeQuery.stops.length < 2 || activeQuery.stops.some((s) => !s.city)) {
+          setError(t.errorMulticityStops);
+          return;
+        }
+      } else {
+        if (!activeQuery.destination) {
+          setError(t.errorDestinationRequired);
+          return;
+        }
+        if (
+          activeQuery.tripType === 'roundtrip' &&
+          activeQuery.dateMode === 'specific' &&
+          activeQuery.returnDate < activeQuery.departureDate
+        ) {
+          setError(t.errorReturnAfterDep);
+          return;
+        }
+      }
+      setTransport(null);
+      setExplore(null);
+    }
+
+    const chosen = isSkippingTransport ? [] : orderedSelectedTransports();
+    const minLegs = activeQuery.tripType === 'oneway' ? 1 : 2;
+    if (!isSkippingTransport && chosen.length < minLegs) return;
+
+    setSkippedTransport(isSkippingTransport);
+    if (isSkippingTransport) {
+      setSelectedTransports({});
+    }
 
     // Com 0 noites (bate-volta ou apenas ida sem hotel), salta o passo de alojamento diretamente para o guia PDF!
-    if (isZeroNightSkipLodging(chosen)) {
-      await handleCreateGuide(lang, true);
+    const zeroNights =
+      activeQuery.tripType !== 'multicity' &&
+      (activeQuery.tripType === 'oneway'
+        ? (activeQuery.stayNights ?? 3) === 0
+        : (activeQuery.dateMode === 'flexible' && activeQuery.flexibleNights === 0) ||
+          (activeQuery.dateMode === 'specific' &&
+            Boolean(activeQuery.departureDate && activeQuery.returnDate) &&
+            diffDays(activeQuery.departureDate, activeQuery.returnDate) === 0) ||
+          (!opts?.overrideQuery && isZeroNightSkipLodging(chosen)));
+
+    if (zeroNights) {
+      await handleCreateGuide(lang, true, isSkippingTransport, activeQuery);
       return;
     }
 
-    const key = `${chosen.map((c) => c.id).join('|')}||${lang}`;
-    if (lodging && lodgingKey === key) {
+    const dateOverride =
+      isSkippingTransport && !opts?.overrideQuery ? resolveActiveDateOverride() : undefined;
+    const baseKey = isSkippingTransport
+      ? `notransp||${activeQuery.tripType}|${activeQuery.destination}|${activeQuery.stops.map((s) => `${s.city}:${s.nights}`).join(',')}|${dateOverride?.departureDate || activeQuery.departureDate}|${dateOverride?.returnDate || activeQuery.returnDate}|${activeQuery.flexibleMonth}|${activeQuery.flexibleNights}||${lang}`
+      : `${chosen.map((c) => c.id).join('|')}||${lang}`;
+
+    if (lodging && lodgingKey === baseKey) {
+      setSkippedLodging(false);
       goTo(3);
       return;
     }
     setError(null);
+    setErrorLinks([]);
+    setShowManualFlight(false);
     setLoading('lodging');
     try {
-      const result = await searchLodging({ query: { ...query, lang }, selectedTransports: chosen });
+      const result = await searchLodging({
+        query: activeQuery,
+        selectedTransports: chosen,
+        tier: 'budget',
+        dateOverride,
+      });
       setLodging(result);
-      setLodgingKey(key);
+      setLodgingKey(baseKey);
+      setLodgingTier('budget');
+      setLodgingByTier({ budget: result });
       setSelectedLodgings({});
+      setSkippedLodging(false);
       setGuide(null);
       setGuideKey('');
       goTo(3);
@@ -763,35 +877,86 @@ export function App() {
     }
   };
 
-  const handleCreateGuide = async (overrideLang?: AppLanguage, skipLodgingFlag = false) => {
-    const chosenTransports = orderedSelectedTransports();
-    const withoutLodging = skipLodgingFlag || (!lodging && isZeroNightSkipLodging(chosenTransports));
+  const handleChangeLodgingTier = async (nextTier: LodgingTier) => {
+    if (nextTier === lodgingTier || loadingLodgingTier) return;
+    const cached = lodgingByTier[nextTier];
+    if (cached) {
+      setLodgingTier(nextTier);
+      setLodging(cached);
+      setSelectedLodgings({});
+      setGuide(null);
+      setGuideKey('');
+      return;
+    }
+
+    const chosen = skippedTransport ? [] : orderedSelectedTransports();
+    const dateOverride = skippedTransport ? resolveActiveDateOverride() : undefined;
+    setLodgingTier(nextTier);
+    setLoadingLodgingTier(true);
+    setError(null);
+    try {
+      const result = await searchLodging({
+        query: { ...query, lang },
+        selectedTransports: chosen,
+        tier: nextTier,
+        dateOverride,
+      });
+      setLodging(result);
+      setLodgingByTier((prev) => ({ ...prev, [nextTier]: result }));
+      setSelectedLodgings({});
+      setGuide(null);
+      setGuideKey('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t.errorUnexpected);
+    } finally {
+      setLoadingLodgingTier(false);
+    }
+  };
+
+  const handleCreateGuide = async (
+    overrideLang?: AppLanguage,
+    skipLodgingFlag = false,
+    skipTransportFlag?: boolean,
+    overrideQuery?: TripQuery
+  ) => {
+    const activeQuery = overrideQuery || query;
+    const isSkippingTransport = skipTransportFlag ?? skippedTransport;
+    const chosenTransports = isSkippingTransport ? [] : orderedSelectedTransports();
+    const withoutLodging =
+      skipLodgingFlag || skippedLodging || (!lodging && isZeroNightSkipLodging(chosenTransports));
     const chosenLodgings = withoutLodging ? [] : orderedSelectedLodgings();
-    const minLegs = query.tripType === 'oneway' ? 1 : 2;
-    if (chosenTransports.length < minLegs) return;
+    const minLegs = activeQuery.tripType === 'oneway' ? 1 : 2;
+    if (!isSkippingTransport && chosenTransports.length < minLegs) return;
     if (!withoutLodging && chosenLodgings.length === 0) return;
 
     const targetLang = overrideLang || lang;
+    const dateOverride = isSkippingTransport && !overrideQuery ? resolveActiveDateOverride() : undefined;
+    const tKey = isSkippingTransport
+      ? `notransp|${activeQuery.destination}|${dateOverride?.departureDate || activeQuery.departureDate}|${dateOverride?.returnDate || activeQuery.returnDate}|${activeQuery.flexibleMonth}|${activeQuery.flexibleNights}`
+      : chosenTransports.map((c) => c.id).join('|');
     const baseKey = withoutLodging
-      ? `nolodg||${chosenTransports.map((c) => c.id).join('|')}`
-      : `${lodgingKey}||${chosenLodgings.map((l) => l.id).join('|')}`;
+      ? `nolodg||${tKey}`
+      : `${lodgingKey || tKey}||${lodgingTier}||${chosenLodgings.map((l) => l.id).join('|')}`;
     const key = `${baseKey}||${targetLang}`;
     if (guide && guideKey === key) {
+      setSkippedLodging(withoutLodging);
+      setSkippedTransport(isSkippingTransport);
       goTo(4);
       return;
     }
     setError(null);
     setLoading('guide');
     try {
+      setSkippedLodging(withoutLodging);
+      setSkippedTransport(isSkippingTransport);
       if (withoutLodging) {
-        setLodging(null);
-        setLodgingKey('');
         setSelectedLodgings({});
       }
       const result = await createGuide({
-        query: { ...query, lang: targetLang },
+        query: { ...activeQuery, lang: targetLang },
         selectedTransports: chosenTransports,
         selectedLodgings: chosenLodgings,
+        dateOverride,
       });
       setGuide(result);
       setGuideKey(key);
@@ -898,7 +1063,9 @@ export function App() {
       lMap[l.city] = l;
     });
     setSelectedTransports(tMap);
+    setSkippedTransport(fav.selectedTransports.length === 0);
     setSelectedLodgings(lMap);
+    setSkippedLodging(fav.selectedLodgings.length === 0);
     setGuide(fav.guide);
     const key = `fav-${fav.id}`;
     setGuideKey(key);
@@ -911,9 +1078,13 @@ export function App() {
     setExplore(null);
     setTransport(null);
     setSelectedTransports({});
+    setSkippedTransport(false);
     setLodging(null);
     setLodgingKey('');
+    setLodgingTier('budget');
+    setLodgingByTier({});
     setSelectedLodgings({});
+    setSkippedLodging(false);
     setGuide(null);
     setGuideKey('');
     goTo(1);
@@ -1151,8 +1322,15 @@ export function App() {
             <Stepper
               current={step}
               maxReached={maxReached}
-              skippedSteps={isZeroNightSkipLodging(orderedSelectedTransports()) || (step === 4 && !lodging) ? [3] : []}
-              onGo={(n) => goTo(n)}
+              skippedSteps={[
+                ...(skippedTransport && step >= 3 ? [2] : []),
+                ...((skippedLodging || isZeroNightSkipLodging(orderedSelectedTransports()) || (step === 4 && !lodging)) ? [3] : []),
+              ]}
+              onGo={(n) => {
+                if (n === 2) setSkippedTransport(false);
+                if (n === 3) setSkippedLodging(false);
+                goTo(n);
+              }}
             />
 
             {error && (
@@ -1173,10 +1351,20 @@ export function App() {
                           {localizeDynamicText(link.title, lang)} <ExternalLink size={13} />
                         </a>
                       ))}
-                      {step === 1 && query.tripType !== 'multicity' && (
+                      {step === 1 && (
                         <button
                           type="button"
                           className="btn btn-primary"
+                          style={{ padding: '7px 12px', fontSize: '0.82rem' }}
+                          onClick={() => void handleSearchLodging({ skipTransport: true })}
+                        >
+                          <SkipForward size={14} /> {t.continueWithoutTransport}
+                        </button>
+                      )}
+                      {step === 1 && query.tripType !== 'multicity' && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
                           style={{ padding: '7px 12px', fontSize: '0.82rem' }}
                           onClick={() => setShowManualFlight((v) => !v)}
                         >
@@ -1309,6 +1497,9 @@ export function App() {
                       value={query}
                       onChange={setQuery}
                       onSubmit={(submitted) => void handleSearchTransport(submitted)}
+                      onSkipTransport={(submitted) =>
+                        void handleSearchLodging({ skipTransport: true, overrideQuery: submitted })
+                      }
                       loading={false}
                     />
 
@@ -1440,19 +1631,27 @@ export function App() {
                     onSelectAll={setSelectedTransports}
                     onBack={goBack}
                     onContinue={() => void handleSearchLodging()}
+                    onSkipTransport={() => void handleSearchLodging({ skipTransport: true })}
                   />
                 )}
                 {step === 3 && lodging && (
                   <LodgingStep
                     query={query}
                     result={lodging}
+                    tier={lodgingTier}
+                    loadingTier={loadingLodgingTier}
                     transportTotal={transportTotal}
+                    skippedTransport={skippedTransport}
+                    hasTransportStep={Boolean(transport)}
                     selectedByCity={selectedLodgings}
-                    onSelectCityLodging={(city, opt) =>
-                      setSelectedLodgings((prev) => ({ ...prev, [city]: opt }))
-                    }
+                    onSelectCityLodging={(city, opt) => {
+                      setSkippedLodging(false);
+                      setSelectedLodgings((prev) => ({ ...prev, [city]: opt }));
+                    }}
+                    onChangeTier={(nextTier) => void handleChangeLodgingTier(nextTier)}
                     onBack={goBack}
-                    onContinue={() => void handleCreateGuide()}
+                    onContinue={() => void handleCreateGuide(lang, false)}
+                    onSkipLodging={() => void handleCreateGuide(lang, true)}
                   />
                 )}
                 {step === 4 && guide && (
@@ -1464,7 +1663,10 @@ export function App() {
                     isSavedFavorite={savedGuideKeys.has(guideKey)}
                     savingFavorite={savingFavorite}
                     isLoggedIn={Boolean(user)}
-                    skippedLodging={!lodging}
+                    skippedLodging={skippedLodging || !lodging}
+                    skippedTransport={skippedTransport}
+                    hasLodgingStep={Boolean(lodging)}
+                    hasTransportStep={Boolean(transport)}
                     onSaveFavorite={handleSaveFavoriteClick}
                     onOpenProfile={openProfile}
                     onBack={goBack}

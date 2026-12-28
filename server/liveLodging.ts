@@ -1,6 +1,6 @@
 import { addDays, diffDays } from '../src/utils/dates.js';
 import { classifyQueryTravelers } from '../src/utils/travelers.js';
-import type { AppLanguage, LodgingCityGroup, LodgingOption, SourceLink, TripQuery } from '../src/types/trip.js';
+import type { AppLanguage, LodgingCityGroup, LodgingOption, LodgingTier, SourceLink, TripQuery } from '../src/types/trip.js';
 import { apifyConfigured, fetchApifyGoogleHotels } from './apify.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { geocodeCity, normalizeText, type GeoPlace } from './geo.js';
@@ -17,14 +17,24 @@ import { fetchSerpApiHotels, serpApiConfigured } from './serpapi.js';
 
 const XOTELO_TTL = 6 * 60 * 60; // 6 horas na Cloudflare D1
 const XOTELO_CATALOG_TTL = 7 * 24 * 60 * 60; // 7 dias para catálogo de hotéis económicos por cidade
+interface XoteloCatalog {
+  budgetTop: XoteloHotel[];
+  midRangeTop: XoteloHotel[];
+  luxuryTop: XoteloHotel[];
+  reliableHotels: XoteloHotel[];
+}
+
 const xoteloMemCache = new Map<string, LodgingOption[]>();
-const xoteloCatalogMemCache = new Map<string, { budgetTop: XoteloHotel[]; reliableHotels: XoteloHotel[] }>();
+const xoteloCatalogMemCache = new Map<string, XoteloCatalog>();
 
 const ULTRA_BUDGET_RE =
   /ibis budget|premi[eè]re classe|hotel ?f1|formule ?1|easyhotel|a&o\b|meininger|auberge de jeunesse|youth hostel|backpack|dorm\b|peace and love|st\.? christopher|generator|ostello|albergue|hostel|safestay|wombat|clink|capsule|pod\b|the people|kiez\b|yellowsquare|hi\s/i;
 
 const BUDGET_STAY_RE =
   /hostel|auberge|budget|b&b|ibis|premi[eè]re classe|formule|f1\b|easyhotel|generator|meininger|a&o|st\.? christopher|peace and love|yellowsquare|ostello|youth|albergue|hostal|pens[aã]o|pensi[oó]n|residencial|motel|guest ?house|affittacamere|camping|dorm|capsule|pod|campanile|kyriad|travelodge|premier inn|smart hotel|rooms\b|gasthaus|zimmer|inn\b|hi\s/i;
+
+const LUXURY_STAY_RE =
+  /ritz|four seasons|mandarin oriental|peninsula|sofitel|intercontinental|marriott|hilton|hyatt|fairmont|waldorf|st\.?\s*regis|shangri|palace\b|grand hotel|luxury|corinthia|belmond|w\s+hotel|westin|radisson collection|nh collection|meli[aá]|sheraton|epic sana|le meurice|plaza ath[eé]n[eé]e|bulgari|armani|tivoli avenida|pestana palace|pousada de|kempinski|rosewood|six senses|banyan tree|jw\s+marriott|curio collection|autograph collection|lxr|conrad|park hyatt|pullman|reina victoria|parador|spa\s*&\s*resort|5\s*star/i;
 
 const UA = { 'User-Agent': 'FairTryp/1.0 (https://fairtryp.com)' };
 
@@ -546,6 +556,126 @@ function scoreBudgetCandidate(h: XoteloHotel, tailRatio = 0): number {
   return s;
 }
 
+function scoreMidRangeCandidate(h: XoteloHotel, rankIndex = 0): number {
+  const t = (h.accommodation_type || '').toLowerCase();
+  const name = h.name || '';
+  const rating = h.review_summary?.rating ?? 0;
+  const count = h.review_summary?.count ?? 0;
+
+  let s = 0;
+  if (ULTRA_BUDGET_RE.test(name) || t.includes('hostel')) s -= 200;
+  else if (LUXURY_STAY_RE.test(name)) s -= 70;
+  else if (t.includes('hotel') || t.includes('boutique') || t.includes('apart')) s += 95;
+  else if (t.includes('b&b') || t.includes('guest')) s += 45;
+
+  if (rating >= 3.9 && rating <= 4.6) s += 85;
+  else if (rating >= 3.5 && rating < 3.9) s += 40;
+  else if (rating > 4.6) s += 35;
+
+  if (count >= 80) s += 45;
+  else if (count >= 25) s += 25;
+  else if (count < 10) s -= 40;
+
+  if (rankIndex >= 5 && rankIndex <= 55) s += 30;
+  return s;
+}
+
+function scoreLuxuryCandidate(h: XoteloHotel, rankIndex = 0): number {
+  const t = (h.accommodation_type || '').toLowerCase();
+  const name = h.name || '';
+  const rating = h.review_summary?.rating ?? 0;
+  const count = h.review_summary?.count ?? 0;
+
+  let s = 0;
+  if (ULTRA_BUDGET_RE.test(name) || BUDGET_STAY_RE.test(name) || t.includes('hostel')) s -= 260;
+  if (LUXURY_STAY_RE.test(name)) s += 195;
+  if (t.includes('resort') || t.includes('boutique')) s += 75;
+  else if (t.includes('hotel')) s += 45;
+
+  if (rating >= 4.6) s += 120;
+  else if (rating >= 4.4) s += 85;
+  else if (rating >= 4.2) s += 45;
+  else if (rating > 0 && rating < 3.9) s -= 60;
+
+  if (count >= 120) s += 55;
+  else if (count >= 40) s += 30;
+  else if (count < 15) s -= 45;
+
+  if (rankIndex < 30) s += 35;
+  return s;
+}
+
+function selectTop6ForTier(candidates: LodgingOption[], tier: LodgingTier, rooms: number): LodgingOption[] {
+  const sortedAsc = [...candidates].sort((a, b) => (a.priceTotal ?? Infinity) - (b.priceTotal ?? Infinity));
+  if (tier === 'budget' || sortedAsc.length <= 6) {
+    return sortedAsc.slice(0, 6);
+  }
+
+  const isBudgetLike = (o: LodgingOption) =>
+    /hostel|albergue|ostello|auberge/i.test(`${o.kind} ${o.name}`) || ULTRA_BUDGET_RE.test(o.name);
+  const isLuxuryLike = (o: LodgingOption) =>
+    (o.stars != null && o.stars >= 5) || LUXURY_STAY_RE.test(o.name);
+
+  const priced = sortedAsc.filter((o) => typeof o.pricePerNight === 'number' && (o.pricePerNight || 0) > 0);
+  const nightsPrices = priced.map((o) => o.pricePerNight as number);
+  const pAt = (ratio: number) =>
+    nightsPrices.length > 0
+      ? nightsPrices[Math.min(nightsPrices.length - 1, Math.floor((nightsPrices.length - 1) * ratio))]
+      : 0;
+
+  if (tier === 'midrange') {
+    const nonHostels = sortedAsc.filter((o) => !isBudgetLike(o));
+    const pool = nonHostels.length >= 6 ? nonHostels : sortedAsc;
+    const minBand = Math.max(55 * rooms, pAt(0.2));
+    const maxBand = Math.max(210 * rooms, pAt(0.8));
+
+    const scored = pool.map((o) => {
+      const pn = o.pricePerNight ?? 0;
+      let score = 0;
+      if (o.stars === 3 || o.stars === 4) score += 90;
+      else if (o.stars === 5) score -= 25;
+      else if (o.stars != null && o.stars <= 2) score -= 30;
+      if (isLuxuryLike(o)) score -= 35;
+      if (pn >= minBand && pn <= maxBand) score += 70;
+      else if (pn < minBand) score -= 20;
+      if ((o.rating ?? 0) >= 8.0) score += 35;
+      else if ((o.rating ?? 0) >= 7.2) score += 15;
+      return { o, score };
+    });
+
+    return scored
+      .sort((a, b) => b.score - a.score || (a.o.priceTotal ?? Infinity) - (b.o.priceTotal ?? Infinity))
+      .slice(0, 6)
+      .map((x) => x.o)
+      .sort((a, b) => (a.priceTotal ?? Infinity) - (b.priceTotal ?? Infinity));
+  }
+
+  // tier === 'luxury' (Alta gama / Premium · 4–5★)
+  const nonBudget = sortedAsc.filter((o) => !isBudgetLike(o));
+  const pool = nonBudget.length >= 6 ? nonBudget : sortedAsc;
+  const highFloor = Math.max(135 * rooms, pAt(0.55));
+
+  const scored = pool.map((o) => {
+    const pn = o.pricePerNight ?? 0;
+    let score = 0;
+    if (o.stars === 5) score += 150;
+    else if (o.stars === 4) score += 95;
+    else if (o.stars != null && o.stars <= 2) score -= 90;
+    if (LUXURY_STAY_RE.test(o.name)) score += 110;
+    if (pn >= highFloor) score += 80;
+    else if (pn >= highFloor * 0.75) score += 35;
+    if ((o.rating ?? 0) >= 8.8) score += 70;
+    else if ((o.rating ?? 0) >= 8.2) score += 40;
+    return { o, score };
+  });
+
+  return scored
+    .sort((a, b) => b.score - a.score || (b.o.priceTotal ?? 0) - (a.o.priceTotal ?? 0))
+    .slice(0, 6)
+    .map((x) => x.o)
+    .sort((a, b) => (a.priceTotal ?? Infinity) - (b.priceTotal ?? Infinity));
+}
+
 export function buildPlatformLinks(args: {
   city: string;
   checkIn: string;
@@ -626,8 +756,10 @@ export async function searchLiveCityLodging(args: {
   checkIn: string;
   checkOut: string;
   nights: number;
+  tier?: LodgingTier;
 }): Promise<LiveCityLodgingBundle> {
   const { query, checkIn, checkOut, nights } = args;
+  const tier: LodgingTier = args.tier || 'budget';
   const lang = safeLang(query.lang);
   const st = serverT(lang);
   const city = args.city.trim();
@@ -644,7 +776,7 @@ export async function searchLiveCityLodging(args: {
   const country = cityGeo?.country;
 
   // Cascata económica de Google Hotels LIVE (evita gastar 2 APIs pagas na mesma pesquisa!):
-  // 1.º DataForSEO (~$0,004/pesquisa) -> 2.º SearchApi.io -> 3.º SerpApi, sempre em paralelo com Xotelo (0 €).
+  // 1.º DataForSEO (~$0,004/pesquisa) -> 2.º SearchApi.io -> 3.º SerpApi -> 4.º Apify, sempre em paralelo com Xotelo (0 €).
   const fetchGoogleHotelsCascade = async (): Promise<{ options: LodgingOption[]; sources: SourceLink[] }> => {
     let bestOptions: LodgingOption[] = [];
     let bestSources: SourceLink[] = [];
@@ -659,25 +791,26 @@ export async function searchLiveCityLodging(args: {
         checkIn,
         checkOut,
         nights,
+        tier,
       });
       bestOptions = [...bestOptions, ...dfs.options];
       bestSources = [...bestSources, ...dfs.sources];
     }
 
     if (bestOptions.length < 3 && searchApiConfigured()) {
-      const sa = await fetchSearchApiGoogleHotels({ query, city, country, checkIn, checkOut, nights });
+      const sa = await fetchSearchApiGoogleHotels({ query, city, country, checkIn, checkOut, nights, tier });
       bestOptions = [...bestOptions, ...sa.options];
       bestSources = [...bestSources, ...sa.sources];
     }
 
     if (bestOptions.length < 3 && serpApiConfigured()) {
-      const sp = await fetchSerpApiHotels({ query, city, country, checkIn, checkOut, nights });
+      const sp = await fetchSerpApiHotels({ query, city, country, checkIn, checkOut, nights, tier });
       bestOptions = [...bestOptions, ...sp.options];
       bestSources = [...bestSources, ...sp.sources];
     }
 
     if (bestOptions.length < 3 && apifyConfigured()) {
-      const ap = await fetchApifyGoogleHotels({ query, city, country, checkIn, checkOut, nights });
+      const ap = await fetchApifyGoogleHotels({ query, city, country, checkIn, checkOut, nights, tier });
       bestOptions = [...bestOptions, ...ap.options];
       bestSources = [...bestSources, ...ap.sources];
     }
@@ -692,7 +825,7 @@ export async function searchLiveCityLodging(args: {
 
   let xoteloOptions: LodgingOption[] = [];
   if (locationKey) {
-    const xoteloCacheKey = `xotelo:v5|${locationKey}|${checkIn}|${checkOut}|${tb.bedGuests}|inf${tb.infants}|${rooms}|${lang}`;
+    const xoteloCacheKey = `xotelo:v6|${tier}|${locationKey}|${checkIn}|${checkOut}|${tb.bedGuests}|inf${tb.infants}|${rooms}|${lang}`;
     const cachedXotelo =
       xoteloMemCache.get(xoteloCacheKey) || (await getCachedJson<LodgingOption[]>(xoteloCacheKey));
     if (cachedXotelo) {
@@ -700,10 +833,10 @@ export async function searchLiveCityLodging(args: {
       xoteloOptions = cachedXotelo;
     } else {
       try {
-        const catCacheKey = `xotelo:cat:v3|${locationKey}`;
+        const catCacheKey = `xotelo:cat:v4|${locationKey}`;
         let catalog =
           xoteloCatalogMemCache.get(catCacheKey) ||
-          (await getCachedJson<{ budgetTop: XoteloHotel[]; reliableHotels: XoteloHotel[] }>(catCacheKey));
+          (await getCachedJson<XoteloCatalog>(catCacheKey));
 
         if (!catalog) {
           const list0Url = `https://data.xotelo.com/api/list?location_key=${locationKey}&offset=0&limit=100&sort=best_value`;
@@ -730,9 +863,9 @@ export async function searchLiveCityLodging(args: {
               }
             }
 
-            const extraPages =
+            const [extraPages, popList] = await Promise.all([
               extraOffsets.length > 0
-                ? await Promise.all(
+                ? Promise.all(
                     extraOffsets.map((off) =>
                       fetch(
                         `https://data.xotelo.com/api/list?location_key=${locationKey}&offset=${off}&limit=100&sort=best_value`,
@@ -746,31 +879,58 @@ export async function searchLiveCityLodging(args: {
                         .catch(() => ({ off, list: [] as XoteloHotel[] }))
                     )
                   )
-                : [];
+                : Promise.resolve([]),
+              fetch(
+                `https://data.xotelo.com/api/list?location_key=${locationKey}&offset=0&limit=60&sort=popularity`,
+                { headers: UA, signal: AbortSignal.timeout(5500) }
+              )
+                .then((r) => (r.ok ? r.json() : null))
+                .then((j) => (j as { result?: { list?: XoteloHotel[] } } | null)?.result?.list || [])
+                .catch(() => [] as XoteloHotel[]),
+            ]);
 
-            const scoredMap = new Map<string, { hotel: XoteloHotel; score: number }>();
-            for (const h of firstPage) {
-              scoredMap.set(h.key, { hotel: h, score: scoreBudgetCandidate(h, 0) });
-            }
+            const scoredBudget = new Map<string, { hotel: XoteloHotel; score: number }>();
+            const scoredMid = new Map<string, { hotel: XoteloHotel; score: number }>();
+            const scoredLux = new Map<string, { hotel: XoteloHotel; score: number }>();
+
+            firstPage.forEach((h, idx) => {
+              scoredBudget.set(h.key, { hotel: h, score: scoreBudgetCandidate(h, 0) });
+              scoredMid.set(h.key, { hotel: h, score: scoreMidRangeCandidate(h, idx) });
+              scoredLux.set(h.key, { hotel: h, score: scoreLuxuryCandidate(h, idx) });
+            });
+            popList.forEach((h, idx) => {
+              const ms = scoreMidRangeCandidate(h, idx + 8);
+              const ls = scoreLuxuryCandidate(h, idx);
+              if (!scoredMid.has(h.key) || ms > scoredMid.get(h.key)!.score) scoredMid.set(h.key, { hotel: h, score: ms });
+              if (!scoredLux.has(h.key) || ls > scoredLux.get(h.key)!.score) scoredLux.set(h.key, { hotel: h, score: ls });
+            });
             for (const page of extraPages) {
               const tailRatio = page.off / Math.max(1, totalCount);
               for (const h of page.list) {
                 const sc = scoreBudgetCandidate(h, tailRatio);
-                const prev = scoredMap.get(h.key);
+                const prev = scoredBudget.get(h.key);
                 if (!prev || sc > prev.score) {
-                  scoredMap.set(h.key, { hotel: h, score: sc });
+                  scoredBudget.set(h.key, { hotel: h, score: sc });
                 }
               }
             }
 
-            const budgetTop = Array.from(scoredMap.values())
+            const budgetTop = Array.from(scoredBudget.values())
+              .sort((a, b) => b.score - a.score)
+              .slice(0, 18)
+              .map((x) => x.hotel);
+            const midRangeTop = Array.from(scoredMid.values())
+              .sort((a, b) => b.score - a.score)
+              .slice(0, 18)
+              .map((x) => x.hotel);
+            const luxuryTop = Array.from(scoredLux.values())
               .sort((a, b) => b.score - a.score)
               .slice(0, 18)
               .map((x) => x.hotel);
             const budgetKeys = new Set(budgetTop.map((h) => h.key));
             const reliableHotels = firstPage.filter((h) => !budgetKeys.has(h.key)).slice(0, 10);
 
-            catalog = { budgetTop, reliableHotels };
+            catalog = { budgetTop, midRangeTop, luxuryTop, reliableHotels };
             if (budgetTop.length > 0 || reliableHotels.length > 0) {
               xoteloCatalogMemCache.set(catCacheKey, catalog);
               setCachedJson(catCacheKey, catalog, XOTELO_CATALOG_TTL);
@@ -781,12 +941,12 @@ export async function searchLiveCityLodging(args: {
         }
 
         if (catalog) {
-          const { budgetTop, reliableHotels } = catalog;
+          const { budgetTop, midRangeTop, luxuryTop, reliableHotels } = catalog;
+          const primaryList =
+            tier === 'luxury' ? luxuryTop : tier === 'midrange' ? midRangeTop : budgetTop;
 
-          // Lote 1: 10 candidatos puramente económicos (hostels, ibis budget, F1, Premiere Classe, 1★/2★ da cauda do catálogo)
-          // Lote 2: +7 económicos + 3 hotéis fiáveis abertos todo o ano (corre sempre se <6 cotados OU se o 6.º mais barato passar 60€/noite!)
-          const batch1: XoteloHotel[] = budgetTop.slice(0, 10);
-          const batch2: XoteloHotel[] = [...budgetTop.slice(10, 17), ...reliableHotels.slice(0, 3)];
+          const batch1: XoteloHotel[] = primaryList.slice(0, 10);
+          const batch2: XoteloHotel[] = [...primaryList.slice(10, 17), ...reliableHotels.slice(0, 3)];
           const batch3: XoteloHotel[] = reliableHotels.slice(3, 9);
 
           const chunks: Array<{ ci: string; co: string; n: number }> = [];
@@ -901,7 +1061,9 @@ export async function searchLiveCityLodging(args: {
           );
           let allPriced = [...batch1Res].sort((a, b) => (a.priceTotal ?? Infinity) - (b.priceTotal ?? Infinity));
           const sixthPerNight = allPriced[5]?.pricePerNight ?? Infinity;
-          if ((allPriced.length < 6 || sixthPerNight > 60 * rooms) && batch2.length > 0) {
+          const needBatch2 =
+            allPriced.length < 6 || (tier === 'budget' && sixthPerNight > 60 * rooms);
+          if (needBatch2 && batch2.length > 0) {
             const batch2Res = (await Promise.all(batch2.map(priceOneHotel))).filter(
               (x): x is LodgingOption => x !== null
             );
@@ -970,9 +1132,7 @@ export async function searchLiveCityLodging(args: {
     }
   }
 
-  const top6 = Array.from(byName.values())
-    .sort((a, b) => (a.priceTotal ?? Infinity) - (b.priceTotal ?? Infinity))
-    .slice(0, 6);
+  const top6 = selectTop6ForTier(Array.from(byName.values()), tier, rooms);
 
   const coords = top6.filter((h) => typeof h.lat === 'number' && typeof h.lon === 'number');
   const centerLat =

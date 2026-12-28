@@ -1,4 +1,4 @@
-import type { AppLanguage, LodgingOption, SourceLink, TripQuery } from '../src/types/trip.js';
+import type { AppLanguage, LodgingOption, LodgingTier, SourceLink, TripQuery } from '../src/types/trip.js';
 import { classifyQueryTravelers } from '../src/utils/travelers.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
@@ -90,9 +90,13 @@ function extractPrices(p: GoogleHotelProp, nights: number): { total: number; per
     0;
 
   if (rawTotal > 0) {
+    const normalizedTotal =
+      nights >= 2 && rawNight > 0 && rawTotal < rawNight * nights * 0.75
+        ? rawNight * nights
+        : rawTotal;
     return {
-      total: Math.round(rawTotal),
-      perNight: Math.round(rawNight > 0 ? rawNight : rawTotal / Math.max(1, nights)),
+      total: Math.round(normalizedTotal),
+      perNight: Math.round(rawNight > 0 ? rawNight : normalizedTotal / Math.max(1, nights)),
     };
   }
   if (rawNight > 0) {
@@ -138,7 +142,7 @@ function mapGoogleHotelProperties(args: {
     })
     .filter((x): x is { p: GoogleHotelProp; prices: { total: number; perNight: number } } => x !== null)
     .sort((a, b) => a.prices.total - b.prices.total)
-    .slice(0, 10);
+    .slice(0, 14);
 
   return enriched.map(({ p, prices }, idx) => {
     const otaList = (p.prices || [])
@@ -238,18 +242,20 @@ export async function fetchSearchApiGoogleHotels(args: {
   checkIn: string;
   checkOut: string;
   nights: number;
+  tier?: LodgingTier;
 }): Promise<{ options: LodgingOption[]; sources: SourceLink[] }> {
   const apiKey = getEnv('SEARCHAPI_KEY')?.trim();
   if (!apiKey) return { options: [], sources: [] };
   if (await isProviderInCooldown('searchapi')) return { options: [], sources: [] };
 
+  const tier: LodgingTier = args.tier || 'budget';
   const lang = safeLang(args.query.lang);
   const st = serverT(lang);
   const city = args.city.trim();
   const tb = classifyQueryTravelers(args.query);
   const hotelAges = tb.hotelChildrenAges; // apenas crianças >= 2 anos (bebés <2 dormem em berço; Google Hotels rejeita idade 0 com HTTP 400!)
   const childrenCount = tb.childAges.length;
-  const cacheKey = `ghotels:searchapi:v4|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
+  const cacheKey = `ghotels:searchapi:v5|${tier}|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
 
   const cached =
     googleHotelsMemCache.get(cacheKey) ||
@@ -267,11 +273,18 @@ export async function fetchSearchApiGoogleHotels(args: {
       check_in_date: args.checkIn,
       check_out_date: args.checkOut,
       adults: String(tb.rawAdults),
-      sort_by: 'lowest_price',
       currency: 'EUR',
       hl: lang,
       api_key: apiKey,
     });
+    if (tier === 'budget') {
+      params.set('sort_by', 'lowest_price');
+    } else if (tier === 'midrange') {
+      params.set('hotel_class', '3,4');
+    } else if (tier === 'luxury') {
+      params.set('hotel_class', '4,5');
+      params.set('sort_by', 'highest_rating');
+    }
     if (hotelAges.length > 0) {
       params.set('children', String(hotelAges.length));
       params.set('children_ages', hotelAges.join(','));
@@ -378,11 +391,13 @@ export async function fetchDataForSeoGoogleHotels(args: {
   checkIn: string;
   checkOut: string;
   nights: number;
+  tier?: LodgingTier;
 }): Promise<{ options: LodgingOption[]; sources: SourceLink[] }> {
   const login = getEnv('DATAFORSEO_LOGIN')?.trim();
   const password = getEnv('DATAFORSEO_PASSWORD')?.trim();
   if (!login || !password) return { options: [], sources: [] };
 
+  const tier: LodgingTier = args.tier || 'budget';
   const lang = safeLang(args.query.lang);
   const st = serverT(lang);
   const city = args.city.trim();
@@ -390,7 +405,7 @@ export async function fetchDataForSeoGoogleHotels(args: {
   const hotelAges = tb.hotelChildrenAges;
   const childrenCount = tb.childAges.length;
   const rooms = tb.rooms;
-  const cacheKey = `ghotels:dfs:v3|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
+  const cacheKey = `ghotels:dfs:v4|${tier}|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
 
   const cached =
     googleHotelsMemCache.get(cacheKey) ||
@@ -408,9 +423,11 @@ export async function fetchDataForSeoGoogleHotels(args: {
     check_in: args.checkIn,
     check_out: args.checkOut,
     adults: tb.rawAdults,
-    sort_by: 'lowest_price',
-    depth: 20,
+    sort_by: tier === 'budget' ? 'lowest_price' : tier === 'luxury' ? 'highest_rating' : 'relevance',
+    depth: 24,
   };
+  if (tier === 'midrange') taskBody.stars = [3, 4];
+  else if (tier === 'luxury') taskBody.stars = [4, 5];
   if (typeof args.lat === 'number' && typeof args.lon === 'number') {
     taskBody.location_coordinate = `${args.lat.toFixed(4)},${args.lon.toFixed(4)},11z`;
   } else {

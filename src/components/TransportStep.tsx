@@ -10,6 +10,7 @@ import {
   Navigation,
   Plane,
   Ship,
+  SkipForward,
   Sparkles,
   Train,
 } from 'lucide-react';
@@ -47,6 +48,7 @@ interface Props {
   onSelectAll: (selections: Record<number, TransportOption>) => void;
   onBack: () => void;
   onContinue: () => void;
+  onSkipTransport: () => void;
 }
 
 export const TransportStep: React.FC<Props> = ({
@@ -58,6 +60,7 @@ export const TransportStep: React.FC<Props> = ({
   onSelectAll,
   onBack,
   onContinue,
+  onSkipTransport,
 }) => {
   const { t, lang, formatMoney, formatDate } = useI18n();
   const [modeFilter, setModeFilter] = useState<TransportMode | 'todos'>('todos');
@@ -926,6 +929,16 @@ export const TransportStep: React.FC<Props> = ({
         </div>
       )}
 
+      <div className="skip-step-banner">
+        <div className="skip-step-copy">
+          <SkipForward size={16} color="#0cafd5" />
+          <span>{t.continueWithoutTransportHint}</span>
+        </div>
+        <button type="button" className="btn btn-secondary skip-step-btn" onClick={onSkipTransport}>
+          {t.continueWithoutTransport} <ArrowRight size={14} />
+        </button>
+      </div>
+
       {result.extraOperators && result.extraOperators.length > 0 && (
         <div className="action-bar top" style={{ marginBottom: 0 }}>
           <span className="hint-text" style={{ fontWeight: 600 }}>
@@ -996,22 +1009,31 @@ export const TransportStep: React.FC<Props> = ({
             </span>
           )}
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={!allLegsSelected || Boolean(sequenceError)}
-          onClick={onContinue}
-        >
-          {skipLodging ? (
-            <>
-              <FileText size={16} /> {t.skipLodgingGuideBtn}
-            </>
-          ) : (
-            <>
-              {t.searchLodgingBtn} <ArrowRight size={16} />
-            </>
-          )}
-        </button>
+        <div className="action-bar-buttons">
+          <button
+            type="button"
+            className="btn btn-secondary skip-action-btn"
+            onClick={onSkipTransport}
+          >
+            <SkipForward size={15} /> {t.continueWithoutTransport}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!allLegsSelected || Boolean(sequenceError)}
+            onClick={onContinue}
+          >
+            {skipLodging ? (
+              <>
+                <FileText size={16} /> {t.skipLodgingGuideBtn}
+              </>
+            ) : (
+              <>
+                {t.searchLodgingBtn} <ArrowRight size={16} />
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
