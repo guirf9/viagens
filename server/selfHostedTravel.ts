@@ -6,11 +6,11 @@ import type {
   TransportOption,
   TripQuery,
 } from '../src/types/trip.js';
-import { classifyQueryTravelers, formatGroupCountPt } from '../src/utils/travelers.js';
+import { classifyQueryTravelers } from '../src/utils/travelers.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
 import { buildGoogleHotelsUrl } from './googleHotels.js';
-import { googleHl, safeLang, serverT } from './i18n.js';
+import { safeLang, serverT } from './i18n.js';
 import { iataFor, lodgingLink, transportLinks } from './links.js';
 
 const SELF_FLIGHT_TTL = 6 * 60 * 60; // 6 horas na D1
@@ -192,8 +192,12 @@ function mapSelfFlight(args: {
     query
   );
 
-  const groupLabel = formatGroupCountPt(tb);
-  const note = `Tarifa real Google Voos via API própria (${total.toFixed(2)}€ total para ${groupLabel}).${offer.layoverSummary ? ` ${offer.layoverSummary}` : ''}`;
+  const note = `${st.liveFarePrefix(
+    'Google Flights',
+    perPerson.toFixed(2),
+    pax,
+    total.toFixed(2)
+  )}.${offer.layoverSummary ? ` ${offer.layoverSummary}` : ''}`;
 
   return {
     id: `self-gf-${legIndex}-${offer.departureDate}-${idx}`,
@@ -334,7 +338,7 @@ export async function fetchSelfHostedGoogleHotels(args: {
   const tb = classifyQueryTravelers(args.query);
   const hotelAges = tb.hotelChildrenAges;
   const childrenCount = tb.childAges.length;
-  const cacheKey = `self:gh:v1|${tier}|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
+  const cacheKey = `self:gh:v2|${tier}|${city.toLowerCase()}|${args.checkIn}|${args.checkOut}|${tb.rawAdults}|${hotelAges.join(',') || 'none'}|inf${tb.infants}|${lang}`;
 
   const cached =
     selfHotelMemCache.get(cacheKey) ||
@@ -358,10 +362,14 @@ export async function fetchSelfHostedGoogleHotels(args: {
   });
 
   const rooms = tb.rooms;
-  const infantCribNote =
-    tb.infants > 0
-      ? ` + ${tb.infants} ${tb.infants === 1 ? 'bebé' : 'bebés'} (<2 anos, berço habitualmente grátis).`
-      : '';
+  const INFANT_CRIB_NOTE: Record<AppLanguage, (n: number) => string> = {
+    pt: (n) => ` + ${n} ${n === 1 ? 'bebé' : 'bebés'} (<2 anos, berço habitualmente grátis).`,
+    en: (n) => ` + ${n} ${n === 1 ? 'infant' : 'infants'} (<2 yrs, crib usually free).`,
+    es: (n) => ` + ${n} ${n === 1 ? 'bebé' : 'bebés'} (<2 años, cuna habitualmente gratis).`,
+    fr: (n) => ` + ${n} ${n === 1 ? 'bébé' : 'bébés'} (<2 ans, lit bébé généralement gratuit).`,
+    de: (n) => ` + ${n} ${n === 1 ? 'Kleinkind' : 'Kleinkinder'} (<2 J., Babybett meist kostenlos).`,
+  };
+  const infantCribNote = tb.infants > 0 ? INFANT_CRIB_NOTE[lang](tb.infants) : '';
 
   const kindLabel = (k: SelfHotelOffer['kind']): string => {
     if (k === 'hostel') return st.accommTypes.hostel;
@@ -414,7 +422,7 @@ export async function fetchSelfHostedGoogleHotels(args: {
         lon: h.lon,
         directHotelUrl: h.hotelUrl,
         googleHotelsUrl,
-        notes: `${st.confirmedVia('Google Hotels (API própria)')}${infantCribNote}`,
+        notes: `${st.confirmedVia('Google Hotels')}${infantCribNote}`,
         bookingUrl: bookingSearchUrl,
       };
     });
