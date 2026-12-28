@@ -55,6 +55,8 @@ export interface WorkerEnv {
   SEARCHAPI_KEY?: string;
   HASDATA_KEY?: string;
   APIFY_TOKEN?: string;
+  SELF_HOSTED_TRAVEL_API_URL?: string;
+  SELF_HOSTED_TRAVEL_API_KEY?: string;
   DATAFORSEO_LOGIN?: string;
   DATAFORSEO_PASSWORD?: string;
   GEMINI_API_KEY?: string;

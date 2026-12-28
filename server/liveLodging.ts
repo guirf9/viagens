@@ -2,6 +2,7 @@ import { addDays, diffDays } from '../src/utils/dates.js';
 import { classifyQueryTravelers } from '../src/utils/travelers.js';
 import type { AppLanguage, LodgingCityGroup, LodgingOption, LodgingTier, SourceLink, TripQuery } from '../src/types/trip.js';
 import { apifyConfigured, fetchApifyGoogleHotels } from './apify.js';
+import { fetchSelfHostedGoogleHotels, selfHostedTravelConfigured } from './selfHostedTravel.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { geocodeCity, normalizeText, type GeoPlace } from './geo.js';
 import {
@@ -776,12 +777,18 @@ export async function searchLiveCityLodging(args: {
   const country = cityGeo?.country;
 
   // Cascata económica de Google Hotels LIVE (evita gastar 2 APIs pagas na mesma pesquisa!):
-  // 1.º DataForSEO (~$0,004/pesquisa) -> 2.º SearchApi.io -> 3.º SerpApi -> 4.º Apify, sempre em paralelo com Xotelo (0 €).
+  // 1.º API própria self-hosted (0 €) -> 2.º DataForSEO -> 3.º SearchApi.io -> 4.º SerpApi -> 5.º Apify, sempre em paralelo com Xotelo (0 €).
   const fetchGoogleHotelsCascade = async (): Promise<{ options: LodgingOption[]; sources: SourceLink[] }> => {
     let bestOptions: LodgingOption[] = [];
     let bestSources: SourceLink[] = [];
 
-    if (dataForSeoConfigured()) {
+    if (selfHostedTravelConfigured()) {
+      const sh = await fetchSelfHostedGoogleHotels({ query, city, country, checkIn, checkOut, nights, tier });
+      bestOptions = [...bestOptions, ...sh.options];
+      bestSources = [...bestSources, ...sh.sources];
+    }
+
+    if (bestOptions.length < 3 && dataForSeoConfigured()) {
       const dfs = await fetchDataForSeoGoogleHotels({
         query,
         city,

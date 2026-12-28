@@ -40,6 +40,7 @@ import {
 } from './mailer.js';
 import { dataForSeoConfigured, searchApiConfigured } from './googleHotels.js';
 import { apifyConfigured } from './apify.js';
+import { selfHostedTravelConfigured } from './selfHostedTravel.js';
 import { googleFlightsConfigured, serpApiConfigured } from './serpapi.js';
 import { travelpayoutsConfigured } from './travelpayouts.js';
 
@@ -157,9 +158,14 @@ export async function handleApiRequest(args: {
         onlineSearch: true,
         serpApiEnabled: serpApiConfigured(),
         apifyEnabled: apifyConfigured(),
+        selfHostedTravelEnabled: selfHostedTravelConfigured(),
         googleFlightsEnabled: googleFlightsConfigured(),
         googleHotelsEnabled:
-          dataForSeoConfigured() || searchApiConfigured() || serpApiConfigured() || apifyConfigured(),
+          selfHostedTravelConfigured() ||
+          dataForSeoConfigured() ||
+          searchApiConfigured() ||
+          serpApiConfigured() ||
+          apifyConfigured(),
         travelpayoutsEnabled: travelpayoutsConfigured(),
         geminiEnabled: geminiConfigured(),
       },

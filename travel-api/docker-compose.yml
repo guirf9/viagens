@@ -1,0 +1,20 @@
+services:
+  travel-api:
+    build: .
+    container_name: fairtryp-travel-api
+    restart: unless-stopped
+    ports:
+      - "${PORT:-4010}:4010"
+    environment:
+      PORT: "4010"
+      API_KEY: "${API_KEY:-change-me-strong-secret}"
+      MAX_CONCURRENT_PAGES: "${MAX_CONCURRENT_PAGES:-2}"
+      FLIGHT_CACHE_TTL_SEC: "${FLIGHT_CACHE_TTL_SEC:-21600}"
+      HOTEL_CACHE_TTL_SEC: "${HOTEL_CACHE_TTL_SEC:-43200}"
+      CACHE_FILE: "/app/cache/store.json"
+    volumes:
+      - travel_api_cache:/app/cache
+    shm_size: "1gb"
+
+volumes:
+  travel_api_cache:

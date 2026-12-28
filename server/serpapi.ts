@@ -15,6 +15,12 @@ import {
   fetchApifyRoundTripFlights,
   isApifyInCooldown,
 } from './apify.js';
+import {
+  fetchSelfHostedOneWayFlights,
+  fetchSelfHostedRoundTripFlights,
+  isSelfHostedInCooldown,
+  selfHostedTravelConfigured,
+} from './selfHostedTravel.js';
 import { getCachedJson, setCachedJson } from './cache.js';
 import { getEnv } from './env.js';
 import { buildGoogleHotelsUrl } from './googleHotels.js';
@@ -35,7 +41,8 @@ export function serpApiConfigured(): boolean {
  */
 export function googleFlightsConfigured(): boolean {
   return Boolean(
-    getEnv('SEARCHAPI_KEY')?.trim() ||
+    selfHostedTravelConfigured() ||
+      getEnv('SEARCHAPI_KEY')?.trim() ||
       getEnv('HASDATA_KEY')?.trim() ||
       getEnv('SERPAPI_KEY')?.trim() ||
       apifyConfigured()
@@ -81,6 +88,9 @@ export function hasDedicatedGoogleFlightsProvider(): boolean {
 }
 
 export async function hasHealthyDedicatedFlightProvider(): Promise<boolean> {
+  if (selfHostedTravelConfigured() && !(await isSelfHostedInCooldown())) {
+    return true;
+  }
   if (getEnv('SEARCHAPI_KEY')?.trim() && !(await isProviderInCooldown('searchapi'))) {
     return true;
   }
@@ -628,6 +638,16 @@ export async function fetchSerpApiOneWayFlights(args: {
   }
 
   try {
+    // Prioridade #1: API própria self-hosted (0 €) -> fallback automático para SearchApi -> SerpApi -> Apify -> HasData
+    if (selfHostedTravelConfigured()) {
+      const selfOpts = await fetchSelfHostedOneWayFlights(args);
+      if (selfOpts.length > 0) {
+        serpFlightCache.set(cacheKey, selfOpts);
+        setCachedJson(cacheKey, selfOpts, SERP_FLIGHT_TTL);
+        return selfOpts;
+      }
+    }
+
     // Prioridade: SearchApi -> SerpApi -> Apify (rápida ~5s, $5/mês grátis) -> HasData (último recurso)
     const { offers: rawOffers } = await queryGoogleFlightsCascade({
       depIata,
@@ -746,6 +766,24 @@ export async function fetchSerpApiRoundTripFlights(
   const lang = safeLang(query.lang);
 
   try {
+    // Prioridade #1: API própria self-hosted (0 €) -> fallback automático para SearchApi -> SerpApi -> Apify -> HasData
+    if (selfHostedTravelConfigured()) {
+      const selfRt = await fetchSelfHostedRoundTripFlights(
+        query,
+        outboundDate,
+        returnDate,
+        originIataOverride,
+        destIataOverride
+      );
+      const selfOut = selfRt.filter((o) => o.direction === 'ida');
+      const selfIn = selfRt.filter((o) => o.direction === 'volta');
+      if (selfOut.length > 0 && selfIn.length > 0) {
+        serpFlightCache.set(cacheKey, selfRt);
+        setCachedJson(cacheKey, selfRt, SERP_FLIGHT_TTL);
+        return selfRt;
+      }
+    }
+
     // Prioridade: SearchApi -> SerpApi -> Apify (ida+volta em paralelo ~8s) -> HasData (último recurso)
     const { offers: rawOutOffers, provider: winningProvider } = await queryGoogleFlightsCascade({
       depIata,
