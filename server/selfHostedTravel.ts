@@ -16,9 +16,11 @@ import { iataFor, lodgingLink, transportLinks } from './links.js';
 const SELF_FLIGHT_TTL = 6 * 60 * 60; // 6 horas na D1
 const SELF_HOTEL_TTL = 12 * 60 * 60; // 12 horas na D1
 
+type SelfHostedScope = 'flights' | 'hotels';
+
 const selfFlightMemCache = new Map<string, TransportOption[]>();
 const selfHotelMemCache = new Map<string, { options: LodgingOption[]; sources: SourceLink[] }>();
-let selfCooldownUntilMem = 0;
+const selfCooldownUntilMem: Record<SelfHostedScope, number> = { flights: 0, hotels: 0 };
 
 function getBaseUrl(): string | null {
   const raw = getEnv('SELF_HOSTED_TRAVEL_API_URL')?.trim();
@@ -30,21 +32,21 @@ export function selfHostedTravelConfigured(): boolean {
   return Boolean(getBaseUrl());
 }
 
-export async function isSelfHostedInCooldown(): Promise<boolean> {
+export async function isSelfHostedInCooldown(scope: SelfHostedScope = 'flights'): Promise<boolean> {
   const now = Date.now();
-  if (selfCooldownUntilMem > now) return true;
-  const d1Until = await getCachedJson<number>('gf:cool:v1:selfhosted');
+  if (selfCooldownUntilMem[scope] > now) return true;
+  const d1Until = await getCachedJson<number>(`gf:cool:v2:selfhosted:${scope}`);
   if (typeof d1Until === 'number' && d1Until > now) {
-    selfCooldownUntilMem = d1Until;
+    selfCooldownUntilMem[scope] = d1Until;
     return true;
   }
   return false;
 }
 
-export function markSelfHostedCooldown(ttlSeconds: number): void {
+export function markSelfHostedCooldown(scope: SelfHostedScope, ttlSeconds: number): void {
   const until = Date.now() + ttlSeconds * 1000;
-  selfCooldownUntilMem = until;
-  setCachedJson('gf:cool:v1:selfhosted', until, ttlSeconds);
+  selfCooldownUntilMem[scope] = until;
+  setCachedJson(`gf:cool:v2:selfhosted:${scope}`, until, ttlSeconds);
 }
 
 const AIRPORT_GROUPS: Record<string, string> = {
@@ -68,10 +70,15 @@ function resolveIata(code: string | null): string | null {
   return AIRPORT_GROUPS[clean] || clean;
 }
 
-async function callSelfHostedApi<T>(path: string, payload: Record<string, unknown>, timeoutMs = 26000): Promise<T | null> {
+async function callSelfHostedApi<T>(
+  scope: SelfHostedScope,
+  path: string,
+  payload: Record<string, unknown>,
+  timeoutMs = 26000
+): Promise<T | null> {
   const base = getBaseUrl();
   if (!base) return null;
-  if (await isSelfHostedInCooldown()) return null;
+  if (await isSelfHostedInCooldown(scope)) return null;
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const apiKey = getEnv('SELF_HOSTED_TRAVEL_API_KEY')?.trim();
@@ -86,18 +93,20 @@ async function callSelfHostedApi<T>(path: string, payload: Record<string, unknow
     });
 
     if (res.status === 429) {
-      markSelfHostedCooldown(15 * 60);
+      // Cooldown independente por scope (voos vs hotéis): um 429 em voos nunca bloqueia hotéis
+      markSelfHostedCooldown(scope, scope === 'flights' ? 30 * 60 : 15 * 60);
       return null;
     }
     if (res.status === 401 || res.status === 403) {
-      markSelfHostedCooldown(30 * 60);
+      markSelfHostedCooldown('flights', 30 * 60);
+      markSelfHostedCooldown('hotels', 30 * 60);
       return null;
     }
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {
     // VPS desligado ou inacessível -> cooldown curto de 3 min para não atrasar pesquisas
-    markSelfHostedCooldown(3 * 60);
+    markSelfHostedCooldown(scope, 3 * 60);
     return null;
   }
 }
@@ -237,7 +246,7 @@ export async function fetchSelfHostedOneWayFlights(args: {
     }));
   }
 
-  const data = await callSelfHostedApi<SelfFlightApiResponse>('/v1/flights', {
+  const data = await callSelfHostedApi<SelfFlightApiResponse>('flights', '/v1/flights', {
     origin: depIata,
     destination: arrIata,
     departureDate: args.date,
@@ -335,7 +344,7 @@ export async function fetchSelfHostedGoogleHotels(args: {
     return cached;
   }
 
-  const data = await callSelfHostedApi<SelfHotelApiResponse>('/v1/hotels', {
+  const data = await callSelfHostedApi<SelfHotelApiResponse>('hotels', '/v1/hotels', {
     city,
     country: args.country,
     checkIn: args.checkIn,
