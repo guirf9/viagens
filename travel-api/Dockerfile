@@ -2,12 +2,12 @@ FROM mcr.microsoft.com/playwright:v1.52.0-noble
 
 WORKDIR /app
 
-COPY package.json package-lock.json* ./
-RUN npm install --omit=dev && npm install tsx typescript @types/node @types/express @types/cors
+COPY package.json package-lock.json ./
+RUN npm ci
 
 COPY tsconfig.json ./
 COPY src ./src
-RUN npm run build
+RUN npm run build && npm prune --omit=dev && node -e "import('playwright-core').then(async ({ chromium }) => { const fs = await import('node:fs'); const p = chromium.executablePath(); if (!fs.existsSync(p)) { throw new Error('Missing Chromium at ' + p); } console.log('Verified Chromium:', p); })"
 
 ENV NODE_ENV=production
 ENV PORT=4010
