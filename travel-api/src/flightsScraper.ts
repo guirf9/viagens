@@ -295,13 +295,16 @@ export async function scrapeGoogleFlights(
       signal: AbortSignal.timeout(12000),
     });
 
-    if (res.status === 429 || /\/sorry\b/i.test(res.url)) {
-      throw new BlockedError('Google returned a rate-limit or verification page (/sorry).');
+    if (res.status === 429 || /\/(?:sorry|sgsync)\b/i.test(res.url)) {
+      throw new BlockedError('Google returned a rate-limit or verification page (/sorry or /sgsync).');
     }
 
     if (res.ok) {
       const html = await res.text();
-      if (/unusual traffic from your computer network|\/sorry\/index/i.test(html.slice(0, 4000))) {
+      if (
+        /unusual traffic from your computer network|\/sorry\/index/i.test(html.slice(0, 4000)) ||
+        /<title>\s*Verifying/i.test(html.slice(0, 2000))
+      ) {
         throw new BlockedError('Google requested human verification (CAPTCHA / rate-limit).');
       }
       const fastOffers = parseDs1FlightsHtml(html, params, googleFlightsUrl);
@@ -309,6 +312,9 @@ export async function scrapeGoogleFlights(
         fastOffers.sort((a, b) => a.priceTotal - b.priceTotal);
         return { flights: fastOffers.slice(0, limit), googleFlightsUrl };
       }
+      console.warn(
+        `[flightsScraper] HTTP ds:1 empty (${params.origin}->${params.destination} ${params.departureDate}): status=${res.status}, url=${res.url.slice(0, 90)}, len=${html.length}`
+      );
     }
   } catch (err) {
     if (err instanceof BlockedError) throw err;
@@ -316,7 +322,7 @@ export async function scrapeGoogleFlights(
   }
 
   // Via 2 (Fallback Playwright): renderiza a página e extrai `ds:1` + cartões DOM `li.pIav2d`
-  const { html, rawCards } = await pool.withPage({ locale: 'en-US', blockImages: true }, async (page) => {
+  const { html, rawCards, pageMeta } = await pool.withPage({ locale: 'en-US', blockImages: true }, async (page) => {
     await page.goto(googleFlightsUrl, { waitUntil: 'domcontentloaded', timeout: 22000 });
     await handleStandardCookieBannerIfPresent(page);
     await assertNotBlocked(page);
@@ -329,6 +335,8 @@ export async function scrapeGoogleFlights(
     await page.waitForTimeout(800);
 
     const pageHtml = await page.content();
+    const pageTitle = await page.title().catch(() => '');
+    const finalUrl = page.url();
     const cards = await page.evaluate((): RawDomFlight[] => {
       const items = Array.from(document.querySelectorAll('li.pIav2d, ul.Rk10dc > li'));
       const out: RawDomFlight[] = [];
@@ -380,7 +388,7 @@ export async function scrapeGoogleFlights(
       return out;
     });
 
-    return { html: pageHtml, rawCards: cards };
+    return { html: pageHtml, rawCards: cards, pageMeta: { title: pageTitle, url: finalUrl } };
   });
 
   const ds1Offers = parseDs1FlightsHtml(html, params, googleFlightsUrl);
@@ -398,6 +406,12 @@ export async function scrapeGoogleFlights(
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
     flights.push(offer);
+  }
+
+  if (flights.length === 0) {
+    console.warn(
+      `[flightsScraper] Playwright empty (${params.origin}->${params.destination} ${params.departureDate}): title="${pageMeta.title}", url="${pageMeta.url.slice(0, 90)}", rawCards=${rawCards.length}`
+    );
   }
 
   flights.sort((a, b) => a.priceTotal - b.priceTotal);

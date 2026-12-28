@@ -103,6 +103,7 @@ export function buildGoogleFlightsTfsUrl(params: FlightSearchParams): string {
     tfs,
     tfu: 'EgQIABABIgA',
     hl: 'en',
+    gl: 'us',
     curr: (params.currency || 'EUR').toUpperCase(),
   });
   return `https://www.google.com/travel/flights/search?${q.toString()}`;

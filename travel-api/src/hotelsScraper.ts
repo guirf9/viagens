@@ -109,7 +109,7 @@ function selectByTier(hotels: HotelOffer[], tier: LodgingTier, maxResults: numbe
 /**
  * Extrai metadados GPS (lat/lon) e imagens do payload estruturado `AF_initDataCallback` embutido na página do Google Hotels.
  */
-function extractEmbeddedHotelMeta(scripts: string[]): EmbeddedHotelMeta[] {
+function extractEmbeddedHotelMeta(scripts: string[], targetNormNames: Set<string>): EmbeddedHotelMeta[] {
   const metas: EmbeddedHotelMeta[] = [];
   const seen = new Set<string>();
 
@@ -140,84 +140,72 @@ function extractEmbeddedHotelMeta(scripts: string[]): EmbeddedHotelMeta[] {
     return null;
   };
 
-  const walk = (node: unknown, depth = 0): void => {
-    if (depth > 16 || !Array.isArray(node)) return;
+  const findLatLonDeep = (node: unknown, maxDepth = 4): [number, number] | null => {
+    if (maxDepth < 0 || !Array.isArray(node)) return null;
+    const direct = extractLatLon(node);
+    if (direct) return direct;
+    for (const child of node.slice(0, 35)) {
+      if (Array.isArray(child)) {
+        const found = findLatLonDeep(child, maxDepth - 1);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
 
-    if (node.length >= 6 && node.length <= 70) {
-      let name: string | null = null;
-      let lat: number | undefined;
-      let lon: number | undefined;
+  const isPlausibleName = (s: string): boolean => {
+    if (s.length < 3 || s.length > 95) return false;
+    if (/^https?:|^\/|^0x[0-9a-f]+:/i.test(s)) return false;
+    if (/^[A-Za-z0-9_-]{14,}$/.test(s) && !/\s/.test(s)) return false; // ignora IDs base64 da Google (ChgI...)
+    return /[A-Za-zÀ-ÿ]{3,}/.test(s);
+  };
+
+  const walk = (node: unknown, depth = 0): void => {
+    if (depth > 22 || !node || typeof node !== 'object') return;
+
+    if (!Array.isArray(node)) {
+      for (const val of Object.values(node as Record<string, unknown>)) {
+        if (val && typeof val === 'object') walk(val, depth + 1);
+      }
+      return;
+    }
+
+    if (node.length >= 2 && node.length <= 80) {
+      let matchedName: string | null = null;
+      let fallbackName: string | null = null;
       let imageUrl: string | undefined;
       let rating: number | undefined;
-      let reviews: number | undefined;
-      let stars: number | undefined;
 
       for (const item of node) {
-        if (
-          !name &&
-          typeof item === 'string' &&
-          item.length >= 3 &&
-          item.length <= 95 &&
-          !/^https?:|^\/|^0x[0-9a-f]+:/i.test(item) &&
-          /[A-Za-zÀ-ÿ]{3,}/.test(item)
-        ) {
-          name = item.trim();
-        } else if (lat == null && Array.isArray(item)) {
-          const directPair = extractLatLon(item);
-          if (directPair) {
-            [lat, lon] = directPair;
-          } else {
-            for (const sub of item.slice(0, 10)) {
-              const nestedPair = extractLatLon(sub);
-              if (nestedPair && lat == null) {
-                [lat, lon] = nestedPair;
-              }
-              if (
-                !imageUrl &&
-                typeof sub === 'string' &&
-                /^https:\/\/(lh\d\.googleusercontent\.com|encrypted-tbn\d\.gstatic\.com)/i.test(sub)
-              ) {
-                imageUrl = sub;
-              }
-              if (
-                !imageUrl &&
-                Array.isArray(sub) &&
-                typeof sub[0] === 'string' &&
-                /^https:\/\/lh\d\.googleusercontent\.com/i.test(sub[0])
-              ) {
-                imageUrl = sub[0];
-              }
-              if (
-                rating == null &&
-                typeof sub === 'number' &&
-                sub >= 1.5 &&
-                sub <= 5.0 &&
-                !Number.isInteger(sub)
-              ) {
-                rating = sub;
-              }
+        if (typeof item === 'string') {
+          if (/^https:\/\/(lh\d\.googleusercontent\.com|encrypted-tbn\d\.gstatic\.com|images\.trvl-media\.com)/i.test(item)) {
+            if (!imageUrl) imageUrl = item;
+          } else if (isPlausibleName(item)) {
+            const norm = normalizeName(item);
+            if (!matchedName && targetNormNames.has(norm)) {
+              matchedName = item.trim();
+            } else if (!fallbackName) {
+              fallbackName = item.trim();
             }
           }
-        } else if (
-          !imageUrl &&
-          typeof item === 'string' &&
-          /^https:\/\/(lh\d\.googleusercontent\.com|encrypted-tbn\d\.gstatic\.com|images\.trvl-media\.com)/i.test(item)
-        ) {
-          imageUrl = item;
         }
       }
 
-      if (name && lat != null && lon != null) {
-        const key = normalizeName(name);
+      const chosenName = matchedName || fallbackName;
+      if (chosenName) {
+        const key = normalizeName(chosenName);
         if (key && !seen.has(key)) {
-          seen.add(key);
-          metas.push({ name, lat, lon, imageUrl, stars, rating, reviews });
+          const coords = findLatLonDeep(node, matchedName ? 4 : 2);
+          if (coords) {
+            seen.add(key);
+            metas.push({ name: chosenName, lat: coords[0], lon: coords[1], imageUrl, rating });
+          }
         }
       }
     }
 
     for (const child of node) {
-      if (Array.isArray(child)) walk(child, depth + 1);
+      if (child && typeof child === 'object') walk(child, depth + 1);
     }
   };
 
@@ -399,7 +387,8 @@ export async function scrapeGoogleHotels(
     return { domHotels: extracted.domHotels, scripts: [...extracted.scripts, ...xhrPayloads] };
   });
 
-  const embeddedMetas = extractEmbeddedHotelMeta(scripts);
+  const targetNormNames = new Set(domHotels.map((h) => normalizeName(h.name)).filter(Boolean));
+  const embeddedMetas = extractEmbeddedHotelMeta(scripts, targetNormNames);
   const metaByName = new Map<string, EmbeddedHotelMeta>();
   for (const m of embeddedMetas) {
     metaByName.set(normalizeName(m.name), m);

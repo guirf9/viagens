@@ -158,11 +158,14 @@ export class BrowserPool {
  */
 export async function assertNotBlocked(page: Page): Promise<void> {
   const url = page.url();
-  if (/google\.[^/]+\/sorry\b|\/recaptcha\//i.test(url)) {
-    throw new BlockedError('Google returned a rate-limit or verification page (/sorry).');
+  if (/google\.[^/]+\/(?:sorry|sgsync)\b|\/recaptcha\//i.test(url)) {
+    throw new BlockedError('Google returned a rate-limit or verification page (/sorry or /sgsync).');
   }
   const hasCaptcha = await page
     .evaluate(() => {
+      if (/^verifying/i.test((document.title || '').trim())) {
+        return true;
+      }
       const txt = (document.body?.innerText || '').slice(0, 1500);
       if (/unusual traffic from your computer network|systems have detected unusual traffic/i.test(txt)) {
         return true;
