@@ -147,9 +147,27 @@ async function runApifyActorSync(
     if (!res.ok) return [];
 
     const data = (await res.json()) as unknown;
-    return Array.isArray(data)
+    const rows = Array.isArray(data)
       ? data.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
       : [];
+
+    // Deteta limite diário do plano gratuito Apify (ex.: 10 runs/dia no lergassy~google-flights-scraper, reset às 00:00 UTC)
+    const dailyLimitHit = rows.some(
+      (r) =>
+        r.kind === 'free-daily-limit' ||
+        (r.type === 'notice' &&
+          typeof r.notice === 'string' &&
+          /daily.*limit|limit is used up|runs a day/i.test(r.notice))
+    );
+    if (dailyLimitHit) {
+      const now = new Date();
+      const nextUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 2, 0);
+      const secUntilReset = Math.max(10 * 60, Math.min(12 * 60 * 60, Math.round((nextUtcMidnight - Date.now()) / 1000)));
+      markApifyCooldown(secUntilReset);
+      return [];
+    }
+
+    return rows;
   } catch {
     return [];
   }

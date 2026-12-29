@@ -53,12 +53,14 @@ export type GoogleFlightsProvider = 'searchapi' | 'hasdata' | 'serpapi';
 
 const providerCooldownMem = new Map<GoogleFlightsProvider, number>();
 
+const COOLDOWN_VER = 'v2';
+
 export async function isProviderInCooldown(provider: GoogleFlightsProvider): Promise<boolean> {
   const now = Date.now();
   const memUntil = providerCooldownMem.get(provider);
   if (memUntil && memUntil > now) return true;
   if (memUntil && memUntil <= now) providerCooldownMem.delete(provider);
-  const d1Until = await getCachedJson<number>(`gf:cool:v1:${provider}`);
+  const d1Until = await getCachedJson<number>(`gf:cool:${COOLDOWN_VER}:${provider}`);
   if (typeof d1Until === 'number' && d1Until > now) {
     providerCooldownMem.set(provider, d1Until);
     return true;
@@ -69,7 +71,7 @@ export async function isProviderInCooldown(provider: GoogleFlightsProvider): Pro
 export function markProviderCooldown(provider: GoogleFlightsProvider, ttlSeconds: number): void {
   const until = Date.now() + ttlSeconds * 1000;
   providerCooldownMem.set(provider, until);
-  setCachedJson(`gf:cool:v1:${provider}`, until, ttlSeconds);
+  setCachedJson(`gf:cool:${COOLDOWN_VER}:${provider}`, until, ttlSeconds);
 }
 
 /**
@@ -376,7 +378,7 @@ async function queryGoogleFlightsBackend(args: {
     try {
       const res = await fetch(`https://api.hasdata.com/scrape/google/flights?${params.toString()}`, {
         headers: { 'x-api-key': apiKey },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(Math.max(25000, timeoutMs)),
       });
       if (res.status === 429 || res.status === 402 || res.status === 403) {
         markProviderCooldown('hasdata', 30 * 60);
@@ -394,7 +396,7 @@ async function queryGoogleFlightsBackend(args: {
       ];
       return normalizeFlightOffers(combined);
     } catch {
-      markProviderCooldown('hasdata', 10 * 60);
+      markProviderCooldown('hasdata', 45);
       return [];
     }
   }
@@ -625,7 +627,7 @@ export async function fetchSerpApiOneWayFlights(args: {
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
   const tb = classifyQueryTravelers(args.query);
-  const cacheKey = `gflights:ow:v5|${depIata}|${arrIata}|${args.date}|${tb.rawAdults}|${tb.agesKey}`;
+  const cacheKey = `gflights:ow:v6|${depIata}|${arrIata}|${args.date}|${tb.rawAdults}|${tb.agesKey}`;
   const cached = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cached) {
     serpFlightCache.set(cacheKey, cached);
@@ -648,7 +650,9 @@ export async function fetchSerpApiOneWayFlights(args: {
       }
     }
 
-    // Prioridade: SearchApi -> SerpApi -> Apify (rápida ~5s, $5/mês grátis) -> HasData (último recurso)
+    const apifyHealthy = apifyConfigured() && !(await isApifyInCooldown());
+
+    // Prioridade: SearchApi -> SerpApi -> Apify (se fora do limite diário) -> HasData
     const { offers: rawOffers } = await queryGoogleFlightsCascade({
       depIata,
       arrIata,
@@ -658,7 +662,7 @@ export async function fetchSerpApiOneWayFlights(args: {
       infantsOnLap: tb.gfInfantsOnLap,
       infantsInSeat: tb.gfInfantsInSeat,
       lang: safeLang(args.query.lang),
-      includeHasData: !apifyConfigured(),
+      includeHasData: !apifyHealthy,
     });
 
     const offers = rawOffers
@@ -688,7 +692,7 @@ export async function fetchSerpApiOneWayFlights(args: {
     }
 
     // Fallback Apify ($5/mês grátis renováveis — Google Flights via lergassy~google-flights-scraper)
-    if (apifyConfigured()) {
+    if (apifyHealthy) {
       const apifyOpts = await fetchApifyOneWayFlights(args);
       if (apifyOpts.length > 0) {
         serpFlightCache.set(cacheKey, apifyOpts);
@@ -697,8 +701,8 @@ export async function fetchSerpApiOneWayFlights(args: {
       }
     }
 
-    // Último recurso: HasData se SearchApi, SerpApi e Apify não devolveram voos
-    if (apifyConfigured() && getEnv('HASDATA_KEY')?.trim() && !(await isProviderInCooldown('hasdata'))) {
+    // Último recurso: HasData se Apify foi tentada e não devolveu voos (ex.: atingiu limite diário)
+    if (apifyHealthy && getEnv('HASDATA_KEY')?.trim() && !(await isProviderInCooldown('hasdata'))) {
       const { offers: hdOffers } = await queryGoogleFlightsCascade({
         depIata,
         arrIata,
@@ -756,7 +760,7 @@ export async function fetchSerpApiRoundTripFlights(
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
   const tb = classifyQueryTravelers(query);
-  const cacheKey = `gflights:rt:v5|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${tb.rawAdults}|${tb.agesKey}`;
+  const cacheKey = `gflights:rt:v6|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${tb.rawAdults}|${tb.agesKey}`;
   const cachedRt = serpFlightCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cachedRt) {
     serpFlightCache.set(cacheKey, cachedRt);
@@ -784,8 +788,10 @@ export async function fetchSerpApiRoundTripFlights(
       }
     }
 
-    // Prioridade: SearchApi -> SerpApi -> Apify (ida+volta em paralelo ~8s) -> HasData (último recurso)
-    const { offers: rawOutOffers, provider: winningProvider } = await queryGoogleFlightsCascade({
+    const apifyHealthy = apifyConfigured() && !(await isApifyInCooldown());
+
+    // Prioridade: SearchApi -> SerpApi -> Apify (se fora de cooldown) -> HasData (ida+volta real!)
+    let { offers: rawOutOffers, provider: winningProvider } = await queryGoogleFlightsCascade({
       depIata,
       arrIata,
       outboundDate,
@@ -795,37 +801,58 @@ export async function fetchSerpApiRoundTripFlights(
       infantsOnLap: tb.gfInfantsOnLap,
       infantsInSeat: tb.gfInfantsInSeat,
       lang,
-      includeHasData: !apifyConfigured(),
+      includeHasData: !apifyHealthy,
     });
 
-    const outOffers = rawOutOffers
+    let outOffers = rawOutOffers
       .filter((f) => typeof f.price === 'number' && f.price > 0 && f.flights && f.flights.length > 0)
       .sort((a, b) => (a.price || 0) - (b.price || 0))
       .slice(0, 8);
 
-    // Fallback: se round_trip não devolver tarifas (comum em rotas low-cost europeias como LIS↔ZAG),
-    // consulta one-way independente na ida E na volta para capturar todas as low-cost e ligações de 1 escala!
-    if (outOffers.length === 0) {
-      // Fallback 1: Apify Google Flights (ida+volta em paralelo com $5/mês grátis renováveis!)
-      if (apifyConfigured()) {
-        const apifyRt = await fetchApifyRoundTripFlights(
-          query,
+    // Fallback 1: se SearchApi/SerpApi não devolveram e Apify está saudável, tenta Apify RT em paralelo
+    if (outOffers.length === 0 && apifyHealthy) {
+      const apifyRt = await fetchApifyRoundTripFlights(
+        query,
+        outboundDate,
+        returnDate,
+        originIataOverride,
+        destIataOverride
+      );
+      const apifyOut = apifyRt.filter((o) => o.direction === 'ida');
+      const apifyIn = apifyRt.filter((o) => o.direction === 'volta');
+      if (apifyOut.length > 0 && apifyIn.length > 0) {
+        serpFlightCache.set(cacheKey, apifyRt);
+        setCachedJson(cacheKey, apifyRt, SERP_FLIGHT_TTL);
+        return apifyRt;
+      }
+      if (apifyRt.length > 0) return apifyRt;
+
+      // Fallback 2: se Apify devolveu vazio (ex.: atingiu limite diário), tenta HasData ida+volta real antes de recorrer a one-way!
+      if (getEnv('HASDATA_KEY')?.trim() && !(await isProviderInCooldown('hasdata'))) {
+        const hdRes = await queryGoogleFlightsCascade({
+          depIata,
+          arrIata,
           outboundDate,
           returnDate,
-          originIataOverride,
-          destIataOverride
-        );
-        const apifyOut = apifyRt.filter((o) => o.direction === 'ida');
-        const apifyIn = apifyRt.filter((o) => o.direction === 'volta');
-        if (apifyOut.length > 0 && apifyIn.length > 0) {
-          serpFlightCache.set(cacheKey, apifyRt);
-          setCachedJson(cacheKey, apifyRt, SERP_FLIGHT_TTL);
-          return apifyRt;
-        }
-        // Evita chamar Apify novamente no fallback one-way se já devolveu dados parciais
-        if (apifyRt.length > 0) return apifyRt;
+          adults: tb.gfAdults,
+          children: tb.gfChildren,
+          infantsOnLap: tb.gfInfantsOnLap,
+          infantsInSeat: tb.gfInfantsInSeat,
+          lang,
+          preferredProvider: 'hasdata',
+        });
+        rawOutOffers = hdRes.offers;
+        winningProvider = hdRes.provider;
+        outOffers = rawOutOffers
+          .filter((f) => typeof f.price === 'number' && f.price > 0 && f.flights && f.flights.length > 0)
+          .sort((a, b) => (a.price || 0) - (b.price || 0))
+          .slice(0, 8);
       }
+    }
 
+    // Fallback 3: se round_trip não devolver tarifas (comum em rotas low-cost europeias como LIS↔ZAG),
+    // consulta one-way independente na ida E na volta para capturar todas as low-cost e ligações de 1 escala!
+    if (outOffers.length === 0) {
       const [owOut, owIn] = await Promise.all([
         fetchSerpApiOneWayFlights({
           query,
@@ -912,31 +939,87 @@ export async function fetchSerpApiRoundTripFlights(
       );
     };
 
-    const tokenOffer = outOffers.find((o) => o.departure_token);
-    if (tokenOffer) {
-      inOptions = await fetchReturnsForToken(tokenOffer, 0);
-
-      // Se a 1.ª companhia só tiver 1–2 opções de regresso (comum em voos intercontinentais como LIS↔NYC),
-      // consulta um 2.º departure_token de outra companhia para enriquecer a lista de regresso!
-      if (inOptions.length < 3) {
-        const firstAirline = tokenOffer.flights?.[0]?.airline || '';
-        const altTokenOffer = outOffers.find(
-          (o) =>
-            o !== tokenOffer &&
-            o.departure_token &&
-            (o.flights?.[0]?.airline || '') !== firstAirline
-        );
-        if (altTokenOffer) {
-          const extraIn = await fetchReturnsForToken(altTokenOffer, inOptions.length);
-          const seenRet = new Set(inOptions.map((o) => `${o.provider}|${o.departTime}|${o.arriveTime}`));
-          for (const opt of extraIn) {
-            const k = `${opt.provider}|${opt.departTime}|${opt.arriveTime}`;
-            if (!seenRet.has(k)) {
-              seenRet.add(k);
-              inOptions.push(opt);
-            }
+    // HasData não suporta departureToken para listar voos de regresso — consulta diretamente os horários reais de regresso
+    // e associa a segunda metade da tarifa ida+volta real quando a companhia aérea coincide com a ida!
+    if (winningProvider === 'hasdata') {
+      const rtPriceByAirline = new Map<string, number>();
+      for (const o of outOffers) {
+        const p = o.price || 0;
+        if (p <= 0) continue;
+        for (const fl of o.flights || []) {
+          const air = (fl.airline || '').trim().toLowerCase();
+          if (air && (!rtPriceByAirline.has(air) || p < rtPriceByAirline.get(air)!)) {
+            rtPriceByAirline.set(air, p);
           }
-          inOptions = inOptions.sort((a, b) => a.priceTotal - b.priceTotal).slice(0, 6);
+        }
+      }
+      const { offers: hdRetRaw } = await queryGoogleFlightsCascade({
+        depIata: arrIata,
+        arrIata: depIata,
+        outboundDate: returnDate,
+        adults: tb.gfAdults,
+        children: tb.gfChildren,
+        infantsOnLap: tb.gfInfantsOnLap,
+        infantsInSeat: tb.gfInfantsInSeat,
+        lang,
+        preferredProvider: 'hasdata',
+      });
+      const hdRetOffers = hdRetRaw
+        .filter((f) => typeof f.price === 'number' && f.price > 0 && f.flights && f.flights.length > 0)
+        .slice(0, 8);
+
+      inOptions = hdRetOffers
+        .map((offer, idx) => {
+          let matchedRt: number | undefined;
+          for (const fl of offer.flights || []) {
+            const air = (fl.airline || '').trim().toLowerCase();
+            const cand = air ? rtPriceByAirline.get(air) : undefined;
+            if (cand && (!matchedRt || cand < matchedRt)) matchedRt = cand;
+          }
+          const useRtHalf = Boolean(matchedRt && matchedRt > 0 && (offer.price || 0) > matchedRt * 0.55);
+          return mapSerpOffer({
+            offer: useRtHalf ? { ...offer, price: matchedRt } : offer,
+            idx,
+            legIndex: 1,
+            direction: 'volta',
+            fallbackDate: returnDate,
+            fromCity: query.destination.trim(),
+            toCity: query.origin.trim(),
+            depIata: arrIata,
+            arrIata: depIata,
+            query,
+            isRoundTripHalf: useRtHalf,
+            rtPriceTotal: useRtHalf ? matchedRt : undefined,
+          });
+        })
+        .sort((a, b) => a.priceTotal - b.priceTotal);
+    } else {
+      const tokenOffer = outOffers.find((o) => o.departure_token);
+      if (tokenOffer) {
+        inOptions = await fetchReturnsForToken(tokenOffer, 0);
+
+        // Se a 1.ª companhia só tiver 1–2 opções de regresso (comum em voos intercontinentais como LIS↔NYC),
+        // consulta um 2.º departure_token de outra companhia para enriquecer a lista de regresso!
+        if (inOptions.length < 3) {
+          const firstAirline = tokenOffer.flights?.[0]?.airline || '';
+          const altTokenOffer = outOffers.find(
+            (o) =>
+              o !== tokenOffer &&
+              o.departure_token &&
+              (o.flights?.[0]?.airline || '') !== firstAirline
+          );
+          if (altTokenOffer) {
+            const extraIn = await fetchReturnsForToken(altTokenOffer, inOptions.length);
+            const seenRet = new Set(inOptions.map((o) => `${o.provider}|${o.departTime}|${o.arriveTime}`));
+            for (const opt of extraIn) {
+              const k = `${opt.provider}|${opt.departTime}|${opt.arriveTime}`;
+              if (!seenRet.has(k)) {
+                seenRet.add(k);
+                inOptions.push(opt);
+              }
+            }
+            inOptions = inOptions.sort((a, b) => a.priceTotal - b.priceTotal).slice(0, 6);
+          }
         }
       }
     }
