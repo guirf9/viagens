@@ -16,7 +16,11 @@ import { iataFor, lodgingLink, transportLinks } from './links.js';
 
 const APIFY_FLIGHT_TTL = 6 * 60 * 60; // 6 horas na Cloudflare D1
 const APIFY_HOTEL_TTL = 12 * 60 * 60; // 12 horas na Cloudflare D1
-const APIFY_FLIGHTS_ACTOR = 'lergassy~google-flights-scraper';
+// Actors sem limite diário no plano gratuito Apify ($5/mês renováveis -> ~700–10.000 pesquisas/mês grátis!):
+// - kaix~google-flights-scraper: ~$0.0005/pesquisa (~5s) — ideal para 1 sentido e horários de regresso
+// - memo23~google-flights-scraper: ~$0.006/pesquisa (~12s) — tarifas reais ida+volta (`resolveReturnFlights: false`)
+const APIFY_FLIGHTS_OW_ACTOR = 'kaix~google-flights-scraper';
+const APIFY_FLIGHTS_RT_ACTOR = 'memo23~google-flights-scraper';
 const APIFY_HOTELS_ACTOR = 'lergassy~google-hotels-scraper';
 
 const apifyFlightMemCache = new Map<string, TransportOption[]>();
@@ -30,7 +34,7 @@ export function apifyConfigured(): boolean {
 export async function isApifyInCooldown(): Promise<boolean> {
   const now = Date.now();
   if (apifyCooldownUntilMem > now) return true;
-  const d1Until = await getCachedJson<number>('gf:cool:v1:apify');
+  const d1Until = await getCachedJson<number>('gf:cool:v2:apify');
   if (typeof d1Until === 'number' && d1Until > now) {
     apifyCooldownUntilMem = d1Until;
     return true;
@@ -41,7 +45,7 @@ export async function isApifyInCooldown(): Promise<boolean> {
 export function markApifyCooldown(ttlSeconds: number): void {
   const until = Date.now() + ttlSeconds * 1000;
   apifyCooldownUntilMem = until;
-  setCachedJson('gf:cool:v1:apify', until, ttlSeconds);
+  setCachedJson('gf:cool:v2:apify', until, ttlSeconds);
 }
 
 const APIFY_AIRPORT_GROUPS: Record<string, string> = {
@@ -212,6 +216,133 @@ function extractAirportLabel(
   return { code, label: `${name} (${code})` };
 }
 
+function extractNormalizedApifyLegs(row: Record<string, unknown>): {
+  legs: RawApifyLeg[];
+  layovers: Array<{ airport?: string; city?: string; durationMinutes?: number; duration?: number }>;
+  airlineHint?: string;
+  durationMin?: number;
+  departAt?: string;
+  arriveAt?: string;
+  originCode?: string;
+  destCode?: string;
+  googleUrl?: string;
+} {
+  // Formato 1: `kaix~google-flights-scraper` (`outbound.segments`, `totalDuration`, `airlines`)
+  const outbound = row.outbound as
+    | {
+        duration?: number;
+        segments?: Array<{
+          airline?: string;
+          flightNumber?: string;
+          departureAirport?: string;
+          arrivalAirport?: string;
+          departureTime?: string;
+          arrivalTime?: string;
+          duration?: number;
+          layover?: { airport?: string; duration?: number } | null;
+        }>;
+      }
+    | undefined;
+  if (outbound && Array.isArray(outbound.segments) && outbound.segments.length > 0) {
+    const legs: RawApifyLeg[] = outbound.segments.map((s) => ({
+      airline: s.airline,
+      flightNumber: s.flightNumber,
+      departureAirport: s.departureAirport,
+      arrivalAirport: s.arrivalAirport,
+      departureTime: s.departureTime,
+      arrivalTime: s.arrivalTime,
+      durationMinutes: s.duration,
+    }));
+    const layovers = outbound.segments
+      .map((s) => s.layover)
+      .filter((lv): lv is { airport?: string; duration?: number } => Boolean(lv && (lv.airport || lv.duration)))
+      .map((lv) => ({ airport: lv.airport, durationMinutes: lv.duration }));
+    const airlinesArr = Array.isArray(row.airlines)
+      ? row.airlines.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+      : [];
+    return {
+      legs,
+      layovers,
+      airlineHint: airlinesArr.length > 1 ? airlinesArr.slice(0, 2).join(' + ') : airlinesArr[0],
+      durationMin:
+        typeof row.totalDuration === 'number' && row.totalDuration > 0
+          ? row.totalDuration
+          : outbound.duration,
+      originCode: typeof row.origin === 'string' ? row.origin : undefined,
+      destCode: typeof row.destination === 'string' ? row.destination : undefined,
+    };
+  }
+
+  // Formato 2: `memo23~google-flights-scraper` (chaves planas com hífen: `segments-0-*`, `layovers-0-*`, `carrier-name`)
+  if (typeof row['from-code'] === 'string' || typeof row['segments-0-from-code'] === 'string') {
+    const legs: RawApifyLeg[] = [];
+    for (let i = 0; i < 6; i++) {
+      const fromCode = row[`segments-${i}-from-code`];
+      const toCode = row[`segments-${i}-to-code`];
+      if (typeof fromCode !== 'string' || typeof toCode !== 'string') break;
+      legs.push({
+        airline: typeof row[`segments-${i}-airline`] === 'string' ? String(row[`segments-${i}-airline`]) : undefined,
+        operatedBy:
+          typeof row[`segments-${i}-operated-by`] === 'string' ? String(row[`segments-${i}-operated-by`]) : undefined,
+        flightNumber:
+          typeof row[`segments-${i}-flight-number`] === 'string'
+            ? String(row[`segments-${i}-flight-number`])
+            : undefined,
+        departureAirport: fromCode,
+        departureAirportName:
+          typeof row[`segments-${i}-from-name`] === 'string' ? String(row[`segments-${i}-from-name`]) : undefined,
+        arrivalAirport: toCode,
+        arrivalAirportName:
+          typeof row[`segments-${i}-to-name`] === 'string' ? String(row[`segments-${i}-to-name`]) : undefined,
+        departAt: typeof row[`segments-${i}-depart`] === 'string' ? String(row[`segments-${i}-depart`]) : undefined,
+        arriveAt: typeof row[`segments-${i}-arrive`] === 'string' ? String(row[`segments-${i}-arrive`]) : undefined,
+        durationMinutes:
+          typeof row[`segments-${i}-duration-minutes`] === 'number'
+            ? Number(row[`segments-${i}-duration-minutes`])
+            : undefined,
+      });
+    }
+    const layovers: Array<{ airport?: string; city?: string; durationMinutes?: number }> = [];
+    for (let i = 0; i < 5; i++) {
+      const code = row[`layovers-${i}-airport-code`];
+      const city = row[`layovers-${i}-city`];
+      const mins = row[`layovers-${i}-minutes`];
+      if (typeof code !== 'string' && typeof city !== 'string') break;
+      layovers.push({
+        airport: typeof code === 'string' ? code : undefined,
+        city: typeof city === 'string' ? city : undefined,
+        durationMinutes: typeof mins === 'number' ? mins : undefined,
+      });
+    }
+    const depDate = typeof row['depart-date'] === 'string' ? row['depart-date'] : '';
+    const depTime = typeof row['depart-time'] === 'string' ? row['depart-time'] : '';
+    const arrDate = typeof row['arrive-date'] === 'string' ? row['arrive-date'] : '';
+    const arrTime = typeof row['arrive-time'] === 'string' ? row['arrive-time'] : '';
+    return {
+      legs,
+      layovers,
+      airlineHint: typeof row['carrier-name'] === 'string' ? row['carrier-name'] : undefined,
+      durationMin: typeof row['duration-minutes'] === 'number' ? row['duration-minutes'] : undefined,
+      departAt: depDate && depTime ? `${depDate}T${depTime}` : depTime || undefined,
+      arriveAt: arrDate && arrTime ? `${arrDate}T${arrTime}` : arrTime || undefined,
+      originCode: typeof row['from-code'] === 'string' ? row['from-code'] : undefined,
+      destCode: typeof row['to-code'] === 'string' ? row['to-code'] : undefined,
+      googleUrl: typeof row['google-flights-url'] === 'string' ? row['google-flights-url'] : undefined,
+    };
+  }
+
+  // Formato 3: legado (`legs` / `segments` / `layovers`)
+  const legs = Array.isArray(row.legs)
+    ? (row.legs as RawApifyLeg[])
+    : Array.isArray(row.segments)
+      ? (row.segments as RawApifyLeg[])
+      : [];
+  const layovers = Array.isArray(row.layovers)
+    ? (row.layovers as Array<{ airport?: string; city?: string; durationMinutes?: number; duration?: number }>)
+    : [];
+  return { legs, layovers };
+}
+
 function mapApifyFlightRow(args: {
   row: Record<string, unknown>;
   idx: number;
@@ -241,17 +372,14 @@ function mapApifyFlightRow(args: {
   } = args;
 
   const rawPrice =
+    args.rtPriceTotal ??
     parsePriceNum(row.totalPrice) ??
     parsePriceNum(row.price) ??
-    args.rtPriceTotal ??
     null;
   if (!rawPrice || rawPrice <= 0) return null;
 
-  const rawLegs = Array.isArray(row.legs)
-    ? (row.legs as RawApifyLeg[])
-    : Array.isArray(row.segments)
-      ? (row.segments as RawApifyLeg[])
-      : [];
+  const norm = extractNormalizedApifyLegs(row);
+  const rawLegs = norm.legs;
 
   const depCodeFirst = depIata.split(',')[0];
   const arrCodeFirst = arrIata.split(',')[0];
@@ -260,24 +388,24 @@ function mapApifyFlightRow(args: {
   const lastLeg = rawLegs[rawLegs.length - 1];
 
   const depDT = parseIsoDateTime(
-    firstLeg?.departAt || firstLeg?.departureTime || row.departAt || row.departureTime,
+    firstLeg?.departAt || firstLeg?.departureTime || norm.departAt || row.departAt || row.departureTime,
     fallbackDate,
     '08:30'
   );
   const arrDT = parseIsoDateTime(
-    lastLeg?.arriveAt || lastLeg?.arrivalTime || row.arriveAt || row.arrivalTime,
+    lastLeg?.arriveAt || lastLeg?.arrivalTime || norm.arriveAt || row.arriveAt || row.arrivalTime,
     depDT.date,
     '11:00'
   );
 
   const fromAp = extractAirportLabel(
-    firstLeg?.departureAirport || firstLeg?.origin || firstLeg?.from || (row.departAirport as string | undefined) || (row.origin as string | undefined),
+    firstLeg?.departureAirport || firstLeg?.origin || firstLeg?.from || norm.originCode || (row.departAirport as string | undefined) || (row.origin as string | undefined),
     firstLeg?.departureAirportName || firstLeg?.fromName,
     fromCity,
     depCodeFirst
   );
   const toAp = extractAirportLabel(
-    lastLeg?.arrivalAirport || lastLeg?.destination || lastLeg?.to || (row.arriveAirport as string | undefined) || (row.destination as string | undefined),
+    lastLeg?.arrivalAirport || lastLeg?.destination || lastLeg?.to || norm.destCode || (row.arriveAirport as string | undefined) || (row.destination as string | undefined),
     lastLeg?.arrivalAirportName || lastLeg?.toName,
     toCity,
     arrCodeFirst
@@ -288,6 +416,7 @@ function mapApifyFlightRow(args: {
   );
   const airlineStr =
     (typeof row.airline === 'string' && row.airline.trim()) ||
+    (norm.airlineHint && norm.airlineHint.trim()) ||
     (airlinesFromLegs.length > 1 ? airlinesFromLegs.slice(0, 2).join(' + ') : airlinesFromLegs[0]) ||
     'Companhia Aérea';
   const primaryAirline = airlinesFromLegs[0] || airlineStr.split('+')[0].trim();
@@ -300,11 +429,13 @@ function mapApifyFlightRow(args: {
   const flightTag = rawLegs.length <= 1 && flightNums[0] ? ` (${flightNums[0]})` : '';
 
   const durMin =
-    (typeof row.totalDurationMinutes === 'number' && row.totalDurationMinutes > 0
-      ? row.totalDurationMinutes
-      : typeof row.durationMinutes === 'number' && row.durationMinutes > 0
-        ? row.durationMinutes
-        : rawLegs.reduce((s, l) => s + (l.durationMinutes || l.duration || 0), 0)) || 150;
+    (norm.durationMin && norm.durationMin > 0
+      ? norm.durationMin
+      : typeof row.totalDurationMinutes === 'number' && row.totalDurationMinutes > 0
+        ? row.totalDurationMinutes
+        : typeof row.durationMinutes === 'number' && row.durationMinutes > 0
+          ? row.durationMinutes
+          : rawLegs.reduce((s, l) => s + (l.durationMinutes || l.duration || 0), 0)) || 150;
 
   const stopsCount =
     typeof row.stops === 'number'
@@ -313,9 +444,7 @@ function mapApifyFlightRow(args: {
         ? rawLegs.length - 1
         : 0;
 
-  const layovers = Array.isArray(row.layovers)
-    ? (row.layovers as Array<{ airport?: string; city?: string; durationMinutes?: number; duration?: number }>)
-    : [];
+  const layovers = norm.layovers;
   let stopsLabel = 'Direto';
   if (stopsCount === 1) {
     const lv = layovers[0];
@@ -341,6 +470,7 @@ function mapApifyFlightRow(args: {
     query
   );
   const googleUrl =
+    (norm.googleUrl && norm.googleUrl.startsWith('http') ? norm.googleUrl : null) ||
     (typeof row.googleFlightsUrl === 'string' && row.googleFlightsUrl.startsWith('http')
       ? row.googleFlightsUrl
       : null) ||
@@ -431,7 +561,7 @@ export async function fetchApifyOneWayFlights(args: {
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
   const tb = classifyQueryTravelers(args.query);
-  const cacheKey = `apify:gf:ow:v1|${depIata}|${arrIata}|${args.date}|${tb.rawAdults}|${tb.agesKey}`;
+  const cacheKey = `apify:gf:ow:v2|${depIata}|${arrIata}|${args.date}|${tb.rawAdults}|${tb.agesKey}`;
   const cached = apifyFlightMemCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cached) {
     apifyFlightMemCache.set(cacheKey, cached);
@@ -443,27 +573,54 @@ export async function fetchApifyOneWayFlights(args: {
     }));
   }
 
-  const rows = await runApifyActorSync(APIFY_FLIGHTS_ACTOR, {
-    origin: depIata,
-    destination: arrIata,
-    departureDate: args.date,
-    adults: tb.gfAdults,
-    children: tb.gfChildren,
-    infantsOnLap: tb.gfInfantsOnLap,
-    infantsInSeat: tb.gfInfantsInSeat,
-    cabinClass: 'economy',
-    currency: 'EUR',
-    market: 'pt',
-    language: safeLang(args.query.lang),
-    sortBy: 'price',
-    maxResults: 8,
-    kayakWhenGoogleEmpty: false,
-    includePriceInsights: false,
-    includeRunSummary: false,
-  });
+  // Primário: `kaix~google-flights-scraper` (~5s, ~$0.0005/pesquisa, sem limite diário!)
+  let rows = await runApifyActorSync(
+    APIFY_FLIGHTS_OW_ACTOR,
+    {
+      searches: [{ origin: depIata, destination: arrIata, departureDate: args.date }],
+      tripType: 'one-way',
+      adults: tb.gfAdults,
+      children: tb.gfChildren,
+      infantsOnLap: tb.gfInfantsOnLap,
+      infantsInSeat: tb.gfInfantsInSeat,
+      cabinClass: 'economy',
+      currency: 'EUR',
+      country: 'PT',
+      language: safeLang(args.query.lang),
+      sortBy: 'price',
+      maxResults: 8,
+    },
+    24
+  );
+
+  // Fallback: `memo23~google-flights-scraper` se kaix não devolver resultados
+  if (rows.length === 0 && !(await isApifyInCooldown())) {
+    rows = await runApifyActorSync(
+      APIFY_FLIGHTS_RT_ACTOR,
+      {
+        origin: depIata,
+        destination: arrIata,
+        departureDate: args.date,
+        adults: tb.gfAdults,
+        children: tb.gfChildren,
+        infantsOnLap: tb.gfInfantsOnLap,
+        infantsInSeat: tb.gfInfantsInSeat,
+        cabinClass: 'economy',
+        currency: 'EUR',
+        market: 'pt',
+        language: safeLang(args.query.lang),
+        sortBy: 'price',
+        maxResults: 8,
+        kayakWhenGoogleEmpty: false,
+        includeRunSummary: false,
+        searchSummaryRow: false,
+      },
+      26
+    );
+  }
 
   const mapped = rows
-    .filter((r) => !r.error && r.type !== 'search_summary' && r.type !== 'run_summary')
+    .filter((r) => !r.error && r.type !== 'search_summary' && r.type !== 'run_summary' && r.type !== 'notice')
     .map((row, idx) =>
       mapApifyFlightRow({
         row,
@@ -491,8 +648,10 @@ export async function fetchApifyOneWayFlights(args: {
 }
 
 /**
- * Pesquisa Google Voos LIVE (ida + volta numa única execução!) via Apify (`lergassy~google-flights-scraper`)
- * com cache persistente de 6h em Cloudflare D1.
+ * Pesquisa Google Voos LIVE (ida + volta em paralelo ~12s, sem limite diário!) via Apify:
+ * - Ida: `memo23~google-flights-scraper` (`resolveReturnFlights: false`) com tarifas reais ida+volta
+ * - Volta: `kaix~google-flights-scraper` (~5s, ~$0.0005) com horários reais de regresso emparelhados por companhia aérea
+ * Cache persistente de 6h em Cloudflare D1 (~$0.0068 por pesquisa completa -> ~730 pesquisas/mês nos $5 grátis!).
  */
 export async function fetchApifyRoundTripFlights(
   query: TripQuery,
@@ -508,58 +667,86 @@ export async function fetchApifyRoundTripFlights(
   if (!depIata || !arrIata || depIata === arrIata) return [];
 
   const tb = classifyQueryTravelers(query);
-  const cacheKey = `apify:gf:rt:v1|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${tb.rawAdults}|${tb.agesKey}`;
+  const cacheKey = `apify:gf:rt:v2|${depIata}|${arrIata}|${outboundDate}|${returnDate}|${tb.rawAdults}|${tb.agesKey}`;
   const cached = apifyFlightMemCache.get(cacheKey) || (await getCachedJson<TransportOption[]>(cacheKey));
   if (cached) {
     apifyFlightMemCache.set(cacheKey, cached);
     return cached;
   }
 
-  // Executa ida (tarifa ida+volta) e volta em PARALELO com `resolveReturnFlights: false` (~8–12s total em vez de >45s sequenciais!)
-  const commonInput = {
-    adults: tb.gfAdults,
-    children: tb.gfChildren,
-    infantsOnLap: tb.gfInfantsOnLap,
-    infantsInSeat: tb.gfInfantsInSeat,
-    cabinClass: 'economy',
-    currency: 'EUR',
-    market: 'pt',
-    language: safeLang(query.lang),
-    sortBy: 'price',
-    maxResults: 6,
-    resolveReturnFlights: false,
-    kayakWhenGoogleEmpty: false,
-    includePriceInsights: false,
-    includeRunSummary: false,
-  };
+  const lang = safeLang(query.lang);
 
   const [outRowsRaw, inRowsRaw] = await Promise.all([
     runApifyActorSync(
-      APIFY_FLIGHTS_ACTOR,
+      APIFY_FLIGHTS_RT_ACTOR,
       {
-        ...commonInput,
         origin: depIata,
         destination: arrIata,
         departureDate: outboundDate,
+        returnDate,
+        adults: tb.gfAdults,
+        children: tb.gfChildren,
+        infantsOnLap: tb.gfInfantsOnLap,
+        infantsInSeat: tb.gfInfantsInSeat,
+        cabinClass: 'economy',
+        currency: 'EUR',
+        market: 'pt',
+        language: lang,
+        sortBy: 'price',
+        maxResults: 8,
+        resolveReturnFlights: false,
+        kayakWhenGoogleEmpty: false,
+        includeRunSummary: false,
+        searchSummaryRow: false,
       },
       26
     ),
     runApifyActorSync(
-      APIFY_FLIGHTS_ACTOR,
+      APIFY_FLIGHTS_OW_ACTOR,
       {
-        ...commonInput,
-        origin: arrIata,
-        destination: depIata,
-        departureDate: returnDate,
+        searches: [{ origin: arrIata, destination: depIata, departureDate: returnDate }],
+        tripType: 'one-way',
+        adults: tb.gfAdults,
+        children: tb.gfChildren,
+        infantsOnLap: tb.gfInfantsOnLap,
+        infantsInSeat: tb.gfInfantsInSeat,
+        cabinClass: 'economy',
+        currency: 'EUR',
+        country: 'PT',
+        language: lang,
+        sortBy: 'price',
+        maxResults: 8,
       },
-      26
+      24
     ),
   ]);
 
   const filterValid = (list: Record<string, unknown>[]) =>
-    list.filter((r) => !r.error && r.type !== 'search_summary' && r.type !== 'run_summary');
+    list.filter((r) => !r.error && r.type !== 'search_summary' && r.type !== 'run_summary' && r.type !== 'notice');
 
-  const outOptions = filterValid(outRowsRaw)
+  const validOutRows = filterValid(outRowsRaw);
+  const validInRows = filterValid(inRowsRaw);
+
+  // Regista o menor preço real ida+volta por companhia aérea a partir da ida (memo23)
+  const rtPriceByAirline = new Map<string, number>();
+  for (const row of validOutRows) {
+    const p = parsePriceNum(row.totalPrice) ?? parsePriceNum(row.price);
+    if (!p || p <= 0) continue;
+    const norm = extractNormalizedApifyLegs(row);
+    const names = [
+      norm.airlineHint,
+      ...norm.legs.map((l) => l.airline || l.operatedBy),
+    ]
+      .filter((x): x is string => Boolean(x && x.trim()))
+      .map((x) => x.trim().toLowerCase());
+    for (const air of names) {
+      if (!rtPriceByAirline.has(air) || p < rtPriceByAirline.get(air)!) {
+        rtPriceByAirline.set(air, p);
+      }
+    }
+  }
+
+  const outOptions = validOutRows
     .map((row, idx) =>
       mapApifyFlightRow({
         row,
@@ -572,16 +759,30 @@ export async function fetchApifyRoundTripFlights(
         depIata,
         arrIata,
         query,
-        isRoundTripHalf: false,
+        isRoundTripHalf: true,
       })
     )
     .filter((x): x is TransportOption => x !== null)
     .sort((a, b) => a.priceTotal - b.priceTotal)
     .slice(0, 6);
 
-  const inOptions = filterValid(inRowsRaw)
-    .map((row, idx) =>
-      mapApifyFlightRow({
+  const inOptions = validInRows
+    .map((row, idx) => {
+      const owPrice = parsePriceNum(row.totalPrice) ?? parsePriceNum(row.price) ?? 0;
+      const norm = extractNormalizedApifyLegs(row);
+      let matchedRt: number | undefined;
+      const names = [
+        norm.airlineHint,
+        ...norm.legs.map((l) => l.airline || l.operatedBy),
+      ]
+        .filter((x): x is string => Boolean(x && x.trim()))
+        .map((x) => x.trim().toLowerCase());
+      for (const air of names) {
+        const cand = rtPriceByAirline.get(air);
+        if (cand && (!matchedRt || cand < matchedRt)) matchedRt = cand;
+      }
+      const useRtHalf = Boolean(matchedRt && matchedRt > 0 && owPrice > matchedRt * 0.55);
+      return mapApifyFlightRow({
         row,
         idx,
         legIndex: 1,
@@ -592,9 +793,10 @@ export async function fetchApifyRoundTripFlights(
         depIata: arrIata,
         arrIata: depIata,
         query,
-        isRoundTripHalf: false,
-      })
-    )
+        isRoundTripHalf: useRtHalf,
+        rtPriceTotal: useRtHalf ? matchedRt : undefined,
+      });
+    })
     .filter((x): x is TransportOption => x !== null)
     .sort((a, b) => a.priceTotal - b.priceTotal)
     .slice(0, 6);
